@@ -11838,3 +11838,111 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   footer element or CSS, no qualifier copy, Arbitrage/MSFT/figures/venues preserved, card
   anchored at the bottom corner, full width on phones, no launcher of either kind on the
   landing, 0 overflow, 0 page errors.
+
+
+## Arbitrage-card footnote removal DEPLOYED TO PRODUCTION (2026-11-28)
+- PR #232 ("fix: remove the arbitrage card footnote from the landing page"), head d9af7a0,
+  merged as 20f23ff (merge commit; no force/rebase/reset). CI on the head: both checks green.
+  Render auto-deployed; the previous build was served for the first 3 polls and the new build
+  at poll 4 (~45s).
+- The served https://arbitrix.pro/ is BYTE-IDENTICAL to the repo (sha256
+  5c071073fd647d3a3160457da7ac2b14cce02bb8880e66568c994d3729201408). Live markers:
+  `arbOpp.disclosure` x0 and `arb-opp-disclosure` x0.
+- PRODUCTION SMOKE (headless Chromium on the live site): 57/57 across en@1280, en@390,
+  ar@390 (RTL), es@390 - no tag element, no footer note element or CSS, no retired qualifier
+  copy in any locale, the "Arbitrage opportunity" label kept, the long footer copy gone, the
+  landing support surface still `none` with no launcher of either kind, 0 horizontal overflow,
+  0 page errors, and the footer's "Contact Support" still opens the new Support Center.
+- Routes 200 (/ /api/health /partners /how-it-works /deposit-tutorials /reset-password.html);
+  /api/support/conversations 401; /api/market/opportunities still answers with
+  `simulated: true`.
+- CHANGE SET: public/index.html, tests (21 files), AGENTS.md. No server.js, services,
+  migrations, DB schema or production configuration was modified.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not trigger a
+  second Render rebuild (AGENTS.md shows as modified - documentation only).
+
+
+## Registration field icons, licence placement and landing support entry (2026-11-28, branch fix/landing-registration-licence-support)
+- Three narrow fixes. frontend only (public/index.html + public/native-support.js) plus
+  tests. NO server.js, services, migrations, DB, payment, wallet, trading, KYC, referral or
+  subscription logic touched; no financial constant changed.
+
+### 1. Registration / login field icons were painted over the text
+- ROOT CAUSE (measured in Chromium, not guessed): the design layer declares the input look
+  as a GROUP - `.input-field, input[type=text], input[type=email], ... { padding:10px 12px }`
+  - which is a PHYSICAL shorthand and comes LATER in the stylesheet than the base
+  `.input-field{padding:14px 14px 14px 44px}`. It therefore reset the 44px gutter that
+  exists for the leading icon, while `.input-icon{left:14px}` still drew the glyph at 14px:
+  every icon field's text started at 12px, i.e. UNDER the icon (the screenshot symptom).
+  Measured before the fix: padL 12px on signupName/Email/Password/Confirm/Referral and the
+  two login fields; after: 44px, glyph clear by 18px at every width.
+- FIX (new rules AFTER the shorthand, longhands only, logical sides):
+    .input-wrapper .input-field{padding-inline-start:44px}
+    .input-wrapper:has(.password-toggle) .input-field{padding-inline-end:44px}
+    .input-icon{left:auto;right:auto;inset-inline-start:14px}
+    .password-toggle{left:auto;right:auto;inset-inline-end:14px}
+    .input-wrapper:has(.input-icon-end) .input-field{padding-inline-start:12px;padding-inline-end:44px}
+    .input-icon-end{inset-inline-start:auto;inset-inline-end:14px}
+  RTL now mirrors the icon AND the reveal button; before, `html[dir="rtl"] .input-icon i`
+  and `.input-icon input` matched nothing (the `<i>` IS the icon; the input is its sibling),
+  so those two dead rules were removed.
+- The forgot-password field has a TRAILING icon: its inline `style="right:14px;left:auto;
+  transform:none"` became the `.input-icon-end` class so it mirrors and reserves its own
+  gutter. Every other field (withdraw address included) is covered by the same rules.
+- Verified: 60/60 checks (en + ar x 320/360/390/430/1280) - all eight icon fields measured,
+  every glyph >= 8px clear of the text, reveal buttons inside the field and on the opposite
+  side, no overflow, no page errors.
+
+### 2. Operating licence link: in-app only
+- Removed the landing footer link (and its `.landing-footer-license` wrapper + CSS), the
+  auth-screen link (`.auth-license-link` + its glyph size rule) and the two comments that
+  only described them. The signed-in app footer keeps its single compact link and the
+  viewer stays public at /operating-license (route untouched).
+- Tests rewritten for the new contract (not weakened): 20b (one link in the document),
+  21 (the public footer carries NONE and the wrapper rule is gone), 21b (landing 0, auth 0,
+  app 1, document 1, route still present), 22 (the auth screen carries none, and its other
+  links are intact), 23b/23c (the removed landing/auth selectors are gone).
+
+### 3. Landing "Contact Support" opens the NEW messenger
+- It already routed through kxOpenSupport(), but with no session kxNativeSupportReady() is
+  false, so the retry landed on the Support Center modal - not the new widget. The landing
+  page now opens the widget in GUEST mode:
+  * `kxNativeSupportGuestReady()` = the widget is loaded AND `data-support-surface="none"`
+    (the landing's own decision: no launcher). kxOpenSupport() tries `open({context, guest:
+    true})` BEFORE the modal fallback, and never opens both.
+  * `NativeSupport.open({guest:true})` is allowed ONLY on surface 'none' with no
+    `jwt_token`, so a signed-in visitor always gets the authenticated panel and a guest can
+    never open it on a screen that has a launcher.
+  * The guest panel reuses `renderWelcome()` (ONE greeting renderer - re-rendering it here
+    would be the duplicate-greeting bug PR #218 removed), then shows `ns.guestNote` and a
+    44px `ns.signin` action that closes the panel and calls `openAuthScreen('signin')`.
+    No fetch, no conversation, no badge, no poller, no launcher.
+  * `hide()` returns early for a guest (nothing to refresh, no surface to restore) and
+    `sync()` leaves a guest panel alone while there is no session (`syncGuestPanel()`),
+    handing it over only when a session exists AND the surface can host the panel -
+    otherwise every load-time sync would close the panel through hideLauncher().
+  * `open()` falls back to the PUBLISHED attribute when its own `state.surface` is still
+    null (the widget is deferred, so a click can land before its first sync).
+- i18n: 2 NEW keys x 6 locales (`ns.guestNote`, `ns.guestCta`), inserted into
+  NS_TRANSLATIONS as \uXXXX escapes so the file stays ASCII; identical key sets.
+- The retired assistant is NOT deleted: the auth screen still uses it (`openAuthScreen()`
+  sets surface 'legacy'), and on the landing BOTH launchers stay hidden by the surface
+  rules - there is no orphan button, overlay or broken script (verified: `.support-widget`
+  display none, no `.ns-launcher.show`, `.support-panel` never open, 0 page errors).
+- Verified 19/19 signed-in + handover (en/ar): surface native, launcher available, the real
+  composer opens with the arrival context and no guest copy, one panel after a handover.
+
+### Tests
+- NEW tests/landing_field_and_support_fixes.test.js (16): the field-gutter contract and the
+  dead RTL rules, the licence placement, the guest entry point, and the REAL widget executed
+  in a fake DOM (welcome once + note + sign-in action, zero API calls, silent close, refused
+  when a token exists, six-locale copy).
+- Updated for the intentional changes: operating_license_viewer (5 tests rewritten),
+  inapp_support_primary (guest path + the new helper in its sandbox), partners_page
+  (funnel hash re-pinned), and the widget/launcher suites' source pins kept honest by
+  expressing the new logic as single statements / helpers rather than by loosening them.
+- npm test = 4580 tests, 4579 pass, 0 fail, 1 skipped. CI static checks reproduced locally
+  (82 files parsed, workflow validation passed). index.html non-ASCII multiset byte-identical
+  to HEAD (all edits ASCII), 0 U+FFFD.
+- Browser: 60/60 fields, 171/171 landing support + licence (en/es/ar x 320/390/1280),
+  19/19 signed-in + handover, 128/128 dashboard unaffected (en/ar/es/zh x 320/390/430/1280).
