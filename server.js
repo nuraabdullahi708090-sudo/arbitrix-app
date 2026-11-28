@@ -1126,16 +1126,21 @@ async function findResetTokenRecord(email, tokenHash) {
 
 // ---------- REFERRAL CODE HELPERS ----------
 
+// New codes carry the Kalderix prefix. Codes issued under the previous brand
+// (ARBI-) are still accepted by isValidReferralCodeFormat below, so an existing
+// customer's link or code keeps working after the rename.
+const REFERRAL_CODE_PREFIX = 'KDX-';
+
 /**
  * Generate a cryptographically secure referral code
- * Format: ARBI-{6 random alphanumeric characters}
+ * Format: KDX-{6 random alphanumeric characters} (legacy ARBI- codes stay valid)
  * Uses crypto.randomBytes for secure randomness
  * @returns {string} A unique referral code
  */
 function generateSecureReferralCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excluded confusing chars: 0, O, I, 1
   const randomBytes = crypto.randomBytes(6);
-  let code = 'ARBI-';
+  let code = REFERRAL_CODE_PREFIX;
   for (let i = 0; i < 6; i++) {
     code += chars[randomBytes[i] % chars.length];
   }
@@ -1176,21 +1181,21 @@ async function generateUniqueReferralCode() {
   for (let i = 0; i < 6; i++) {
     suffix += allowed[(rb[i] ^ ((seed >> (i * 5)) & 0x1f)) % allowed.length];
   }
-  return `ARBI-${suffix}`;
+  return `${REFERRAL_CODE_PREFIX}${suffix}`;
 }
 
 /**
  * Validate referral code format
- * Bounded shape: ARBI- prefix + 4-8 alphanumeric chars. Accepts the normal
- * 6-char codes plus legitimate legacy/seed codes (e.g. ARBI-ADMIN). Actual
- * validity is determined by the DB lookup, self-referral check, and duplicate
- * check — this gate only rejects clearly malformed input.
+ * Bounded shape: KDX- or legacy ARBI- prefix + 4-8 alphanumeric chars. Accepts
+ * the normal 6-char codes plus legitimate legacy/seed codes (e.g. ARBI-ADMIN).
+ * Actual validity is determined by the DB lookup, self-referral check, and
+ * duplicate check — this gate only rejects clearly malformed input.
  * @param {string} code - The referral code to validate
  * @returns {boolean} True if format is valid
  */
 function isValidReferralCodeFormat(code) {
   if (!code || typeof code !== 'string') return false;
-  const pattern = /^ARBI-[A-Z0-9]{4,8}$/;
+  const pattern = /^(?:KDX|ARBI)-[A-Z0-9]{4,8}$/;
   return pattern.test(code.toUpperCase());
 }
 
@@ -12915,7 +12920,7 @@ app.get(['/operating-license', '/operating-license/'], (req, res) => {
 });
 
 // Referral link route handler
-// Redirects /ref/ARBI-XXXXX to /?ref=ARBI-XXXXX
+// Redirects /ref/KDX-XXXXX (and legacy /ref/ARBI-XXXXX) to /?ref=<code>
 app.get('/ref/:code', (req, res) => {
   const code = req.params.code;
   if (code && isValidReferralCodeFormat(code)) {

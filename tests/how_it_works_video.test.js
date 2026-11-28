@@ -3,19 +3,17 @@
 /**
  * /how-it-works VIDEO tests.
  *
- * The page's explainer was replaced with the approved polished product demo.
+ * The page now plays the NEW Kalderix walkthrough recorded from the sandbox.
  * Pinned here:
- *   - the page embeds the NEW asset and the NEW poster, and nothing else;
- *   - the retired explainer, its poster and the HeyGen CDN fallback are gone
- *     from the page (the CDN copy was the old AI-presenter video, so keeping it
- *     would have let the page play the retired video again);
- *   - the served MP4 is a byte-identical copy of the approved master (no
- *     re-encode: keep the final quality unchanged);
+ *   - the page embeds the new asset and the new poster, and nothing else;
+ *   - the previous product demo is no longer referenced by this page but is
+ *     kept on disk and is still what the landing page plays (unchanged);
+ *   - the served MP4 is the file that was produced and reviewed (byte pin), so
+ *     a silent re-encode or a swap breaks the test;
  *   - the poster is a real 1080x1920 frame from the new video;
+ *   - the video is portrait 9:16, h264 + aac, with a plausible running time;
  *   - the player contract is preserved: controls, playsinline, preload, muted
- *     autoplay only (never autoplay with sound), 9:16 responsive framing;
- *   - the LANDING page has since been repointed to the same new asset/poster;
- *     the retired explainer files are kept on disk but no longer referenced.
+ *     playback only (never autoplay with sound), 9:16 responsive framing.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -27,70 +25,55 @@ const ROOT = path.join(__dirname, '..');
 const PAGE = fs.readFileSync(path.join(ROOT, 'public', 'how-it-works.html'), 'utf8');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 
-const VIDEO_REL = path.join('public', 'video', 'arbitrix-how-it-works-product-demo-en.mp4');
-const POSTER_REL = path.join('public', 'video', 'arbitrix-how-it-works-poster.jpg');
-const MASTER_REL = path.join('build', 'video', 'how-it-works', 'arbitrix-how-it-works-product-demo-en.mp4');
+const VIDEO_REL = path.join('public', 'video', 'kalderix-how-it-works-en.mp4');
+const POSTER_REL = path.join('public', 'video', 'kalderix-how-it-works-poster.jpg');
+const PREVIOUS_VIDEO_REL = path.join('public', 'video', 'arbitrix-how-it-works-product-demo-en.mp4');
+const PREVIOUS_POSTER_REL = path.join('public', 'video', 'arbitrix-how-it-works-poster.jpg');
 
 const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+
+// The produced file, pinned by content so any re-encode/swap is caught.
+const VIDEO_SHA256 = 'cf5c8ef90d6b1effadef6bbce5c14ef93245b26f7e8e5e9685619643396df5be';
+const VIDEO_BYTES = 7634531;
 
 // ---------------------------------------------------------------------------
 // 1. the new video is embedded
 // ---------------------------------------------------------------------------
-test('the page embeds the approved product demo and its poster', () => {
+test('the page embeds the Kalderix walkthrough and its poster', () => {
     assert.match(PAGE,
-        /<video[^>]*id="explainerVideo"[^>]*poster="\/video\/arbitrix-how-it-works-poster\.jpg"/,
+        /<video[^>]*id="explainerVideo"[^>]*poster="\/video\/kalderix-how-it-works-poster\.jpg"/,
         'explainer video element points at the new poster');
     assert.match(PAGE,
-        /<source src="\/video\/arbitrix-how-it-works-product-demo-en\.mp4" type="video\/mp4">/,
+        /<source src="\/video\/kalderix-how-it-works-en\.mp4" type="video\/mp4">/,
         'single local source is the new asset');
     assert.ok(fs.existsSync(path.join(ROOT, VIDEO_REL)), 'new video asset exists');
     assert.ok(fs.existsSync(path.join(ROOT, POSTER_REL)), 'new poster asset exists');
 });
 
-test('the retired explainer, its poster and the CDN fallback are gone', () => {
-    assert.ok(!PAGE.includes('arbitrix-explainer.mp4'), 'old video not referenced');
-    assert.ok(!PAGE.includes('arbitrix-poster.jpg'), 'old poster not referenced');
-    assert.ok(!/heygen\.ai/i.test(PAGE), 'no external CDN fallback (it served the retired video)');
-    assert.ok(!/lastSourceIndex|currentSrc/.test(PAGE), 'no leftover fallback state');
-    // exactly one source element: nothing can silently play the old file
+test('the previous demo, its poster and the CDN fallback are gone from this page', () => {
+    assert.ok(!PAGE.includes('arbitrix-how-it-works-product-demo-en.mp4'), 'previous video not referenced');
+    assert.ok(!PAGE.includes('arbitrix-how-it-works-poster.jpg'), 'previous poster not referenced');
+    assert.ok(!PAGE.includes('arbitrix-explainer.mp4'), 'retired explainer not referenced');
+    assert.ok(!PAGE.includes('arbitrix-poster.jpg'), 'retired poster not referenced');
+    assert.ok(!/heygen\.ai/i.test(PAGE), 'no external CDN fallback');
     const sources = PAGE.match(/<source\b[^>]*>/g) || [];
     assert.strictEqual(sources.length, 1, 'exactly one <source> in the page');
 });
 
 // ---------------------------------------------------------------------------
-// 2. the asset is the approved master, unmodified
+// 2. the asset is the file that was produced and reviewed
 // ---------------------------------------------------------------------------
-// The approved master lives in the build/ workspace, which is deliberately NOT
-// committed (it is a 9 MB duplicate of the served file). A fresh clone therefore
-// has no copy to compare against, which used to fail this suite for everyone.
-// The master's digest and byte size are pinned here instead: any re-encode or
-// swap of the served asset breaks these assertions exactly as before, and when
-// build/ IS present the byte-for-byte comparison still runs as well.
-const APPROVED_MASTER_SHA256 = 'b48c72edd63b2436bc62b9f3eaecefba26946c784a9a6210d6a089f27e42901a';
-const APPROVED_MASTER_BYTES = 9243462;
-
-test('the served MP4 is a byte-identical copy of the approved master (no re-encode)', () => {
-    assert.ok(fs.existsSync(path.join(ROOT, VIDEO_REL)), 'served video asset exists');
+test('the served MP4 is byte-identical to the produced file (no re-encode)', () => {
     const served = fs.readFileSync(path.join(ROOT, VIDEO_REL));
-    assert.strictEqual(sha256(path.join(ROOT, VIDEO_REL)), APPROVED_MASTER_SHA256,
-        'served bytes equal the approved master');
-    assert.strictEqual(served.length, APPROVED_MASTER_BYTES, 'no re-encode (same size)');
-    if (fs.existsSync(path.join(ROOT, MASTER_REL))) {
-        const master = fs.readFileSync(path.join(ROOT, MASTER_REL));
-        assert.strictEqual(sha256(path.join(ROOT, VIDEO_REL)), sha256(path.join(ROOT, MASTER_REL)),
-            'served bytes equal the build/ master');
-        assert.strictEqual(served.length, master.length, 'no re-encode (same size as the build/ master)');
-    }
-    // ISO base media file format + ftyp box, i.e. a real MP4 container
+    assert.strictEqual(sha256(path.join(ROOT, VIDEO_REL)), VIDEO_SHA256, 'served bytes match the pin');
+    assert.strictEqual(served.length, VIDEO_BYTES, 'no re-encode (same size)');
     assert.strictEqual(served.slice(4, 8).toString('ascii'), 'ftyp', 'valid MP4 container');
 });
 
-test('the served MP4 is 1080x1920 (9:16) h264 with an audio track', () => {
+test('the video is portrait 1080x1920, h264 + aac, with a plausible running time', () => {
     const buf = fs.readFileSync(path.join(ROOT, VIDEO_REL));
     assert.ok(buf.indexOf('avc1') > 0, 'h264 video track present');
-    assert.ok(buf.indexOf('mp4a') > 0, 'aac audio track present');
-    // the first tkhd box is the video track; its last 8 bytes are width/height
-    // as 16.16 fixed point values
+    assert.ok(buf.indexOf('mp4a') > 0, 'aac audio track present (narration)');
     const tkhd = buf.indexOf('tkhd');
     assert.ok(tkhd > 4, 'tkhd box present');
     const boxSize = buf.readUInt32BE(tkhd - 4);
@@ -98,14 +81,28 @@ test('the served MP4 is 1080x1920 (9:16) h264 with an audio track', () => {
     const h = buf.readUInt32BE(tkhd + boxSize - 8) / 65536;
     assert.strictEqual(w, 1080, 'video width');
     assert.strictEqual(h, 1920, 'video height');
+
+    // mvhd: version(1) + flags(3) + ctime + mtime + timescale + duration
+    const mvhd = buf.indexOf('mvhd');
+    assert.ok(mvhd > 4, 'mvhd box present');
+    const version = buf[mvhd + 4];
+    let timescale, duration;
+    if (version === 0) {
+        timescale = buf.readUInt32BE(mvhd + 16);
+        duration = buf.readUInt32BE(mvhd + 20);
+    } else {
+        timescale = buf.readUInt32BE(mvhd + 24);
+        duration = Number(buf.readBigUInt64BE(mvhd + 28));
+    }
+    const seconds = duration / timescale;
+    assert.ok(seconds > 60 && seconds < 130, 'running time is a full walkthrough: ' + seconds.toFixed(1) + 's');
 });
 
-test('the poster is a real 1080x1920 frame taken from the new video', () => {
+test('the poster is a real 1080x1920 frame', () => {
     const jpg = fs.readFileSync(path.join(ROOT, POSTER_REL));
     assert.strictEqual(jpg[0], 0xFF, 'JPEG SOI');
     assert.strictEqual(jpg[1], 0xD8, 'JPEG SOI');
     assert.ok(jpg.length > 20000 && jpg.length < 400000, 'sane poster size: ' + jpg.length);
-    // SOF0/SOF2 marker carries the frame dimensions
     let w = 0, h = 0;
     for (let i = 2; i < jpg.length - 9; i += 1) {
         if (jpg[i] === 0xFF && (jpg[i + 1] === 0xC0 || jpg[i + 1] === 0xC2)) {
@@ -146,25 +143,16 @@ test('the page structure, CTAs and copy are untouched', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. the landing page was repointed to the new assets (old files kept on disk)
+// 4. the previous demo is kept and the landing page is unchanged
 // ---------------------------------------------------------------------------
-test('the landing page now uses the new product demo and poster', () => {
-    assert.match(INDEX, /class="landing-video"[^>]*poster="\/video\/arbitrix-how-it-works-poster\.jpg"/,
-        'landing video uses the new poster');
-    assert.match(INDEX, /<source src="\/video\/arbitrix-how-it-works-product-demo-en\.mp4" type="video\/mp4">/,
-        'landing video source is the new asset');
-    assert.ok(!INDEX.includes('arbitrix-explainer.mp4'),
-        'the retired explainer is no longer referenced by the landing page');
-    assert.ok(!INDEX.includes('arbitrix-poster.jpg'),
-        'the retired poster is no longer referenced by the landing page');
-    // The retired files must remain on disk (never overwritten or deleted).
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-explainer.mp4')),
-        'old explainer asset kept on disk');
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-poster.jpg')),
-        'old poster kept on disk');
+test('earlier productions are kept on disk as references and are not played', () => {
+    assert.ok(fs.existsSync(path.join(ROOT, PREVIOUS_VIDEO_REL)), 'previous video kept on disk');
+    assert.ok(fs.existsSync(path.join(ROOT, PREVIOUS_POSTER_REL)), 'previous poster kept on disk');
+    assert.ok(!INDEX.includes('arbitrix-how-it-works-product-demo-en.mp4'), 'landing does not play the previous demo');
+    assert.ok(!PAGE.includes('arbitrix-how-it-works-product-demo-en.mp4'), 'how-it-works does not play the previous demo');
 });
 
-test('exactly the landing and how-it-works pages reference the new video', () => {
+test('exactly the two expected pages play the current production', () => {
     const walk = (dir, out = []) => {
         for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
             if (e.name === 'node_modules' || e.name === '.git' || e.name === 'build') continue;
@@ -174,9 +162,12 @@ test('exactly the landing and how-it-works pages reference the new video', () =>
         }
         return out;
     };
-    const refs = walk(path.join(ROOT, 'public')).filter((p) =>
-        fs.readFileSync(p, 'utf8').includes('arbitrix-how-it-works-product-demo-en.mp4'));
-    assert.deepStrictEqual(refs.map((p) => path.relative(ROOT, p)).sort(),
+    const files = walk(path.join(ROOT, 'public'));
+    const newRefs = files.filter((p) => fs.readFileSync(p, 'utf8').includes('kalderix-how-it-works-en.mp4'));
+    const oldRefs = files.filter((p) => fs.readFileSync(p, 'utf8').includes('arbitrix-how-it-works-product-demo-en.mp4'));
+    assert.deepStrictEqual(newRefs.map((p) => path.relative(ROOT, p)).sort(),
         ['public/how-it-works.html', 'public/index.html'],
-        'exactly the two expected pages reference the new video');
+        'the landing and /how-it-works share the one current production');
+    assert.deepStrictEqual(oldRefs.map((p) => path.relative(ROOT, p)).sort(),
+        [], 'no customer-facing page still plays the previous demo');
 });

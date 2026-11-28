@@ -54,9 +54,9 @@ const NEW_KEYS = [
 // ---------------------------------------------------------------------------
 // i18n structure
 // ---------------------------------------------------------------------------
-test('dictionary: 1587 keys/locale and an identical key set across all 6 locales', () => {
+test('dictionary: 1589 keys/locale and an identical key set across all 6 locales', () => {
     const base = Object.keys(T.en).sort();
-    assert.strictEqual(base.length, 1587, 'expected 1587 keys per locale');
+    assert.strictEqual(base.length, 1589, 'expected 1589 keys per locale');
     LANGS.forEach((l) => {
         assert.ok(T[l], l + ' locale must exist');
         assert.deepStrictEqual(Object.keys(T[l]).sort(), base, l + ' key set must match en');
@@ -143,18 +143,20 @@ test('START FREE IN 3 STEPS strip is present below the hero', () => {
 // ---------------------------------------------------------------------------
 // Explainer video
 // ---------------------------------------------------------------------------
-test('the product-demo video is embedded near How It Works', () => {
-    assert.match(INDEX, /<video[^>]*class="landing-video"[^>]*poster="\/video\/arbitrix-how-it-works-poster\.jpg"/, 'video element with the new poster');
-    assert.match(INDEX, /<source src="\/video\/arbitrix-how-it-works-product-demo-en\.mp4" type="video\/mp4">/, 'video source wired to the new asset');
+test('the landing plays the current Kalderix production', () => {
+    assert.match(INDEX, /<video[^>]*class="landing-video"[^>]*poster="\/video\/kalderix-how-it-works-poster\.jpg"/, 'video element uses the Kalderix poster');
+    assert.match(INDEX, /<source src="\/video\/kalderix-how-it-works-en\.mp4" type="video\/mp4">/, 'video source wired to the Kalderix asset');
     const videoAt = INDEX.indexOf('id="explainer"');
     const howAt = INDEX.indexOf('id="how-it-works"');
     assert.ok(videoAt > 0 && howAt > videoAt, 'video section sits before How It Works');
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-how-it-works-product-demo-en.mp4')), 'new video asset exists');
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-how-it-works-poster.jpg')), 'new poster asset exists');
-    // The retired explainer assets are kept on disk but no longer referenced.
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-explainer.mp4')), 'old video asset kept on disk');
-    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'arbitrix-poster.jpg')), 'old poster kept on disk');
-    assert.ok(!INDEX.includes('arbitrix-explainer.mp4'), 'old video not referenced');
+    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'kalderix-how-it-works-en.mp4')), 'Kalderix video asset exists');
+    assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', 'kalderix-how-it-works-poster.jpg')), 'Kalderix poster asset exists');
+    // Earlier productions are kept on disk as references but wired to nothing.
+    ['arbitrix-how-it-works-product-demo-en.mp4', 'arbitrix-how-it-works-poster.jpg',
+     'arbitrix-explainer.mp4', 'arbitrix-poster.jpg'].forEach((f) => {
+        assert.ok(fs.existsSync(path.join(ROOT, 'public', 'video', f)), f + ' kept on disk as a reference');
+        assert.ok(!INDEX.includes(f), f + ' must not be referenced by the landing');
+    });
     // No new external dependency was introduced for the video.
     assert.ok(!/<video[\s\S]{0,300}https?:\/\//.test(INDEX), 'video must not load from an external URL');
 });

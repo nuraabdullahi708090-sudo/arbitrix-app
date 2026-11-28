@@ -58,7 +58,7 @@ const FUNDED = {
 };
 
 const NEW_EN_SECONDARY = "Fund your Live balance with USDT to trade beyond the promotional credit.";
-const NEW_EN_FAQ = "Switch to Live Mode in the dashboard, fund your Live account with USDT (TRC20), and start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.";
+const NEW_EN_FAQ = "Fund your Live account with USDT (TRC20) from your dashboard, then start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.";
 const TOS_OLD = "Live trading requires meeting minimum balance requirements";
 const TOS_NEW = "Live trading is subject to the platform\u2019s funding and eligibility requirements disclosed in the app.";
 
@@ -164,6 +164,15 @@ test('the two hard-coded markup defaults exactly match the EN dictionary', () =>
 test('the reviewed English copy is pinned verbatim', () => {
     assert.strictEqual(T.en[SECONDARY], NEW_EN_SECONDARY);
     assert.strictEqual(T.en[FAQ], NEW_EN_FAQ);
+});
+
+test('no locale tells the customer to switch to Live Mode (there is no such control)', () => {
+    // The shipped build has no Demo/Live switch: the dashboard is Live and funding
+    // is what enables trading. An instruction to "switch" would be a dead end.
+    const SWITCH = /switch to live mode|cambia al modo live|mude para o modo live|passez en mode live|\u0628\u062f\u0651\u0644 \u0625\u0644\u0649 \u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u0628\u0627\u0634\u0631|\u5207\u6362\u5230\u5b9e\u76d8\u6a21\u5f0f/i;
+    for (const lang of LANGS) {
+        assert.ok(!SWITCH.test(T[lang][FAQ]), lang + ' faq.a5 must not instruct a mode switch');
+    }
 });
 
 test('no user-facing stale phrase remains in index.html (comments only)', () => {

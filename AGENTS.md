@@ -11683,3 +11683,27 @@ URL registration, Render env and the specific uncredited payment still need an o
   a pin value. This time the sweep aborted on an unguarded line, `tests/` was reset from
   HEAD and the pins redone with a per-line pattern guard plus manual handling of the two
   derived constants in landing_testimonials.
+
+## Deposit funding-help card removal MERGED + LIVE (2026-11-28)
+- Commit 954b072 ("refactor: retire the deposit funding-help card"), parent f4a9d5b;
+  pushed f4a9d5b..954b072 main -> main as a fast-forward (checked with
+  `git merge-base --is-ancestor`; no force/rebase/reset). CI on 954b072: success.
+  Pre-push gate: npm test = 4544 tests / 4543 pass / 0 fail / 1 skipped.
+- Render auto-deployed in ~48 s. The served https://arbitrix.pro/ is BYTE-IDENTICAL to the
+  repo (sha256 14b68fe673231bdd4ce7c534e0b120470bc2d03bcdc4dc92a1c3e162356277d7,
+  1,961,440 B - the smallest the page has been since the card was added).
+- LIVE MARKERS: zero `depositTutorialsCard`, `deposit.tutorials.`, `fa-graduation-cap`,
+  "Don't have cryptocurrency yet?", "Paybis, Transak and Trust Wallet",
+  `depositTutorialsCta` and `href="/deposit-tutorials"`. Present: the amount input, all
+  four presets ($50/$250/$500/$1,000), `requestDepositAddress()` on Generate Payment,
+  `#safetyWarning` (TRC20), `.deposit-history` with its `margin-top:20px` rule.
+  `/deposit-tutorials` still answers 200 (36,314 B) - the page and route were not touched.
+- PRODUCTION SMOKE (headless Chromium, /api stubbed in-page so no invoice reached the
+  server): 18/18 at 1280/390/320 - no card, Recent Deposits is the last block, the tail
+  under it is the panel padding (23-24 px measured), amount + presets + Generate + warning
+  intact, no card copy, and the invoice/payment step still renders.
+- NOTE (same lesson, third time): the CI check had to go through the REST API with
+  GITHUB_TOKEN because `gh` had lost its auth in this sandbox. `npm test` is the gate of
+  record either way.
+- This note is intentionally LEFT UNCOMMITTED so recording it does not trigger a second
+  Render rebuild (the working tree therefore shows AGENTS.md modified - documentation only).
