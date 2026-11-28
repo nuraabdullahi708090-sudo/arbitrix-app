@@ -11707,3 +11707,76 @@ URL registration, Render env and the specific uncredited payment still need an o
   record either way.
 - This note is intentionally LEFT UNCOMMITTED so recording it does not trigger a second
   Render rebuild (the working tree therefore shows AGENTS.md modified - documentation only).
+
+
+## Landing-page UI cleanup (2026-11-28, public/index.html + public/native-support.js + tests)
+
+Three narrowly scoped changes to the marketing landing page. No dashboard, trading,
+wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was touched.
+
+### 1. The arbitrage card lost its "ILLUSTRATIVE" pill
+- `<span class="arb-opp-tag" id="arbOppTag" data-i18n="arbOpp.exampleTag">` is GONE from
+  `#arbOpportunityCard`, together with its `.arb-opp-tag{...}` rule and the
+  `arbOpp.exampleTag` key in all six locales. The "Arbitrage opportunity" label, the
+  Microsoft-style example, the venue route and both spread figures are untouched.
+- Do not re-add a pill there: `tests/landing_opportunity_disclosure.test.js` pins the
+  absence of the element, the CSS and the key, and `tests/arbitrage_notifications.test.js`
+  still bans the older `arb-opp-note` / `arbOpp.note` variant.
+
+### 2. The long footer was REPLACED, not dropped
+- The three-sentence paragraph ("Example data only - these are not live market prices. Not
+  financial advice and no profit is guaranteed.") became one minimal line per locale:
+  `arbOpp.disclosure` = "Simulated example - not live market prices." (es: "Ejemplo
+  simulado: no son precios de mercado en vivo.", pt/fr/ar/zh equivalents).
+- WHY NOT delete it entirely: `/api/market/opportunities` is generated from `Math.random()`
+  bands (`services/MarketOpportunities.js`); the earlier disclosure exists because the card
+  otherwise presents random data as a live opportunity. Keeping ONE short qualifier
+  satisfies management's "clean card" request without making the card misleading.
+- Spacing: `.arb-opp-disclosure` margin 9px -> 8px; the badge row now holds only the dot and
+  the title, so the card is shorter. Card height measured 111px at 390px.
+
+### 3. The legacy blue support widget is GONE from the landing page
+- Identified by IMPLEMENTATION, not by colour: the "blue widget" is the LEGACY floating
+  assistant (`#supportPanel` + `.support-widget` + `.support-toggle-btn`), the surface of
+  the retired automated-answer system. The NEW system is the in-app messenger
+  (`public/native-support.js`, `.ns-launcher` + `.ns-panel`, human-only).
+- The support surface vocabulary gained a fourth value: `none` = this screen draws NO
+  launcher. Both writers accept it (`KxSupportSurface.SURFACES` in index.html and
+  `SURFACES` in native-support.js), the stylesheet hides both surfaces for it, and
+  `KxSupportSurface.set()` still closes the legacy panel (as for `native`/`pending`).
+- The decision now belongs to the SCREEN helper: `showLanding()` calls
+  `supportSurface('none')` and `showAuth()` calls `supportSurface('legacy')`, so the
+  routing branches cannot forget it. `openAuthScreen()` restores `legacy` when it leaves
+  the landing at runtime, so the auth screen is byte-for-byte the experience it had.
+- STICKINESS (the trap): `supportSurface()` records the decision on `APP.supportSurface`,
+  and `NativeSupport.sync()` treats `'none'` as authoritative instead of deriving a
+  launcher from the server flag. Without that, the 2.5s load-time `sync()` (and every
+  `/api/auth/me`) would put the legacy launcher back onto the landing page. A resolved
+  session clears `APP.supportSurface = null` in `syncWalletFromServer()`, so the dashboard
+  derives `native`/`legacy` exactly as before.
+- UNCHANGED: auth screen (legacy launcher), dashboard with the flag on (native 56px green
+  launcher), dashboard without the flag (legacy fallback), the Support Center modal, the
+  `?support=` deep link, and the landing footer's "Contact Support" control - which opens
+  the NEW Support Center (anonymous visitors have no messenger session, and that is the
+  designed fallback).
+- Intentional pin updates: `tests/support_surface_single_launcher.test.js` (S9 CSS +
+  S10 rewritten for the screen-owned decision, new S10b for stickiness/release),
+  `tests/partners_page.test.js` FUNNEL_SHA256 (the card lives inside the pinned slice),
+  and the dictionary count 1589 -> 1588 across 17 files (one key removed per locale).
+
+### Verification
+- `npm test` = 4569 tests, 4568 pass, 0 fail, 1 skipped (pre-existing puppeteer skip).
+- All 11 `<script>` tags balanced; 8 inline blocks parse (vm.Script).
+- Headless Chromium (puppeteer-core + /usr/bin/chromium, /api stubbed in-page) = 117/117
+  across en@1280, en@390, es@390, ar@390 (RTL), zh@390 and en@320: no tag, no "illustrative"
+  wording, one short localized disclosure, Arbitrage/MSFT/figures/venues preserved, card
+  anchored at the bottom corner and full-width on phones, 0 horizontal overflow, and NO
+  support launcher of either kind on the landing (`data-support-surface="none"`, legacy
+  widget hidden, no floating toggle, panel closed, no page errors). The new system was
+  verified alive: the landing footer opens the Support Center, the auth screen still shows
+  the legacy launcher, and the dashboard shows the 56x56 messenger launcher.
+- TRAP for future harnesses: `#pwaInstallPrompt` is shown a few seconds into a first visit
+  and `body:has(#pwaInstallPrompt:not(.hidden))` hides BOTH support launchers and the
+  arbitrage card by design; measure with it dismissed (or you will "find" a regression that
+  is the intended rule). Also `window.APP` is undefined (`const APP` is script-scoped), so
+  read state through the DOM or through functions, never off `window`.

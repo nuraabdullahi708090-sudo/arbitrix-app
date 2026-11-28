@@ -421,10 +421,10 @@ test('17. the copy actions degrade safely when there is no invoice', async () =>
   assert.match(reset, /window\.currentPaymentAmount = ''/);
 });
 
-test('18. i18n parity: 1589 keys, identical sets, no empties', () => {
+test('18. i18n parity: 1588 keys, identical sets, no empties', () => {
   const T = dictionary();
   const base = Object.keys(T.en).sort();
-  assert.strictEqual(base.length, 1589);
+  assert.strictEqual(base.length, 1588);
   const keys = base.join('|');
   LANGS.forEach((l) => {
     assert.strictEqual(Object.keys(T[l]).sort().join('|'), keys, l + ' identical key set');

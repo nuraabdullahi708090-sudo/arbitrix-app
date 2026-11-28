@@ -312,6 +312,10 @@ test('S9 the surface is the ONLY thing that decides launcher visibility', () => 
         'legacy hides the messenger launcher');
     assert.match(rules, /body\[data-support-surface="pending"\] \.ns-launcher\{display:none\}/,
         'pending hides the messenger launcher');
+    // A screen the host gives no launcher (the marketing landing page) draws
+    // NEITHER surface - both selectors, on the one attribute.
+    assert.match(rules, /body\[data-support-surface="none"\] \.support-widget,\s*\nbody\[data-support-surface="none"\] \.ns-launcher\{display:none\}/,
+        'none hides the legacy assistant AND the messenger launcher');
     // The STATIC default is `pending`: nothing is painted before the first startup
     // pass decides, so the legacy launcher cannot flash on a session load. The
     // anonymous path resolves to `legacy` in that same pass.
@@ -334,8 +338,50 @@ test('S10 the host page starts pending for a session and legacy for anonymous vi
     const validateIdx = routing.indexOf('validateStartupSession(startupToken)');
     assert.ok(pendingIdx > 0 && pendingIdx < validateIdx,
         'a token-holding load hides both launchers BEFORE the session is validated');
-    assert.strictEqual(routing.split("supportSurface('legacy')").length - 1, 3,
-        'anonymous, deep-link and rejected-session paths all resolve to legacy');
+
+    // Each SCREEN declares its own surface inside its own helper, so the routing
+    // branches that show a screen cannot forget the decision.
+    const landingFn = routing.slice(routing.indexOf('function showLanding()'), routing.indexOf('function showAuth()'));
+    assert.match(landingFn, /supportSurface\('none'\)/,
+        'the marketing landing page draws NO support launcher at all');
+    const authFn = routing.slice(routing.indexOf('function showAuth()'),
+        routing.indexOf('// THE SUPPORT SURFACE IS DECIDED ONCE'));
+    assert.match(authFn, /supportSurface\('legacy'\)/,
+        'the auth screen keeps the support surface it has always had');
+    // No routing branch makes its own decision any more: exactly one call site
+    // per screen name, both inside the helpers above.
+    assert.strictEqual(routing.split("supportSurface('none')").length - 1, 1,
+        'only the landing screen resolves to none');
+    assert.strictEqual(routing.split("supportSurface('legacy')").length - 1, 1,
+        'only the auth screen resolves to legacy');
+    assert.strictEqual(routing.split("supportSurface('pending')").length - 1, 1,
+        'only the token path starts pending');
+});
+
+test('S10b the landing decision is sticky and released by a session', () => {
+    // A fourth surface exists and is accepted by BOTH writers.
+    assert.match(INDEX, /SURFACES: \{ pending: true, native: true, legacy: true, none: true \},/,
+        'the host accepts none');
+    assert.match(WIDGET, /var SURFACES = \{ pending: true, native: true, legacy: true, none: true \};/,
+        'the widget accepts none');
+    // The host records the decision on APP, and the widget honours it instead of
+    // deriving a launcher from the server flag - so the load-time sync (2.5s), a
+    // session read or a language switch cannot bring a launcher back.
+    assert.match(INDEX, /APP\.supportSurface = state;/,
+        'supportSurface() records the screen decision');
+    assert.match(WIDGET, /var hostNone = \(typeof APP !== 'undefined' && APP && APP\.supportSurface === 'none'\);/,
+        'sync() reads the host decision');
+    assert.match(WIDGET, /setSurface\(hostNone \? 'none' : \(known \? \(enabled \? 'native' : 'legacy'\) : 'pending'\)\);/,
+        'a none screen stays none instead of being derived from the flag');
+    assert.match(WIDGET, /var enabled = !hostNone && known && flag === true;/,
+        'no launcher is enabled on a none screen');
+    // A resolved session ends the landing decision, so the dashboard derives the
+    // real surface again.
+    assert.match(INDEX, /APP\.supportSurface = null;\s*\n\s*APP\.nativeSupportKnown = true;/,
+        'the session sync releases the landing decision');
+    // Leaving the landing for the auth screen restores that screen's surface.
+    assert.match(INDEX, /KxSupportSurface\.current === 'none'[\s\S]{0,120}window\.kxSupportSurfaceFor\('legacy'\)/,
+        'openAuthScreen restores the auth surface when leaving the landing');
 });
 
 test('S11 every place that learns the flag marks the answer final', () => {

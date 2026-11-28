@@ -95,7 +95,11 @@ function funnelSlice() {
 // Re-pinned for the approved operating-license work (2026-11-28): the footer
 // licence link and the auth-screen licence link are inside this slice, so this
 // constant tracks them. Everything else in the funnel is unchanged.
-const FUNNEL_SHA256 = '1b2d7545fb52e3850d2cfacf4a236f137a1fc22e43ac65f732231d90694d8760';
+// Re-pinned again (2026-11-28) for the approved landing-page cleanup: the
+// arbitrage card is the last child of #landingPage, and its "ILLUSTRATIVE"
+// pill plus the long three-sentence footer were removed. Only the card's own
+// markup changed; the funnel itself is untouched.
+const FUNNEL_SHA256 = '2585c6193a36508ec932353cfedb2aaba2f7564cb276c3543f731ca70457c907';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';
