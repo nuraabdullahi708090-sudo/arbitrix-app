@@ -51,6 +51,8 @@
   //               (or left open) while the messenger is about to take over.
   //   'native'  - the messenger; the legacy assistant is removed from the layout.
   //   'legacy'  - the floating assistant; the messenger launcher cannot be shown.
+  //   'none'    - the host screen carries NO support launcher at all (the
+  //               marketing landing page): neither surface is drawn.
   //
   // Before this existed the two launchers were controlled independently: the
   // legacy one was visible from first paint by CSS and the native one appeared
@@ -58,7 +60,7 @@
   // the wrong launcher on screen - and the second marker that was supposed to keep
   // them apart (`body.ns-enabled`) could be wiped while the messenger was mounted,
   // which showed both at once. There is one marker now, and it is the attribute.
-  var SURFACES = { pending: true, native: true, legacy: true };
+  var SURFACES = { pending: true, native: true, legacy: true, none: true };
   // A resolution that never arrives (slow, hung or failed auth) must not leave the
   // customer with no support at all: after this long the legacy surface is used and
   // a later sync() that learns the flag still upgrades to the messenger. Sized to
@@ -834,12 +836,16 @@
       // session has not been resolved yet (no /api/auth/me response, or it failed).
       // `APP.nativeSupportKnown` lets the caller state "this answer is final" even
       // when the server omitted the field entirely.
+      // A screen the host has explicitly given no launcher keeps none: the
+      // load-time sync, a session read or a language switch must never put a
+      // support button onto a page that deliberately has none.
+      var hostNone = (typeof APP !== 'undefined' && APP && APP.supportSurface === 'none');
       var flag = (typeof APP !== 'undefined' && APP) ? APP.nativeSupport : undefined;
       var known = (typeof APP !== 'undefined' && APP && APP.nativeSupportKnown === true) || typeof flag === 'boolean';
-      var enabled = known && flag === true;
+      var enabled = !hostNone && known && flag === true;
       // Exactly one launcher: the surface is decided here and nowhere else. While
       // the answer is unknown NOTHING is shown (a watchdog falls back to legacy).
-      setSurface(known ? (enabled ? 'native' : 'legacy') : 'pending');
+      setSurface(hostNone ? 'none' : (known ? (enabled ? 'native' : 'legacy') : 'pending'));
       var identity = enabled ? accountIdentity() : null;
       // A different account - or support switched off - must not inherit the
       // previous account's transcript, cursors or dedupe map. The same account

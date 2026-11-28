@@ -1877,8 +1877,7 @@
         .arb-opp-metric-value{font-size:14px;font-weight:800;}
         .arb-opp-metric-value.green{color:var(--green);}
         .arb-opp-metric-value.gold{color:var(--gold);}
-        .arb-opp-tag{margin-inline-start:6px;padding:1px 6px;border-radius:999px;border:1px solid var(--brand-border, var(--border-color));font-size:9px;font-weight:700;letter-spacing:0.03em;text-transform:uppercase;color:var(--text-secondary);background:var(--bg-input);white-space:nowrap;}
-        .arb-opp-disclosure{margin:9px 0 0;font-size:9.5px;line-height:1.45;color:var(--text-muted);overflow-wrap:anywhere;}
+        .arb-opp-disclosure{margin:8px 0 0;font-size:9.5px;line-height:1.45;color:var(--text-muted);overflow-wrap:anywhere;}
         html[dir="rtl"] .arb-opp-card{left:auto;right:16px;}
         @media(max-width:640px){.arb-opp-card{left:12px;right:12px;width:auto;}html[dir="rtl"] .arb-opp-card{left:12px;right:12px;}}
         /* Overlay precedence: yield the corner rather than cover a control. */
@@ -5396,6 +5395,12 @@ body[data-support-surface="native"] .support-widget,
 body[data-support-surface="pending"] .support-widget{display:none}
 body[data-support-surface="legacy"] .ns-launcher,
 body[data-support-surface="pending"] .ns-launcher{display:none}
+/* The marketing landing page draws NO support launcher: the messenger needs a
+   session, and the legacy floating assistant belongs to the retired
+   automated-answer system. Decided in the same startup pass as the other
+   surfaces, so it is still one decision in one body attribute. */
+body[data-support-surface="none"] .support-widget,
+body[data-support-surface="none"] .ns-launcher{display:none}
 /* A dialog owns the screen. The legacy widget is already removed while any modal
    is open (see .support-widget above); the messenger launcher follows the same
    rule so it can never float over a dialog's buttons and eat the tap. */
@@ -7522,6 +7527,15 @@ function openAuthScreen(mode) {
         // scrolls on touch devices.
         closeMobileNav();
         if (authEl) authEl.style.display = 'flex';
+        // The landing page draws no support launcher; the auth screen does (it has
+        // always had the legacy surface). Only the landing decision is replaced,
+        // so a session's native surface is never touched here.
+        try {
+            if (window.KxSupportSurface && KxSupportSurface.current === 'none'
+                && typeof window.kxSupportSurfaceFor === 'function') {
+                window.kxSupportSurfaceFor('legacy');
+            }
+        } catch (e) {}
         if (mode === 'signin') {
             if (typeof showLoginForm === 'function') showLoginForm();
         } else {
@@ -8226,7 +8240,7 @@ console.log('🔐 Auth script loaded successfully');
          spread; nothing is executed and no money moves. -->
     <aside id="arbOpportunityCard" class="arb-opp-card" role="status" aria-live="polite" aria-atomic="true" aria-labelledby="arbOppTitle">
         <div class="arb-opp-head">
-            <span class="arb-opp-badge"><span class="arb-opp-dot" aria-hidden="true"></span><span id="arbOppTitle" data-i18n="arbOpp.title">Arbitrage opportunity</span><span class="arb-opp-tag" id="arbOppTag" data-i18n="arbOpp.exampleTag">Illustrative</span></span>
+            <span class="arb-opp-badge"><span class="arb-opp-dot" aria-hidden="true"></span><span id="arbOppTitle" data-i18n="arbOpp.title">Arbitrage opportunity</span></span>
             <button type="button" class="arb-opp-dismiss" id="arbOppDismiss" aria-label="Dismiss notification"><i class="fas fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="arb-opp-asset">
@@ -8248,7 +8262,7 @@ console.log('🔐 Auth script loaded successfully');
                 <span class="arb-opp-metric-value gold" id="arbOppNet"></span>
             </div>
         </div>
-        <p class="arb-opp-disclosure" id="arbOppDisclosure" data-i18n="arbOpp.disclosure">Example data only - these are not live market prices. Not financial advice and no profit is guaranteed.</p>
+        <p class="arb-opp-disclosure" id="arbOppDisclosure" data-i18n="arbOpp.disclosure">Simulated example - not live market prices.</p>
     </aside>
 </div>
 
@@ -12796,8 +12810,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': 'e.g. XAU/USD (gold), XAG/USD (silver)',
         'landing.assets.note': 'Availability of specific instruments is determined by the platform and is not a guarantee of execution on any specific asset.',
         'arbOpp.title': 'Arbitrage opportunity',
-        'arbOpp.exampleTag': 'Illustrative',
-        'arbOpp.disclosure': 'Example data only - these are not live market prices. Not financial advice and no profit is guaranteed.',
+        'arbOpp.disclosure': 'Simulated example - not live market prices.',
         'license.title': "View Operating License",
         'arbOpp.observed': 'Observed spread',
         'arbOpp.net': 'Est. net spread',
@@ -14405,8 +14418,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': 'p. ej. XAU/USD (oro), XAG/USD (plata)',
         'landing.assets.note': 'La disponibilidad de instrumentos específicos la determina la plataforma y no garantiza la ejecución sobre ningún activo en particular.',
         'arbOpp.title': 'Oportunidad de arbitraje',
-        'arbOpp.exampleTag': 'Ilustrativo',
-        'arbOpp.disclosure': 'Solo es un ejemplo ilustrativo: no son precios en vivo, no es una oferta para operar ni una garantía de beneficios.',
+        'arbOpp.disclosure': 'Ejemplo simulado: no son precios de mercado en vivo.',
         'license.title': "Ver la licencia operativa",
         'arbOpp.observed': 'Spread observado',
         'arbOpp.net': 'Spread neto est.',
@@ -16015,8 +16027,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': 'ex. XAU/USD (ouro), XAG/USD (prata)',
         'landing.assets.note': 'A disponibilidade de instrumentos específicos é determinada pela plataforma e não garante execução sobre nenhum ativo específico.',
         'arbOpp.title': 'Oportunidade de arbitragem',
-        'arbOpp.exampleTag': 'Ilustrativo',
-        'arbOpp.disclosure': 'Apenas um exemplo ilustrativo: não são preços ao vivo, não é uma oferta para negociar nem uma garantia de lucro.',
+        'arbOpp.disclosure': 'Exemplo simulado - não são preços de mercado ao vivo.',
         'license.title': "Ver licen\u00e7a operacional",
         'arbOpp.observed': 'Spread observado',
         'arbOpp.net': 'Spread líquido est.',
@@ -17625,8 +17636,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': 'ex. XAU/USD (or), XAG/USD (argent)',
         'landing.assets.note': 'La disponibilité d\'instruments spécifiques est déterminée par la plateforme et ne garantit pas l\'exécution sur un actif particulier.',
         'arbOpp.title': 'Opportunité d\'arbitrage',
-        'arbOpp.exampleTag': 'Illustratif',
-        'arbOpp.disclosure': 'Exemple illustratif uniquement : pas de prix en direct, pas une offre de transaction et pas une garantie de profit.',
+        'arbOpp.disclosure': 'Exemple simulé - pas des prix de marché en direct.',
         'license.title': "Voir la licence d'exploitation",
         'arbOpp.observed': 'Spread observé',
         'arbOpp.net': 'Spread net est.',
@@ -19235,8 +19245,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': 'مثال XAU/USD (ذهب)، XAG/USD (فضة)',
         'landing.assets.note': 'تحدد المنصة توافر الأدوات المحددة ولا يوجد ضمان للتنفيذ على أي أصل محدد.',
         'arbOpp.title': 'فرصة مراجحة',
-        'arbOpp.exampleTag': 'توضيحي',
-        'arbOpp.disclosure': 'مثال توضيحي فقط: ليست أسعارًا مباشرة، ولا عرضًا للتداول، ولا ضمانًا للربح.',
+        'arbOpp.disclosure': 'مثال محاكى - لا يمثل أسعار السوق المباشرة.',
         'license.title': "\u0639\u0631\u0636 \u0631\u062e\u0635\u0629 \u0627\u0644\u062a\u0634\u063a\u064a\u0644",
         'arbOpp.observed': 'الفرق الملحوظ',
         'arbOpp.net': 'صافي الفرق المتوقع',
@@ -20845,8 +20854,7 @@ const TRANSLATIONS = {
         'landing.assets.metalsDesc': '例如 XAU/USD（黄金）、XAG/USD（白银）',
         'landing.assets.note': '特定工具的可用性由平台决定，不保证对任何特定资产的执行。',
         'arbOpp.title': '套利机会',
-        'arbOpp.exampleTag': '示意',
-        'arbOpp.disclosure': '仅为示意示例：并非实时价格，不构成交易邀约，也不保证盈利。',
+        'arbOpp.disclosure': '模拟示例 - 并非实时市场价格。',
         'license.title': "\u67e5\u770b\u8fd0\u8425\u8bb8\u53ef\u8bc1",
         'arbOpp.observed': '观测价差',
         'arbOpp.net': '预估净价差',
@@ -21815,6 +21823,10 @@ const APP = {
     // MARKETING_SANDBOX classification (server-authoritative; adopted from
     // /api/auth/me). Never editable client-side; only read/display state.
     environment: 'PRODUCTION', sandboxIntroDay: 1, sandboxBadgeHidden: false,
+    // The host's support-surface decision for the CURRENT screen (see
+    // KxSupportSurface below). 'none' = this screen draws no launcher at all;
+    // null = derive it from the server flag inside NativeSupport.sync().
+    supportSurface: null,
     // Live Mode display state + promotional-credit amount, adopted verbatim from
     // the server (/api/auth/me -> liveMode). Read-only: the dashboard renders it
     // and nothing else. Access is decided server-side (/api/bot/start,
@@ -27460,6 +27472,9 @@ async function syncWalletFromServer() {
                 if (typeof meData.nativeSupport === 'boolean') {
                     APP.nativeSupport = meData.nativeSupport === true;
                 }
+                // A session is not a marketing screen: release the landing's
+                // 'none' decision so sync() derives the real surface again.
+                APP.supportSurface = null;
                 APP.nativeSupportKnown = true;
                 try {
                     if (window.NativeSupport && typeof NativeSupport.sync === 'function') NativeSupport.sync();
@@ -31125,7 +31140,7 @@ applyAuthEntryIntent();
  * and a session load must not paint the legacy launcher in the meantime.
  */
 var KxSupportSurface = {
-    SURFACES: { pending: true, native: true, legacy: true },
+    SURFACES: { pending: true, native: true, legacy: true, none: true },
     current: null,
     timer: null,
     // A resolution that never arrives (slow, hung or failed auth) must not leave
@@ -31212,6 +31227,9 @@ function validateStartupSession(token) {
         if (authEl) authEl.style.display = 'none';
         if (mainEl) mainEl.style.display = 'none';
         updateLandingAuthUI(false);
+        // Marketing screen: no support launcher of ANY kind (see the
+        // 'none' surface rule). Support is an in-app surface now.
+        supportSurface('none');
     }
     function showAuth() {
         var landingEl = document.getElementById('landingPage');
@@ -31221,6 +31239,8 @@ function validateStartupSession(token) {
         if (authEl) authEl.style.display = 'flex';
         if (mainEl) mainEl.style.display = 'none';
         updateLandingAuthUI(false);
+        // The auth screen keeps the support surface it has always had.
+        supportSurface('legacy');
     }
 
     // THE SUPPORT SURFACE IS DECIDED ONCE - here and in NativeSupport.sync().
@@ -31234,6 +31254,11 @@ function validateStartupSession(token) {
     function supportSurface(state) {
         try {
             if (typeof APP !== 'undefined' && APP) {
+                // 'none' (the marketing landing page) is STICKY: sync() honours
+                // it instead of deriving a launcher from the server flag, so the
+                // load-time sync, a session read or a language switch cannot put a
+                // support button back onto a page that deliberately has none.
+                APP.supportSurface = state;
                 if (state === 'pending') { APP.nativeSupportKnown = false; }
                 else { APP.nativeSupportKnown = true; APP.nativeSupport = false; }
             }
@@ -31243,6 +31268,10 @@ function validateStartupSession(token) {
             if (window.NativeSupport && typeof NativeSupport.sync === 'function') NativeSupport.sync();
         } catch (e) {}
     }
+    // Runtime screen changes (the landing CTAs, which never reload the page)
+    // need the same decision: openAuthScreen() calls this when it leaves the
+    // landing for the auth screen.
+    window.kxSupportSurfaceFor = supportSurface;
 
     // A cached user without a token is not an authenticated session.
     if (!startupToken && startupUser) {
@@ -31252,7 +31281,7 @@ function validateStartupSession(token) {
     // An explicit marketing deep link (?action=... / arbi_auth_entry) with no
     // session wins over the landing default so the correct auth tab is shown
     // directly (existing behavior).
-    if (startupEntryIntent && !startupToken) { supportSurface('legacy'); showAuth(); return; }
+    if (startupEntryIntent && !startupToken) { showAuth(); return; }
 
     if (startupToken) {
         supportSurface('pending');
@@ -31261,7 +31290,6 @@ function validateStartupSession(token) {
                 // Server rejected the session: clear the stale token/user and
                 // never expose the dashboard.
                 try { localStorage.removeItem('jwt_token'); localStorage.removeItem('arbi_user'); } catch(e) {}
-                supportSurface('legacy');
                 if (startupEntryIntent) showAuth(); else showLanding();
             } else {
                 // Valid session, or unverifiable while offline: enter the
@@ -31273,7 +31301,6 @@ function validateStartupSession(token) {
     }
 
     // Anonymous visitor: the landing is already the first paint.
-    supportSurface('legacy');
     showLanding();
 })();
 
