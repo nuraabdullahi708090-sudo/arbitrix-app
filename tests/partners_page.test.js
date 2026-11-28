@@ -99,7 +99,10 @@ function funnelSlice() {
 // arbitrage card is the last child of #landingPage, and its "ILLUSTRATIVE"
 // pill plus the long three-sentence footer were removed. Only the card's own
 // markup changed; the funnel itself is untouched.
-const FUNNEL_SHA256 = '2585c6193a36508ec932353cfedb2aaba2f7564cb276c3543f731ca70457c907';
+// Re-pinned once more for the same cleanup's last step: the one-line
+// "Simulated example - not live market prices." footnote was removed too, so the
+// card now ends after its two spread metrics.
+const FUNNEL_SHA256 = '5d768a3a3e3d0d6e0cadd53644660139c818f7d7f9e29f8c81a0f4a0bb7e33b4';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';

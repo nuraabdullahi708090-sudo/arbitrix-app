@@ -11780,3 +11780,61 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   arbitrage card by design; measure with it dismissed (or you will "find" a regression that
   is the intended rule). Also `window.APP` is undefined (`const APP` is script-scoped), so
   read state through the DOM or through functions, never off `window`.
+
+
+## Landing-page UI cleanup DEPLOYED TO PRODUCTION (2026-11-28)
+- PR #231 ("fix: clean up the landing page (card label/footer, legacy support widget)"),
+  head c0ffabc, merged as 85f37af (merge commit; no force/rebase/reset). CI on the head:
+  "static checks" success, "npm test" success. Render auto-deployed; the previous build was
+  still served at poll 1-2 and the new build at poll 3 (~35s).
+- The served https://arbitrix.pro/ is BYTE-IDENTICAL to the repo (sha256
+  bce1c9c9d029ccf5b0b8fbe97d7b6200d0417672f661d417ea85282474e4f8b9) and
+  /native-support.js is byte-identical too (sha256 0909975d...b2b942).
+- Live markers: `data-support-surface="none"` x2 (the two selectors) and
+  `arbOpp.exampleTag` x0 in the served HTML.
+- Routes: / 200, /api/health 200, /partners, /how-it-works, /deposit-tutorials,
+  /reset-password.html, /operating-license all 200. Guards intact:
+  /api/support/conversations 401, /api/admin/support/counts 401, POST /api/webhook/q8qpay
+  401, POST /api/telegram/webhook 401.
+- PRODUCTION SMOKE (headless Chromium against the live site, no login): 53/53 across
+  en@1280, en@390, ar@390 (RTL) and es@390 - no tag element, no "illustrative" wording in
+  any locale, the minimal localized disclosure renders (43/42/52 chars), the
+  "Arbitrage opportunity" label is kept, the long footer copy is gone, the landing support
+  surface is `none` with NO legacy blue launcher / NO messenger launcher / no open panel,
+  0 horizontal overflow, 0 page errors, and the footer's "Contact Support" still opens the
+  NEW Support Center (no external/Telegram anchor) with the legacy widget hidden.
+- CHANGE SET: public/index.html, public/native-support.js, tests (22 files), AGENTS.md.
+  No server.js, services, migrations, DB schema or production configuration was modified.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not trigger a
+  second Render rebuild (the working tree therefore shows AGENTS.md modified - docs only).
+
+
+## Landing-page card: the footnote is now REMOVED TOO (2026-11-28, supersedes step 2 above)
+- Management follow-up to the cleanup above: the one-line "Simulated example - not live market
+  prices." footnote was removed as well. `#arbOpportunityCard` now ends after its two spread
+  metrics - no pill, no footer, no qualifier of any kind.
+- Removed: the `<p class="arb-opp-disclosure" id="arbOppDisclosure" ...>` element, the
+  `.arb-opp-disclosure{...}` rule, and the `arbOpp.disclosure` key in all six locales
+  (dictionary 1588 -> 1587; `landing_testimonials` BASE_OUTSIDE 1537 -> 1536; the funnel hash
+  in `tests/partners_page.test.js` re-pinned a third time).
+- NO dead space: the card's own `padding:12px 14px` is what follows the metrics row, measured
+  `tailGap = 12px` at 390 and 1280 in en/ar/es, and the last child is `.arb-opp-metrics`.
+- WHAT STILL GUARDS HONESTY (rewritten, not weakened):
+  * `tests/landing_opportunity_disclosure.test.js` now pins the ABSENCE of the tag, of the
+    footer element/CSS/key, and of the retired copy in every locale, while still requiring
+    the server to mark the payload `simulated: true` and the generator to do no I/O and touch
+    no money.
+  * The remaining labels (`arbOpp.title/observed/net`) are swept in every locale for
+    "live spread/price/opportunity/market" and for guaranteed/risk-free wording - with the
+    footnote gone the visible words are the only thing a visitor reads, so the labels must
+    not assert liveness or a return.
+  * `tests/instrument_claims.test.js` was rewritten the same way (it used to require the
+    disclosure key to exist).
+- Considered and NOT done: removing `simulated: true` from `/api/market/opportunities`. It
+  is machine-readable truth that no customer sees; deleting it would leave no record that the
+  numbers are generated. It stays.
+- Verification: `npm test` = 4564 tests, 4563 pass, 0 fail, 1 skipped. Local headless
+  Chromium 123/123 across en@1280, en@390, es@390, ar@390 (RTL), zh@390, en@320: no tag, no
+  footer element or CSS, no qualifier copy, Arbitrage/MSFT/figures/venues preserved, card
+  anchored at the bottom corner, full width on phones, no launcher of either kind on the
+  landing, 0 overflow, 0 page errors.
