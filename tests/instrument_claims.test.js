@@ -91,16 +91,25 @@ test('"Automated Execution" is not described as exchange routing', () => {
   assert.ok(!/exchange/i.test(T.en['landing.trust.security.desc'] || ''));
 });
 
-test('the landing opportunity ticker is explicitly illustrative', () => {
+test('the landing opportunity ticker makes no liveness claim', () => {
   // The notifications use the shared registry for symbol names but present
-  // simulated spreads. The disclaimer must remain visible in the markup.
-  assert.ok(INDEX.includes('arbOpp.disclosure'), 'the ticker disclaimer key must be referenced');
+  // SIMULATED spreads. Management removed the card's qualifier copy on purpose,
+  // so the visible labels are now the only thing a visitor reads: they must not
+  // assert live prices and must not promise a return. The server keeps marking
+  // the payload `simulated: true`, which is the machine-readable truth.
   const T = translations();
   for (const l of LOCALES) {
-    const disclaimer = T[l]['arbOpp.disclosure'];
-    assert.ok(disclaimer && disclaimer.trim(), l + ' lost the ticker disclaimer');
+    for (const k of ['arbOpp.title', 'arbOpp.observed', 'arbOpp.net']) {
+      const v = String(T[l][k] || '');
+      assert.ok(v.trim(), l + ' missing ' + k);
+      assert.ok(!/live (spread|price|prices|opportunit|market)/i.test(v),
+        l + '/' + k + ' must not claim live data: ' + v);
+      assert.ok(!/guaranteed|risk[- ]free/i.test(v), l + '/' + k + ' must not promise a return: ' + v);
+    }
+    // The retired disclosure must not come back in any locale.
+    assert.ok(!Object.prototype.hasOwnProperty.call(T[l], 'arbOpp.disclosure'),
+      l + ' still carries the retired card disclosure');
   }
-  // And the API says so too, so no client can present the values as live.
   const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.match(SERVER, /simulated:\s*true/);
 });

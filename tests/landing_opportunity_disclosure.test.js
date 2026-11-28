@@ -1,24 +1,28 @@
 'use strict';
 
 /**
- * Landing-page arbitrage notification card: the numbers must never be presented
- * as live market data.
+ * Landing-page arbitrage notification card: the numbers are SIMULATED and the
+ * card must never claim otherwise.
  *
  * WHY THIS EXISTS
  *   `/api/market/opportunities` is built by services/MarketOpportunities.js from
  *   `Math.random()` bands. There is no market-data feed anywhere in the server
  *   (no exchange, oracle or price API is called), so the spread percentages are
- *   illustrative by construction. A card that shows "Arbitrage opportunity -
- *   Observed spread 0.35%" with no qualifier tells a visitor that a real
- *   opportunity exists at a real price, which is a misrepresentation and an
- *   advertising-compliance risk.
+ *   illustrative by construction.
  *
- *   Management then asked for a CLEANER card: the "ILLUSTRATIVE" pill beside the
- *   headline and the long three-sentence footer were removed. Because the data is
- *   simulated the footer was REPLACED (not dropped) with one minimal line, so the
- *   card stays honest without looking heavy. These tests pin that final state: no
- *   tag, one short qualifier in every locale, and the fact that the endpoint
- *   itself is still marked `simulated`.
+ *   HISTORY (deliberate, do not "restore" either state without a decision):
+ *     1. the card originally carried no qualifier at all;
+ *     2. an audit added an "Illustrative" pill plus a three-sentence footer;
+ *     3. management asked for a cleaner card: the pill and the long footer were
+ *        removed and replaced with one short line;
+ *     4. management then asked for that line to be removed as well, so the card
+ *        now carries NO qualifier text.
+ *
+ *   What still has to hold with the qualifier gone: the API keeps declaring the
+ *   payload `simulated: true`, the generator still performs no I/O and touches no
+ *   money, and the card's own LABELS must not assert liveness or a profit (a
+ *   spread figure with a "live" label would be the misrepresentation). Those are
+ *   the pins below.
  *
  * Run: npm test
  */
@@ -59,9 +63,9 @@ function cardMarkup() {
 }
 
 /* ------------------------------------------------------------------ *
- * 1. The card carries a minimal, localized disclosure
+ * 1. The card carries NO qualifier text (management decision)
  * ------------------------------------------------------------------ */
-test('the illustrative tag is gone from the card', () => {
+test('the card carries no illustrative tag', () => {
     const card = cardMarkup();
     assert.ok(!/arbOppTag/.test(card), 'the tag element must not return');
     assert.ok(!/arb-opp-tag/.test(INDEX), 'the tag CSS must not return');
@@ -70,119 +74,88 @@ test('the illustrative tag is gone from the card', () => {
     assert.ok(card.indexOf('arbOppTitle') > 0, 'the Arbitrage opportunity label is kept');
 });
 
-test('the card keeps one short disclaimer line', () => {
+test('the card carries no footer note either', () => {
     const card = cardMarkup();
-    assert.match(card, /<p class="arb-opp-disclosure" id="arbOppDisclosure" data-i18n="arbOpp\.disclosure"/,
-        'a disclaimer paragraph must render inside the card');
-    // It must be visible: the disclosure is worthless hidden.
-    assert.ok(!/arb-opp-disclosure[^}]*display\s*:\s*none/.test(INDEX), 'the note must not be display:none');
-});
-
-test('the disclosure key exists and is non-empty in every locale', () => {
+    assert.ok(!/arbOppDisclosure/.test(card), 'the disclosure element must not return');
+    assert.ok(!/arb-opp-disclosure/.test(INDEX), 'the disclosure CSS must not return');
+    assert.ok(!/arbOpp\.disclosure/.test(INDEX), 'the disclosure key must not return in any locale');
+    // The retired copy itself must stay gone, in every locale, not just English.
     for (const l of LANGS) {
-        assert.ok(T[l], l + ' dictionary missing');
-        assert.ok(Object.prototype.hasOwnProperty.call(T[l], 'arbOpp.disclosure'),
-            l + ' missing arbOpp.disclosure');
-        assert.ok(String(T[l]['arbOpp.disclosure']).trim().length > 0, l + ' empty arbOpp.disclosure');
+        for (const k of Object.keys(T[l])) {
+            assert.ok(!/simulated example|ejemplo simulado|exemplo simulado|exemple simul\u00e9|\u0645\u062b\u0627\u0644 \u0645\u062d\u0627\u0643\u0649|\u6a21\u62df\u793a\u4f8b/i.test(String(T[l][k])),
+                l + ' still carries the retired disclosure copy in ' + k);
+        }
     }
+    assert.ok(!/not financial advice/i.test(card), 'the long retired footer copy must not return');
 });
 
-test('the disclosure stays minimal - one short line per locale', () => {
-    for (const l of LANGS) {
-        const v = String(T[l]['arbOpp.disclosure']);
-        assert.ok(v.length <= 70, l + ' disclosure must stay to one short line: ' + v);
-        assert.ok(!/[.!?\u3002].+[.!?\u3002]/.test(v.trim().replace(/[.!?\u3002]$/, '')),
-            l + ' disclosure must be a single sentence: ' + v);
+test('the card keeps its real content', () => {
+    const card = cardMarkup();
+    for (const id of ['arbOppTitle', 'arbOppSymbol', 'arbOppName', 'arbOppSource',
+        'arbOppDestination', 'arbOppObserved', 'arbOppNet', 'arbOppDismiss']) {
+        assert.ok(card.indexOf('id="' + id + '"') > 0, 'missing ' + id);
     }
-});
-
-test('the English disclosure still denies live prices', () => {
-    const s = T.en['arbOpp.disclosure'];
-    assert.match(s, /simulated/i, 'must say the example is simulated');
-    assert.match(s, /not live/i, 'must deny being live market data');
-    // The long three-sentence footer management removed must not come back.
-    assert.ok(!/not financial advice/i.test(s), 'the removed three-sentence footer must not return');
-    assert.ok(!/no profit is guaranteed/i.test(s), 'the removed profit sentence must not return');
-});
-
-test('the headline labels never promise a profit or a return', () => {
-    // Only the affirmative labels are scanned: the disclaimer necessarily
-    // CONTAINS these phrases in negated form ("not a guarantee of profit"),
-    // so scanning it for the phrase itself would flag the very text that
-    // protects the visitor.
-    const banned = [
-        /guaranteed profit/i, /risk[- ]free/i, /guaranteed return/i,
-        /lucro garantido/i, /ganancia garantizada/i, /beneficio garantizado/i,
-        /profit garanti/i, /benefice garanti/i,
-        /\u0631\u0628\u062d \u0645\u0636\u0645\u0648\u0646/, // Arabic "guaranteed profit"
-        /\u4fdd\u8bc1\u76c8\u5229/, // Chinese "guaranteed profit"
-    ];
-    for (const l of LANGS) {
-        for (const k of ['arbOpp.disclosure', 'arbOpp.title']) {
-            const v = String(T[l][k]);
-            for (const re of banned) {
-                assert.ok(!re.test(v), l + '.' + k + ' must not promise a return: ' + v);
-            }
+    for (const k of ['arbOpp.title', 'arbOpp.observed', 'arbOpp.net', 'arbOpp.dismiss']) {
+        for (const l of LANGS) {
+            assert.ok(T[l][k] && String(T[l][k]).trim(), l + ' missing ' + k);
         }
     }
 });
 
-test('every locale discloses that the numbers are not the live market', () => {
-    // A qualifier must negate something (not / no / non / pas / ghayr / bu).
-    const negation = [
-        /not/i, /\bno\b/i, /ninguna|ninguno|ni /i, /n[a\u00e3]o/i, /pas |aucun|non /i,
-        /\u063a\u064a\u0631/, /\u0644\u0627\s/, /\u4e0d/, /\u975e/,
-    ];
-    for (const l of LANGS) {
-        const v = String(T[l]['arbOpp.disclosure']);
-        assert.ok(negation.some((re) => re.test(v)), l + ' disclaimer must negate a claim: ' + v);
-    }
-});
-
 /* ------------------------------------------------------------------ *
- * 2. The data source really is simulated (so the label is accurate)
+ * 2. The data source is still SIMULATED - so the labels must not lie
  * ------------------------------------------------------------------ */
-test('the endpoint marks the payload as simulated', () => {
+test('the endpoint still marks the payload as simulated', () => {
     assert.match(SERVER, /simulated:\s*true/, 'the API must declare the payload simulated');
 });
 
 test('the module is documented as simulated and never reads a market feed', () => {
     assert.match(MARKET, /SIMULATED arbitrage opportunities/i);
-    // no network / exchange / wallet access anywhere in the generator
     assert.ok(!/\bfetch\s*\(/.test(MARKET), 'must not perform network I/O');
     assert.ok(!/supabase|rpc\(|wallet|ledger|balance/i.test(MARKET.replace(/\/\*[\s\S]*?\*\//g, '')),
         'must not touch money or the database');
 });
 
-test('the card never claims the values are live', () => {
-    // The badge title stays neutral; only the tag/disclaimer qualify the numbers.
+test('no label claims the values are live or a guaranteed return', () => {
+    // With the qualifier removed this matters MORE, not less: the visible words in
+    // the card are now the only thing a visitor reads.
+    const banned = [
+        /live (spread|price|prices|opportunit|market)/i,
+        /guaranteed profit/i, /risk[- ]free/i, /guaranteed return/i,
+        /lucro garantido/i, /ganancia garantizada/i, /beneficio garantizado/i,
+        /profit garanti/i, /benefice garanti/i,
+        /\u0631\u0628\u062d \u0645\u0636\u0645\u0648\u0646/,
+        /\u4fdd\u8bc1\u76c8\u5229/,
+    ];
     for (const l of LANGS) {
-        assert.ok(!/live (spread|price|opportunit)/i.test(String(T[l]['arbOpp.title'])),
-            l + ' title must not claim live data');
+        for (const k of ['arbOpp.title', 'arbOpp.observed', 'arbOpp.net']) {
+            const v = String(T[l][k]);
+            for (const re of banned) {
+                assert.ok(!re.test(v), l + '.' + k + ' must not claim liveness or a return: ' + v);
+            }
+        }
     }
 });
 
 /* ------------------------------------------------------------------ *
- * 3. The disclosure survives the layout/accessibility constraints
+ * 3. The card is still display-only and layout-safe
  * ------------------------------------------------------------------ */
-test('the remaining note is styled to fit the compact card', () => {
-    assert.match(INDEX, /\.arb-opp-disclosure\{[^}]*overflow-wrap:anywhere/);
-    // readable minimum size, not microprint
-    assert.match(INDEX, /\.arb-opp-disclosure\{[^}]*font-size:9\.5px/);
-});
-
-test('the card is still display-only (no trading or money path)', () => {
+test('the card is display-only (no trading or money path)', () => {
     const card = cardMarkup();
     assert.ok(!/onclick=/i.test(card), 'no inline handlers');
     assert.ok(!/<input|<form|<button[^>]*type="submit"/i.test(card), 'no inputs or submits');
 });
 
-test('the rotator still yields/respects reduced motion with the note present', () => {
+test('the rotator still respects reduced motion', () => {
     assert.match(INDEX, /@media\(prefers-reduced-motion:reduce\)\{\.arb-opp-card/);
 });
 
-test('the disclosure is inside the card, not the page footer', () => {
-    const card = cardMarkup();
-    const at = card.indexOf('arbOppDisclosure');
-    assert.ok(at > 0 && at < card.length, 'the note lives inside the card markup');
+test('the card keeps a wrapping-safe layout', () => {
+    const css = (INDEX.match(/\.arb-opp-card\{[^}]*\}/) || [])[0] || '';
+    assert.ok(css, 'base card rule missing');
+    assert.match(css, /position:fixed/);
+    // Long localized strings must still wrap rather than widen the page.
+    assert.match(INDEX, /\.arb-opp-symbol\{[^}]*overflow-wrap:anywhere/);
+    assert.match(INDEX, /\.arb-opp-name\{[^}]*overflow-wrap:anywhere/);
 });
+
