@@ -95,7 +95,7 @@ function funnelSlice() {
 // Re-pinned for the approved operating-license work (2026-11-28): the footer
 // licence link and the auth-screen licence link are inside this slice, so this
 // constant tracks them. Everything else in the funnel is unchanged.
-const FUNNEL_SHA256 = 'accd014a402b2a4811d7ac9f49623eca588311fe746ddcddb9a330f75fad520d';
+const FUNNEL_SHA256 = '1b2d7545fb52e3850d2cfacf4a236f137a1fc22e43ac65f732231d90694d8760';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';

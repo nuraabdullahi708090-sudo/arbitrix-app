@@ -2391,6 +2391,12 @@
             border-radius: 16px;
             border: 1px solid var(--border-color);
             background: #000;
+            /* Portrait walkthrough: cap the width so the player stays a player,
+               not a full-page column, and keep the 9:16 box before metadata. */
+            max-width: 420px;
+            margin-inline: auto;
+            aspect-ratio: 9 / 16;
+            object-fit: contain;
         }
         @media (max-width: 760px) {
             .landing-startfree-grid { grid-template-columns: 1fr; }
@@ -5009,6 +5015,16 @@
             .main-content{margin-left:var(--kx-nav-w);padding:var(--kx-s-5) var(--kx-s-6) var(--kx-s-7);}
             .app-header{padding-top:var(--kx-s-2);}
         }
+        /* Market chart status layer: visible until the widget reports ready. */
+        .kx-chart-status{
+            position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+            padding:18px;text-align:center;font-size:12.5px;line-height:1.55;
+            color:var(--text-secondary);background:var(--kx-surface-2);
+            transition:opacity .2s ease;
+        }
+        .kx-chart-status[data-state="ready"]{display:none;}
+        .kx-chart-status[data-state="error"]{cursor:pointer;}
+        .kx-chart-status[data-state="error"]:focus-visible{outline:2px solid var(--success);outline-offset:-6px;}
 </style>
 <style id="kx-phase2">
 /* ===========================================================================
@@ -7813,8 +7829,8 @@ console.log('🔐 Auth script loaded successfully');
                 <p class="landing-section-subtitle" data-i18n="landing.video.subtitle">A short overview of how Kalderix automates eligible arbitrage.</p>
             </div>
             <div class="landing-video-wrap">
-                <video class="landing-video" controls preload="metadata" playsinline poster="/video/arbitrix-how-it-works-poster.jpg">
-                    <source src="/video/arbitrix-how-it-works-product-demo-en.mp4" type="video/mp4">
+                <video class="landing-video" controls preload="metadata" playsinline poster="/video/kalderix-how-it-works-poster.jpg">
+                    <source src="/video/kalderix-how-it-works-en.mp4" type="video/mp4">
                     <span data-i18n="landing.video.fallback">Your browser does not support the video tag.</span>
                 </video>
             </div>
@@ -8096,7 +8112,7 @@ console.log('🔐 Auth script loaded successfully');
                     <button class="landing-faq-question" onclick="toggleFaq(this)">
                         <span data-i18n="landing.faq.q5">How does Live Mode work?</span><i class="fas fa-chevron-down"></i>
                     </button>
-                    <div class="landing-faq-answer"><p data-i18n="landing.faq.a5">Switch to Live Mode in the dashboard, fund your Live account with USDT (TRC20), and start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.</p></div>
+                    <div class="landing-faq-answer"><p data-i18n="landing.faq.a5">Fund your Live account with USDT (TRC20) from your dashboard, then start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.</p></div>
                 </div>
                 <div class="landing-faq-item">
                     <button class="landing-faq-question" onclick="toggleFaq(this)">
@@ -8548,7 +8564,7 @@ function toggleFaq(btn) {
                         <div class="form-group">
                             <label for="signupReferral" data-i18n="auth.signup.referralLabel">Referral Code <span style="color:var(--text-muted);font-weight:400;" data-i18n="auth.signup.referralOptional">(Optional)</span></label>
                             <div class="input-wrapper">
-                                <input type="text" id="signupReferral" class="input-field" placeholder="ARBI-XXXX" data-i18n-placeholder="auth.signup.referralPlaceholder" style="text-transform:uppercase;" autocapitalize="characters" autocomplete="off">
+                                <input type="text" id="signupReferral" class="input-field" placeholder="KDX-XXXX" data-i18n-placeholder="auth.signup.referralPlaceholder" style="text-transform:uppercase;" autocapitalize="characters" autocomplete="off">
                                 <i class="fas fa-gift input-icon"></i>
                             </div>
                             <div style="font-size:10px;color:var(--text-muted);margin-top:4px;" data-i18n="auth.signup.referralHint">Only fill this in if a friend invited you.</div>
@@ -8973,28 +8989,21 @@ function toggleFaq(btn) {
             </div>
         </div>
 
-        <!-- ADVANCED TRADINGVIEW CHART -->
+        <!-- ADVANCED MARKET CHART -->
+        <!-- The widget is created on the FIRST reveal (kxEnsureMarketChart) and
+             reports a real status instead of leaving a silent black frame: the
+             previous version constructed it while the card was display:none and
+             had no loading/failure state, so a blocked or slow CDN left an empty
+             box with nothing to act on. Chart data still comes from the same
+             TradingView widget and the same symbol/interval. -->
         <div class="card" style="margin-bottom:16px;" id="markets">
             <div class="card-header"><span class="icon-bg gold"><i class="fas fa-chart-candlestick"></i></span> <span data-i18n="markets.advancedChart">Advanced Market Chart</span></div>
             <div class="card-body" style="padding:0;">
-                <div class="kx-chart-host" style="position:relative;width:100%;height:clamp(300px,52vh,560px);background:var(--kx-surface-2);border-radius:12px;overflow:hidden;">
-                    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-                    <script type="text/javascript">
-                        new TradingView.widget({
-                            "autosize": true,
-                            "symbol": "BINANCE:BTCUSDT",
-                            "interval": "D",
-                            "timezone": "Etc/UTC",
-                            "theme": "dark",
-                            "style": "1",
-                            "locale": "en",
-                            "toolbar_bg": "rgba(15, 22, 41, 0.8)",
-                            "enable_publishing": false,
-                            "allow_symbol_change": true,
-                            "container_id": "tradingview_chart"
-                        });
-                    </script>
+                <div class="kx-chart-host" id="kxChartHost" style="position:relative;width:100%;height:clamp(300px,52vh,560px);background:var(--kx-surface-2);border-radius:12px;overflow:hidden;">
                     <div id="tradingview_chart" style="height:100%;"></div>
+                    <div id="kxChartStatus" class="kx-chart-status" data-state="loading" role="status" aria-live="polite">
+                        <span id="kxChartStatusText" data-i18n="markets.chartLoading">Loading chart…</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -11529,7 +11538,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': 'Confirm your password',
         'auth.signup.referralLabel': 'Referral Code',
         'auth.signup.referralOptional': '(Optional)',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': 'Create Account',
         'auth.signup.passwordHint': 'At least 6 characters.',
         'auth.signup.referralHint': 'Only fill this in if a friend invited you.',
@@ -11638,6 +11647,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 Your bot now runs automatically. It will keep trading even when you're offline.",
         'chart.title': 'Equity Performance',
         'markets.advancedChart': 'Advanced Market Chart',
+        'markets.chartLoading': 'Loading chart…',
+        'markets.chartUnavailable': 'Chart unavailable right now. Check your connection, then tap to retry.',
         'chart.all': 'ALL',
         'chart.starting': 'Starting',
         'chart.current': 'Current',
@@ -12840,7 +12851,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': 'Can I withdraw the promotional credit?',
         'landing.faq.a4': 'No. The promotional credit is not a cash balance. Deposited funds are yours and can be withdrawn after a completed trade.',
         'landing.faq.q5': 'How does Live Mode work?',
-        'landing.faq.a5': 'Switch to Live Mode in the dashboard, fund your Live account with USDT (TRC20), and start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.',
+        'landing.faq.a5': 'Fund your Live account with USDT (TRC20) from your dashboard, then start the bot once your account is funded and you meet the applicable eligibility requirements. Kalderix then automates eligible trades with your real funds.',
         'landing.faq.q6': 'Do I need to subscribe before trading Live?',
         'landing.faq.a6': 'No. You can fund your Live account and trade free for 14 days. The $7/month subscription only begins after your 14-day Live period ends — no payment is required upfront, and no card is ever required.',
         'landing.faq.q7': 'How does the 14-day Live period work?',
@@ -13136,7 +13147,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': 'Confirme su contraseña',
         'auth.signup.referralLabel': 'Código de referido',
         'auth.signup.referralOptional': '(Opcional)',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': 'Crear cuenta',
         'auth.signup.passwordHint': 'Al menos 6 caracteres.',
         'auth.signup.referralHint': 'Rellena esto solo si un amigo te invitó.',
@@ -13245,6 +13256,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 Tu bot ahora se ejecuta automáticamente. Seguirá operando incluso cuando estés desconectado.",
         'chart.title': 'Rendimiento del patrimonio',
         'markets.advancedChart': 'Gráfico de mercado avanzado',
+        'markets.chartLoading': 'Cargando gráfico…',
+        'markets.chartUnavailable': 'El gráfico no está disponible ahora. Revisa tu conexión y toca para reintentar.',
         'chart.all': 'TODO',
         'chart.starting': 'Saldo inicial',
         'chart.current': 'Actual',
@@ -14447,7 +14460,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': '¿Puedo retirar el crédito promocional?',
         'landing.faq.a4': 'No. El crédito promocional no es un saldo en efectivo. Los fondos depositados son tuyos y puedes retirarlos tras completar una operación.',
         'landing.faq.q5': '¿Cómo funciona el Modo Live?',
-        'landing.faq.a5': 'Cambia al Modo Live en el panel, fondea tu cuenta Live con USDT (TRC20) e inicia el bot una vez que tu cuenta esté fondeada y cumplas con los requisitos de elegibilidad aplicables. Kalderix entonces automatiza las operaciones elegibles con tus fondos reales.',
+        'landing.faq.a5': 'Fondea tu cuenta Live con USDT (TRC20) desde el panel y luego inicia el bot una vez que tu cuenta esté fondeada y cumplas con los requisitos de elegibilidad aplicables. Kalderix entonces automatiza las operaciones elegibles con tus fondos reales.',
         'landing.faq.q6': '¿Necesito suscribirme antes de operar en Live?',
         'landing.faq.a6': 'No. Puedes fondear tu cuenta Live y operar gratis durante 14 días. La suscripción de $7/mes solo comienza tras tu periodo Live de 14 días: no se requiere pago por adelantado y nunca se necesita tarjeta.',
         'landing.faq.q7': '¿Cómo funciona el periodo Live de 14 días?',
@@ -14744,7 +14757,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': 'Confirme sua senha',
         'auth.signup.referralLabel': 'Código de indicação',
         'auth.signup.referralOptional': '(Opcional)',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': 'Criar conta',
         'auth.signup.passwordHint': 'Pelo menos 6 caracteres.',
         'auth.signup.referralHint': 'Preencha isto apenas se um amigo te convidou.',
@@ -14853,6 +14866,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 Seu bot agora funciona automaticamente. Ele continuará operando mesmo quando você estiver offline.",
         'chart.title': 'Desempenho do patrimônio',
         'markets.advancedChart': 'Gráfico de mercado avançado',
+        'markets.chartLoading': 'Carregando gráfico…',
+        'markets.chartUnavailable': 'O gráfico não está disponível agora. Verifique a sua ligação e toque para tentar novamente.',
         'chart.all': 'TUDO',
         'chart.starting': 'Saldo inicial',
         'chart.current': 'Atual',
@@ -16055,7 +16070,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': 'Posso sacar o crédito promocional ?',
         'landing.faq.a4': 'Não. O crédito promocional não é saldo em dinheiro. Os fundos depositados são seus e podem ser sacados após concluir uma operação.',
         'landing.faq.q5': 'Como funciona o Modo Live?',
-        'landing.faq.a5': 'Mude para o Modo Live no painel, fundeie sua conta Live com USDT (TRC20) e inicie o bot assim que sua conta estiver financiada e você atender aos requisitos de elegibilidade aplicáveis. A Kalderix então automatiza as operações elegíveis com seus fundos reais.',
+        'landing.faq.a5': 'Fundeie sua conta Live com USDT (TRC20) pelo painel e inicie o bot assim que sua conta estiver financiada e você atender aos requisitos de elegibilidade aplicáveis. A Kalderix então automatiza as operações elegíveis com seus fundos reais.',
         'landing.faq.q6': 'Preciso assinar antes de negociar no Live?',
         'landing.faq.a6': 'Não. Você pode fundeiar sua conta Live e negociar grátis por 14 dias. A assinatura de $7/mês só começa após seu período Live de 14 dias — não é necessário pagamento antecipado e nunca é necessário cartão.',
         'landing.faq.q7': 'Como funciona o período Live de 14 dias?',
@@ -16352,7 +16367,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': 'Confirmez votre mot de passe',
         'auth.signup.referralLabel': 'Code de parrainage',
         'auth.signup.referralOptional': '(Facultatif)',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': 'Créer un compte',
         'auth.signup.passwordHint': 'Au moins 6 caractères.',
         'auth.signup.referralHint': 'Remplissez ce champ uniquement si un ami vous a invité.',
@@ -16461,6 +16476,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 Votre bot fonctionne maintenant automatiquement. Il continuera à trader même lorsque vous êtes hors ligne.",
         'chart.title': 'Performance des capitaux',
         'markets.advancedChart': 'Graphique de marché avancé',
+        'markets.chartLoading': 'Chargement du graphique…',
+        'markets.chartUnavailable': 'Graphique indisponible pour le moment. Vérifiez votre connexion, puis appuyez pour réessayer.',
         'chart.all': 'TOUT',
         'chart.starting': 'Solde initial',
         'chart.current': 'Actuel',
@@ -17663,7 +17680,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': 'Puis-je retirer le crédit promotionnel ?',
         'landing.faq.a4': 'Non. Le crédit promotionnel n\'est pas un solde en espèces. Les fonds déposés vous appartiennent et peuvent être retirés après une transaction terminée.',
         'landing.faq.q5': 'Comment fonctionne le mode Live ?',
-        'landing.faq.a5': 'Passez en mode Live dans le tableau de bord, approvisionnez votre compte Live avec des USDT (TRC20) et démarrez le bot une fois votre compte approvisionné et les conditions d\'éligibilité applicables remplies. Kalderix automatise alors les transactions éligibles avec vos fonds réels.',
+        'landing.faq.a5': 'Approvisionnez votre compte Live avec des USDT (TRC20) depuis le tableau de bord, puis démarrez le bot une fois votre compte approvisionné et les conditions d\'éligibilité applicables remplies. Kalderix automatise alors les transactions éligibles avec vos fonds réels.',
         'landing.faq.q6': 'Dois-je m\'abonner avant de trader en Live ?',
         'landing.faq.a6': 'Non. Vous pouvez approvisionner votre compte Live et trader gratuitement pendant 14 jours. L\'abonnement de 7 $/mois ne commence qu\'après votre période Live de 14 jours — aucun paiement à l\'avance n\'est requis et aucune carte n\'est jamais requise.',
         'landing.faq.q7': 'Comment fonctionne la période Live de 14 jours ?',
@@ -17960,7 +17977,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': 'أكّد كلمة المرور',
         'auth.signup.referralLabel': 'رمز الإحالة',
         'auth.signup.referralOptional': '(اختياري)',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': 'إنشاء حساب',
         'auth.signup.passwordHint': '6 أحرف على الأقل.',
         'auth.signup.referralHint': 'املأ هذا الحقل فقط إذا دعاك صديق.',
@@ -18069,6 +18086,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 روبوتك يعمل الآن تلقائيًا. سيستمر في التداول حتى عندما تكون غير متصل.",
         'chart.title': 'أداء رأس المال',
         'markets.advancedChart': 'مخطط السوق المتقدم',
+        'markets.chartLoading': 'جارٍ تحميل الرسم البياني…',
+        'markets.chartUnavailable': 'الرسم البياني غير متاح الآن. تحقّق من اتصالك ثم اضغط لإعادة المحاولة.',
         'chart.all': 'الكل',
         'chart.starting': 'رصيد البداية',
         'chart.current': 'الحالي',
@@ -19271,7 +19290,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': 'هل يمكنني سحب الرصيد الترويجي؟',
         'landing.faq.a4': 'لا. الرصيد الترويجي ليس رصيدًا نقديًا. الأموال المودعة ملك لك ويمكن سحبها بعد إتمام صفقة.',
         'landing.faq.q5': 'كيف يعمل الوضع المباشر؟',
-        'landing.faq.a5': 'بدّل إلى الوضع المباشر في لوحة التحكم، موّن حسابك المباشر بـ USDT (TRC20) وشغّل البوت بعد تمويل حسابك واستيفائك متطلبات الأهلية المعمول بها. عندها يؤتمت Kalderix الصفقات المؤهلة بأموالك الحقيقية.',
+        'landing.faq.a5': 'موّن حسابك المباشر بـ USDT (TRC20) من لوحة التحكم ثم شغّل البوت بعد تمويل حسابك واستيفائك متطلبات الأهلية المعمول بها. عندها يؤتمت Kalderix الصفقات المؤهلة بأموالك الحقيقية.',
         'landing.faq.q6': 'هل أحتاج للاشتراك قبل التداول المباشر؟',
         'landing.faq.a6': 'لا. يمكنك تمويل حسابك المباشر والتداول مجانًا لمدة 14 يومًا. يبدأ اشتراك 7$/شهريًا فقط بعد انتهاء فترة المباشر لـ 14 يومًا — لا حاجة لدفع مسبق ولا حاجة لبطاقة أبدًا.',
         'landing.faq.q7': 'كيف تعمل فترة المباشر لـ 14 يومًا؟',
@@ -19568,7 +19587,7 @@ const TRANSLATIONS = {
         'auth.signup.confirmPlaceholder': '确认您的密码',
         'auth.signup.referralLabel': '推荐码',
         'auth.signup.referralOptional': '（可选）',
-        'auth.signup.referralPlaceholder': 'ARBI-XXXX',
+        'auth.signup.referralPlaceholder': 'KDX-XXXX',
         'auth.signup.submit': '创建账户',
         'auth.signup.passwordHint': '至少 6 个字符。',
         'auth.signup.referralHint': '仅当有朋友邀请您时才填写。',
@@ -19677,6 +19696,8 @@ const TRANSLATIONS = {
         'bot.workerManaged': "🤖 您的机器人现在会自动运行。即使您离线，它也会继续交易。",
         'chart.title': '权益表现',
         'markets.advancedChart': '高级市场图表',
+        'markets.chartLoading': '正在加载图表…',
+        'markets.chartUnavailable': '图表暂时不可用。请检查网络连接，然后点击重试。',
         'chart.all': '全部',
         'chart.starting': '起始',
         'chart.current': '当前',
@@ -20879,7 +20900,7 @@ const TRANSLATIONS = {
         'landing.faq.q4': '促销信用可以提现吗？',
         'landing.faq.a4': '不可以。促销信用不是现金余额。入金属于您自己的资金，完成一笔交易后可以提现。',
         'landing.faq.q5': '实盘模式如何运作？',
-        'landing.faq.a5': '在仪表板切换到实盘模式，用 USDT（TRC20）为实盘账户充值，账户资金到位并符合适用资格要求后即可启动机器人。Kalderix 随后用您的真实资金自动执行符合条件的交易。',
+        'landing.faq.a5': '在仪表板用 USDT（TRC20）为实盘账户充值，账户资金到位并符合适用资格要求后即可启动机器人。Kalderix 随后用您的真实资金自动执行符合条件的交易。',
         'landing.faq.q6': '实盘交易前我需要先订阅吗？',
         'landing.faq.a6': '不需要。您可以为实盘账户充值并免费交易 14 天。$7/月订阅仅在您的 14 天实盘期结束后才开始——无需预先付款，也永远无需银行卡。',
         'landing.faq.q7': '14 天实盘期如何运作？',
@@ -22272,7 +22293,7 @@ function getRecentHistory(history, minutes) {
 // ============ REFERRAL CODE URL HANDLING ============
 /**
  * Parse referral code from URL parameters
- * Supports: ?ref=ARBI-XXXXX, ?referral=ARBI-XXXXX, /ref/ARBI-XXXXX
+ * Supports: ?ref=KDX-XXXXX (or a legacy ARBI- code), ?referral=..., /ref/<code>
  * @returns {string|null} The referral code or null if not found
  */
 function getReferralCodeFromURL() {
@@ -22287,7 +22308,7 @@ function getReferralCodeFromURL() {
     refCode = urlParams.get('referral');
     if (refCode) return refCode.trim().toUpperCase();
     
-    // Check /ref/ path format (e.g., /ref/ARBI-XXXXX)
+    // Check /ref/ path format (e.g., /ref/KDX-XXXXX, or a legacy ARBI- code)
     const pathMatch = window.location.pathname.match(/\/ref\/([A-Za-z0-9\-]+)/i);
     if (pathMatch) return pathMatch[1].trim().toUpperCase();
     
@@ -22296,14 +22317,14 @@ function getReferralCodeFromURL() {
 
 /**
  * Validate referral code format
- * Mirrors the backend: ARBI- prefix + 4-8 alphanumeric chars. Used only to
+ * Mirrors the backend: KDX- (or legacy ARBI-) prefix + 4-8 alphanumeric chars. Used only to
  * decide whether to auto-populate the signup field from a URL param.
  * @param {string} code - The referral code to validate
  * @returns {boolean} True if format is valid
  */
 function isValidReferralCodeFormat(code) {
     if (!code || typeof code !== 'string') return false;
-    const pattern = /^ARBI-[A-Z0-9]{4,8}$/;
+    const pattern = /^(?:KDX|ARBI)-[A-Z0-9]{4,8}$/;
     return pattern.test(code.toUpperCase());
 }
 
@@ -22565,7 +22586,7 @@ function updatePendingReferralsList() {
  */
 function getReferralLink() {
     const baseUrl = window.location.origin;
-    return `${baseUrl}/signup?ref=${APP.referralCode || 'ARBI-XXXXXX'}`;
+    return `${baseUrl}/signup?ref=${APP.referralCode || 'KDX-XXXXXX'}`;
 }
 
 function updateBonusWalletUI() {
@@ -23740,24 +23761,15 @@ function updateUI() {
 
 // ============ TRADINGVIEW CHART SWITCHER ============
 function switchChart(symbol) {
+    // Delegates to the managed lifecycle so the status layer and the symbol stay
+    // in one place (this used to build a second widget with its own config).
     try {
         const container = document.getElementById('tradingview_chart');
-        if (container) {
-            container.innerHTML = '';
-            new TradingView.widget({
-                "autosize": true,
-                "symbol": symbol,
-                "interval": "D",
-                "timezone": "Etc/UTC",
-                "theme": "dark",
-                "style": "1",
-                "locale": "en",
-                "toolbar_bg": "rgba(15, 22, 41, 0.8)",
-                "enable_publishing": false,
-                "allow_symbol_change": true,
-                "container_id": "tradingview_chart"
-            });
-        }
+        if (!container || !symbol) return;
+        APP.kxChartReady = false;
+        APP.kxChartLoading = false;
+        container.innerHTML = '';
+        if (!kxBuildMarketChart(symbol)) kxEnsureMarketChart();
     } catch(e) { console.error('switchChart error:', e); }
 }
 
@@ -28320,6 +28332,115 @@ var KX_VIEW_LINKS = {
 function kxNormalizeView(name) {
     return Object.prototype.hasOwnProperty.call(KX_VIEW_HOSTS, name) ? name : 'overview';
 }
+
+// ---- Market chart lifecycle ------------------------------------------------
+// Created on the FIRST reveal of the Markets view. Building the widget while the
+// card was display:none produced a zero-sized frame, and a blocked or slow CDN
+// produced a silent black box with nothing to act on. The status layer always
+// resolves to a chart ("ready") or a message with retry ("error").
+var KX_CHART_SCRIPT_SRC = 'https://s3.tradingview.com/tv.js';
+var KX_CHART_TIMEOUT_MS = 12000;
+var kxChartSymbol = 'BINANCE:BTCUSDT';
+var KX_CHART_CONFIG = {
+    autosize: true,
+    symbol: 'BINANCE:BTCUSDT',
+    interval: 'D',
+    timezone: 'Etc/UTC',
+    theme: 'dark',
+    style: '1',
+    locale: 'en',
+    toolbar_bg: 'rgba(15, 22, 41, 0.8)',
+    enable_publishing: false,
+    allow_symbol_change: true,
+    container_id: 'tradingview_chart'
+};
+function kxChartSetStatus(state, key) {
+    var el = document.getElementById('kxChartStatus');
+    var txt = document.getElementById('kxChartStatusText');
+    if (txt && key && typeof t === 'function') {
+        var label = t(key);
+        txt.textContent = label;
+        txt.setAttribute('data-i18n', key);
+        if (el) el.setAttribute('aria-label', label);
+    }
+    if (!el) return;
+    el.setAttribute('data-state', state);
+    if (state === 'error') {
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        if (!el.dataset.kxRetryBound) {
+            el.dataset.kxRetryBound = '1';
+            el.addEventListener('click', function () { kxRetryMarketChart(); });
+            el.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+                    ev.preventDefault();
+                    kxRetryMarketChart();
+                }
+            });
+        }
+    } else {
+        el.removeAttribute('role');
+        el.removeAttribute('tabindex');
+        if (state === 'loading') el.setAttribute('role', 'status');
+    }
+}
+function kxChartMarkReady() {
+    APP.kxChartReady = true;
+    APP.kxChartLoading = false;
+    if (APP.kxChartTimer) { clearTimeout(APP.kxChartTimer); APP.kxChartTimer = null; }
+    kxChartSetStatus('ready');
+}
+function kxChartFail() {
+    APP.kxChartLoading = false;
+    if (APP.kxChartTimer) { clearTimeout(APP.kxChartTimer); APP.kxChartTimer = null; }
+    kxChartSetStatus('error', 'markets.chartUnavailable');
+}
+function kxBuildMarketChart(symbolOverride) {
+    if (!window.TradingView || typeof window.TradingView.widget !== 'function') return false;
+    try {
+        var cfg = {};
+        Object.keys(KX_CHART_CONFIG).forEach(function (k) { cfg[k] = KX_CHART_CONFIG[k]; });
+        if (symbolOverride) { cfg.symbol = symbolOverride; kxChartSymbol = symbolOverride; }
+        cfg.onchartready = function () { kxChartMarkReady(); };
+        new window.TradingView.widget(cfg);
+        return true;
+    } catch (e) {
+        console.warn('market chart init:', e && e.message);
+        return false;
+    }
+}
+function kxEnsureMarketChart() {
+    if (APP.kxChartReady || APP.kxChartLoading) return;
+    if (!document.getElementById('kxChartHost')) return;
+    APP.kxChartLoading = true;
+    kxChartSetStatus('loading', 'markets.chartLoading');
+    APP.kxChartTimer = setTimeout(function () { if (!APP.kxChartReady) kxChartFail(); }, KX_CHART_TIMEOUT_MS);
+    if (window.TradingView) {
+        if (!kxBuildMarketChart()) kxChartFail();
+        return;
+    }
+    var onLoad = function () { if (!kxBuildMarketChart()) kxChartFail(); };
+    var existing = document.getElementById('kxChartScript');
+    if (existing) {
+        existing.addEventListener('load', onLoad, { once: true });
+        existing.addEventListener('error', kxChartFail, { once: true });
+        return;
+    }
+    var script = document.createElement('script');
+    script.id = 'kxChartScript';
+    script.src = KX_CHART_SCRIPT_SRC;
+    script.async = true;
+    script.addEventListener('load', onLoad, { once: true });
+    script.addEventListener('error', kxChartFail, { once: true });
+    document.head.appendChild(script);
+}
+function kxRetryMarketChart() {
+    if (APP.kxChartLoading) return;
+    APP.kxChartReady = false;
+    var host = document.getElementById('tradingview_chart');
+    if (host) host.innerHTML = '';
+    kxEnsureMarketChart();
+}
 function showView(name, opts) {
     opts = opts || {};
     var view = kxNormalizeView(name);
@@ -28337,6 +28458,10 @@ function showView(name, opts) {
             el.style.display = active ? '' : 'none';
         }
     });
+
+    if (view === 'markets' && typeof kxEnsureMarketChart === 'function') {
+        try { kxEnsureMarketChart(); } catch (e) { console.warn('market chart:', e && e.message); }
+    }
 
     APP.kxView = view;
     if (document.body && typeof document.body.setAttribute === 'function') {
