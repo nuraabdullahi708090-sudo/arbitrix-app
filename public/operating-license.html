@@ -56,7 +56,11 @@
         html { -webkit-text-size-adjust: 100%; }
         body {
             margin: 0;
-            min-height: 100vh;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
             background: radial-gradient(1200px 500px at 50% -240px, rgba(94,160,255,0.10), transparent 70%), var(--bg);
             color: var(--text);
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -73,10 +77,10 @@
 
         /* ---------------- top bar ---------------- */
         .lic-topbar {
-            position: sticky; top: 0; z-index: 20;
+            flex: 0 0 auto; z-index: 20;
             display: flex; align-items: center; gap: 12px;
-            padding: 10px 16px calc(10px + env(safe-area-inset-top)) 16px;
-            padding-top: calc(10px + env(safe-area-inset-top));
+            padding: 8px 16px;
+            padding-top: calc(8px + env(safe-area-inset-top));
             background: rgba(14,20,28,0.92);
             border-bottom: 1px solid var(--border);
             -webkit-backdrop-filter: blur(10px);
@@ -84,7 +88,7 @@
         }
         .lic-back {
             display: inline-flex; align-items: center; gap: 8px;
-            min-height: 44px; padding: 0 14px;
+            min-height: 40px; padding: 0 14px;
             border-radius: var(--r-pill);
             border: 1px solid var(--border-strong);
             background: var(--surface);
@@ -111,71 +115,40 @@
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
 
-        /* ---------------- page frame ---------------- */
+        /* ---------------- document-first layout ----------------
+           The viewer is a single flex column that fills the viewport: the
+           compact top bar and toolbar take their natural height and the stage
+           receives ALL remaining height. The initial zoom is computed from that
+           stage (fit page: width and height), so the document is fully visible
+           the moment the viewer opens - no scrolling, no zoom interaction. */
         .lic-main {
+            flex: 1 1 auto; min-height: 0;
+            display: flex; flex-direction: column;
             width: 100%;
-            max-width: 1040px;
+            max-width: 1120px;
             margin: 0 auto;
-            padding: 22px 16px 48px;
-            padding-bottom: calc(48px + env(safe-area-inset-bottom));
+            padding: 8px 12px 0;
         }
-        .lic-head { margin-bottom: 16px; }
-        .lic-eyebrow {
-            display: inline-flex; align-items: center; gap: 7px;
-            margin: 0 0 8px;
-            padding: 4px 10px;
-            border-radius: var(--r-pill);
-            border: 1px solid var(--accent-border);
-            background: var(--accent-weak);
-            color: var(--accent-text);
-            font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-        }
-        .lic-title {
-            margin: 0;
-            font-size: clamp(21px, 4.4vw, 28px);
-            font-weight: 800; letter-spacing: -0.5px; line-height: 1.2;
-        }
-        .lic-subtitle {
-            margin: 6px 0 0;
-            font-size: 13px; color: var(--text-2); max-width: 62ch;
-        }
-        .lic-facts {
-            display: flex; flex-wrap: wrap; gap: 8px;
-            margin-top: 12px;
-        }
-        .lic-fact {
-            display: inline-flex; align-items: center; gap: 6px;
-            padding: 5px 10px;
-            border-radius: var(--r-pill);
-            border: 1px solid var(--border);
-            background: var(--surface);
-            color: var(--text-2);
-            font-size: 11.5px; font-weight: 600;
-        }
-        .lic-fact i { color: var(--accent-text); font-size: 10.5px; }
-
-        /* ---------------- viewer shell ---------------- */
         .lic-viewer {
+            flex: 1 1 auto; min-height: 0;
+            display: flex; flex-direction: column;
             border: 1px solid var(--border);
             border-radius: var(--r-lg);
             background: var(--surface);
             box-shadow: var(--shadow);
-            /* clip, not hidden: `overflow:hidden` would make this box the sticky
-               containing block for the toolbar and silently disable it. */
-            overflow: clip;
+            overflow: hidden;
         }
         .lic-toolbar {
-            position: sticky; top: var(--lic-topbar-h, 64px); z-index: 15;
-            display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-            padding: 8px 10px;
+            flex: 0 0 auto;
+            display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+            min-height: 44px;
+            padding: 4px 8px;
             background: rgba(22,30,41,0.96);
             border-bottom: 1px solid var(--border);
-            -webkit-backdrop-filter: blur(8px);
-            backdrop-filter: blur(8px);
         }
         .lic-toolbtn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-            min-width: 44px; min-height: 44px; padding: 0 12px;
+            min-width: 40px; min-height: 40px; padding: 0 10px;
             border-radius: var(--r-sm);
             border: 1px solid var(--border-strong);
             background: var(--surface-2);
@@ -189,22 +162,20 @@
         .lic-toolbtn:disabled { opacity: 0.45; cursor: not-allowed; }
         .lic-toolbtn.is-on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
         .lic-zoomvalue {
-            min-width: 58px; text-align: center;
+            min-width: 52px; text-align: center;
             font-variant-numeric: tabular-nums;
             font-size: 12.5px; font-weight: 700; color: var(--text-2);
         }
         .lic-toolbar-sep { flex: 1 1 auto; }
-        .lic-pagecount { font-size: 11.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; }
+        .lic-pagecount { font-size: 11.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; padding-inline-start: 4px; }
 
-        /* The stage is a normal scrolling region: vertical page scrolls it, and
-           horizontal scrolling appears only when the reader zooms past the width.
-           touch-action is left at the browser default so native pinch-zoom keeps
-           working on phones alongside the zoom buttons. */
+        /* The stage owns the remaining height and is the only scroll container:
+           vertical reading and (past fit) horizontal panning both happen here. */
         .lic-stage {
-            max-height: min(78vh, 1180px);
+            flex: 1 1 auto; min-height: 0;
             overflow: auto;
             overscroll-behavior: contain;
-            padding: 14px;
+            padding: 12px;
             background:
                 linear-gradient(180deg, rgba(255,255,255,0.02), transparent 120px),
                 var(--surface-2);
@@ -214,11 +185,20 @@
         /* width:max-content + min-width:100% keeps a zoomed page START-aligned in
            the scroll container. Plain flex centering pushes a too-wide page to a
            negative offset, which puts its left edge out of reach (scrollLeft
-           cannot go below 0). */
+           cannot go below 0). `safe center` keeps a tall page from being clipped
+           at the top when it is taller than the stage. */
         .lic-pages {
-            display: flex; flex-direction: column; align-items: center; gap: 18px;
-            width: max-content; min-width: 100%; margin-inline: auto;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: safe center;
+            gap: 18px;
+            width: max-content; min-width: 100%; min-height: 100%;
+            margin-inline: auto;
         }
+        /* Without JavaScript there is no fitted page list; this variant just
+           scales the document to the stage width so it stays readable. */
+        .lic-pages--noscript { width: 100%; min-width: 0; justify-content: flex-start; }
+        .lic-pages--noscript .lic-page { width: 100%; }
+        .lic-pages--noscript .lic-page img { width: 100%; height: auto; }
         .lic-page {
             margin: 0;
             width: max-content;
@@ -290,25 +270,25 @@
         }
 
         @media (max-width: 640px) {
-            .lic-topbar { gap: 8px; }
-            .lic-brand-label { display: none; }
-            .lic-toolbar-sep { display: none; }
-            .lic-stage { max-height: none; padding: 10px; }
-            .lic-main { padding-left: 12px; padding-right: 12px; }
-            .lic-toolbtn { padding: 0 10px; }
+            .lic-topbar { gap: 8px; padding: 6px 10px; padding-top: calc(6px + env(safe-area-inset-top)); }
+            .lic-back { min-height: 44px; }
+            .lic-main { padding: 6px 8px 0; }
+            .lic-stage { padding: 8px; }
+            .lic-toolbar { gap: 4px; padding: 4px 6px; }
+            .lic-toolbtn { padding: 0 8px; }
+            /* Every pixel here is document space on a phone. */
+            .lic-note { display: none; }
+            .lic-foot { font-size: 10.5px; padding: 0 10px calc(8px + env(safe-area-inset-bottom)) 10px; }
         }
-        /* A 320px phone fits the whole toolbar on one row without shrinking the
-           44px targets: the word "width" is the only thing that has to go. */
-        @media (max-width: 420px) {
-            .lic-tool-extra { display: none; }
-            .lic-toolbar { gap: 4px; padding: 6px 8px; }
-            .lic-zoomvalue { min-width: 46px; }
-            /* The page count is repeated in the facts row and under each page. */
+        /* Very narrow phones: keep the whole toolbar on one row. The page count is
+           already implied by a single visible page, so it goes first. */
+        @media (max-width: 520px) {
             .lic-pagecount { display: none; }
+            .lic-tool-extra { display: none; }
+            .lic-zoomvalue { min-width: 44px; }
         }
-        /* Short phones: keep the document in the flow rather than a cramped slice. */
-        @media (max-height: 560px) {
-            .lic-stage { max-height: none; }
+        @media (max-width: 380px) {
+            .lic-brand-label { display: none; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
@@ -330,17 +310,6 @@
     </header>
 
     <main class="lic-main">
-        <div class="lic-head">
-            <p class="lic-eyebrow"><i class="fas fa-shield-halved" aria-hidden="true"></i> Company documentation</p>
-            <h1 class="lic-title">Operating License</h1>
-            <p class="lic-subtitle">The document below is shown exactly as issued - original wording, signatures, stamps and page layout are preserved.</p>
-            <div class="lic-facts">
-                <span class="lic-fact"><i class="fas fa-file-contract" aria-hidden="true"></i> Certificate of Authorization</span>
-                <span class="lic-fact"><i class="fas fa-stamp" aria-hidden="true"></i> Official document</span>
-                <span class="lic-fact"><i class="fas fa-layer-group" aria-hidden="true"></i> <span id="licPageCountFact">1 page</span></span>
-            </div>
-        </div>
-
         <section class="lic-viewer" id="licViewer" aria-label="Operating license document">
             <div class="lic-toolbar" role="toolbar" aria-label="Document zoom controls" aria-controls="licStage">
                 <button type="button" class="lic-toolbtn" id="licZoomOut" aria-label="Zoom out">
@@ -350,9 +319,9 @@
                 <button type="button" class="lic-toolbtn" id="licZoomIn" aria-label="Zoom in">
                     <i class="fas fa-magnifying-glass-plus" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="lic-toolbtn" id="licZoomFit" aria-pressed="true">Fit <span class="lic-tool-extra">width</span></button>
-                <button type="button" class="lic-toolbtn" id="licZoomActual" aria-pressed="false">100%</button>
                 <span class="lic-toolbar-sep"></span>
+                <button type="button" class="lic-toolbtn" id="licZoomFit" aria-pressed="true">Fit <span class="lic-tool-extra">page</span></button>
+                <button type="button" class="lic-toolbtn" id="licZoomActual" aria-pressed="false">100%</button>
                 <span class="lic-pagecount" id="licPageCount"></span>
             </div>
 
@@ -369,7 +338,7 @@
                 </div>
                 <div class="lic-pages" id="licPages"></div>
                 <noscript>
-                    <div class="lic-pages">
+                    <div class="lic-pages lic-pages--noscript">
                         <figure class="lic-page">
                             <img src="/license/kalderix-operating-license.jpg" alt="Kalderix operating license - Certificate of Authorization" width="853" height="1280">
                         </figure>
@@ -378,7 +347,7 @@
             </div>
         </section>
 
-        <p class="lic-note" id="licHelp">Use the zoom buttons, the keyboard (+ and -) or a pinch gesture to zoom. Scroll vertically to read the document. This viewer does not include download, save, export or print controls.</p>
+        <p class="lic-note" id="licHelp">Zoom with a pinch, the + and - keys, or the controls above. No download, save, export or print controls are provided.</p>
     </main>
 
     <p class="lic-foot">This document is published for reference. It is not an offer, a guarantee of trading results, or financial advice.</p>
@@ -399,8 +368,11 @@
             }
         ];
 
-        var MIN_ZOOM = 0.25;
+        var MIN_ZOOM = 0.08;
         var MAX_ZOOM = 4;
+        // A poster-sized page should not be upscaled past its useful resolution
+        // on an enormous window; the reader can still zoom in manually.
+        var FIT_MAX = 1.5;
         var ZOOM_STEP = 0.15;
 
         var stage = document.getElementById('licStage');
@@ -414,22 +386,35 @@
         var fitBtn = document.getElementById('licZoomFit');
         var actualBtn = document.getElementById('licZoomActual');
         var pageCountEl = document.getElementById('licPageCount');
-        var pageCountFact = document.getElementById('licPageCountFact');
 
         var state = { zoom: 1, fit: true, failed: false };
         var images = [];
 
         function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
 
-        function stageWidth() {
-            var width = stage ? stage.clientWidth : 0;
-            return Math.max(120, width - 28);
+        function stageBox() {
+            // clientWidth/Height already exclude the scrollbars; subtract the
+            // stage's own padding so the page fits the visible area exactly.
+            var cs = window.getComputedStyle(stage);
+            var padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+            var padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+            return {
+                width: Math.max(120, stage.clientWidth - padX),
+                height: Math.max(160, stage.clientHeight - padY)
+            };
         }
 
+        // Fit the WHOLE page: the smaller of the width and height ratios, so a
+        // one-page document is fully visible without scrolling on any viewport.
         function fitZoom() {
-            var widest = 0;
-            PAGES.forEach(function (page) { widest = Math.max(widest, page.width || 1); });
-            return clamp(Math.min(1, stageWidth() / widest), MIN_ZOOM, MAX_ZOOM);
+            var widest = 0, tallest = 0;
+            PAGES.forEach(function (page) {
+                widest = Math.max(widest, page.width || 853);
+                tallest = Math.max(tallest, page.height || 1280);
+            });
+            var box = stageBox();
+            var scale = Math.min(box.width / widest, box.height / tallest, FIT_MAX);
+            return clamp(scale, MIN_ZOOM, MAX_ZOOM);
         }
 
         function updateToolbar() {
@@ -453,6 +438,7 @@
                 var width = Math.round((page.width || img.naturalWidth || 853) * state.zoom);
                 img.el.style.width = width + 'px';
                 img.el.style.height = 'auto';
+                img.el.style.maxWidth = 'none';
             });
             updateToolbar();
         }
@@ -529,7 +515,6 @@
 
             var countText = PAGES.length + (PAGES.length === 1 ? ' page' : ' pages');
             if (pageCountEl) pageCountEl.textContent = countText;
-            if (pageCountFact) pageCountFact.textContent = countText;
         }
 
         // ---- controls ----
@@ -569,11 +554,24 @@
         }
 
         var resizeTimer = null;
-        window.addEventListener('resize', function () {
+        function refitSoon() {
             if (!state.fit) return;
             window.clearTimeout(resizeTimer);
-            resizeTimer = window.setTimeout(function () { applyZoom(fitZoom(), { fit: true }); }, 120);
-        });
+            resizeTimer = window.setTimeout(function () {
+                applyZoom(fitZoom(), { fit: true });
+                if (stage) { stage.scrollTop = 0; stage.scrollLeft = 0; }
+            }, 80);
+        }
+        window.addEventListener('resize', refitSoon);
+        window.addEventListener('orientationchange', refitSoon);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', refitSoon);
+        // The stage is a flex child, so its box changes with the toolbar, the
+        // safe area or a rotating device - re-fit whenever that happens.
+        if (typeof window.ResizeObserver === 'function' && stage) {
+            new window.ResizeObserver(function () { refitSoon(); }).observe(stage);
+        } else {
+            window.addEventListener('load', refitSoon);
+        }
 
         // ---- back navigation ----
         // A normal link so it works without JavaScript. With JavaScript we prefer
@@ -596,18 +594,6 @@
         }
 
         updateToolbar();
-
-        // The document toolbar sticks directly beneath the top bar; measure it so
-        // the offset stays right with the iOS safe area or a wrapped top bar.
-        var topbarEl = document.querySelector('.lic-topbar');
-        function syncTopbarHeight() {
-            if (!topbarEl) return;
-            document.documentElement.style.setProperty('--lic-topbar-h', Math.ceil(topbarEl.getBoundingClientRect().height) + 'px');
-        }
-        syncTopbarHeight();
-        window.addEventListener('resize', syncTopbarHeight);
-        window.addEventListener('load', syncTopbarHeight);
-
         render();
     })();
     </script>

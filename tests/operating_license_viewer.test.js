@@ -127,6 +127,7 @@ function makeDom(options) {
     ];
     ids.forEach((id) => { const node = el(id === 'licStage' ? 'div' : 'button'); byId.set(id, node); });
     byId.get('licStage').clientWidth = options.stageWidth || 881;
+    byId.get('licStage').clientHeight = options.stageHeight || 640;
 
     const documentElement = { style: { setProperty(k, v) { documentElement.style[k] = v; } } };
     const topbar = el('header');
@@ -145,6 +146,7 @@ function makeDom(options) {
     };
 
     const window = {
+        getComputedStyle: () => ({ paddingLeft: '0px', paddingRight: '0px', paddingTop: '0px', paddingBottom: '0px' }),
         history: { length: options.historyLength === undefined ? 2 : options.historyLength, back: () => historyCalls.push('back') },
         location: { origin: 'https://arbitrix.pro', assign: (u) => navCalls.push(u) },
         addEventListener: (type, fn) => { (listeners.get(type) || listeners.set(type, []).get(type)).push(fn); },
@@ -166,6 +168,7 @@ function runViewer(options) {
     const sandbox = {
         document: dom.document,
         window: dom.window,
+        getComputedStyle: dom.window.getComputedStyle,
         location: dom.window.location,
         history: dom.window.history,
         URL: URL,
@@ -175,6 +178,15 @@ function runViewer(options) {
     };
     vm.runInNewContext(viewerScript(), sandbox, { filename: 'operating-license.html' });
     return dom;
+}
+
+// The viewer fits the WHOLE page: min(width ratio, height ratio), capped at 1.5.
+// The fake stage has no padding, so the ratios are stage/client vs 853x1280.
+function fitScale(sw, sh) {
+    return Math.min(sw / 853, sh / 1280, 1.5);
+}
+function fitWidth(sw, sh) {
+    return Math.round(853 * fitScale(sw, sh));
 }
 
 function click(node) {
@@ -262,7 +274,7 @@ test('7. the page renders every declared page, in order', () => {
     assert.strictEqual(img.getAttribute('src'), DOC_URL, 'the exact stored document is rendered');
     assert.match(img.getAttribute('alt'), /license/i, 'the image has a descriptive alt');
     assert.strictEqual(img.loading, 'eager', 'the first page loads immediately');
-    assert.strictEqual(dom.byId.get('licPageCountFact').textContent, '1 page');
+    assert.strictEqual(dom.byId.get('licPageCount').textContent, '1 page');
 });
 
 test('8. the page list is multipage-capable: two entries render two figures with captions', () => {
@@ -283,7 +295,7 @@ test('8. the page list is multipage-capable: two entries render two figures with
 
     const dom = makeDom({ stageWidth: 881 });
     vm.runInNewContext(twoPages, {
-        document: dom.document, window: dom.window, location: dom.window.location,
+        document: dom.document, window: dom.window, getComputedStyle: dom.window.getComputedStyle, location: dom.window.location,
         history: dom.window.history, URL: URL, console: { warn() {} },
         setTimeout: dom.window.setTimeout, clearTimeout: dom.window.clearTimeout
     }, { filename: 'two-pages' });
@@ -295,32 +307,112 @@ test('8. the page list is multipage-capable: two entries render two figures with
     figures.forEach((f, i) => {
         assert.strictEqual(f.children[1].textContent, 'Page ' + (i + 1) + ' of 2');
     });
-    assert.strictEqual(dom.byId.get('licPageCountFact').textContent, '2 pages');
+    assert.strictEqual(dom.byId.get('licPageCount').textContent, '2 pages');
 });
 
-test('9. zoom in, zoom out, fit width and 100% all act on the rendered page', () => {
-    // Stage 881px wide leaves 853px of content: fit = 100%.
-    const dom = runViewer({ stageWidth: 881 });
+test('8a. the intro block, badges and long paragraph are gone', () => {
+    // The document must be the first thing on the page: no eyebrow, no big
+    // heading, no subtitle, no "Certificate of Authorization" / "Official
+    // document" / page-count badges.
+    assert.ok(!/class="lic-head"/.test(PAGE), 'no intro wrapper');
+    assert.ok(!/<h1[\s>]/.test(PAGE), 'no page heading above the document');
+    ['lic-eyebrow', 'lic-title', 'lic-subtitle', 'lic-facts', 'lic-fact'].forEach((cls) => {
+        assert.ok(!PAGE.includes('class="' + cls), 'removed: ' + cls);
+        assert.ok(!new RegExp('\\.' + cls + '\\s*\\{').test(PAGE), 'and its CSS: ' + cls);
+    });
+    // Alt text legitimately names the document (it is the certificate's own
+    // title), so it is excluded from the copy sweep.
+    const VISIBLE = PAGE.replace(/alt="[^"]*"/g, '').replace(/alt:\s*'[^']*'/g, '');
+    ['Company documentation', 'Official document', 'Certificate of Authorization',
+        'The document below is shown exactly as issued'].forEach((copy) => {
+        assert.ok(!VISIBLE.includes(copy), 'no intro copy: ' + copy);
+    });
+    // The title survives where it belongs: the document tab and the compact brand
+    // label in the top bar (not a heading that pushes the page down).
+    assert.match(PAGE, /<title>Operating License - Kalderix<\/title>/);
+    assert.match(PAGE, /<span class="lic-brand-label">Operating License<\/span>/);
+    // The page count is a single, quiet toolbar label - not a badge row.
+    assert.strictEqual((PAGE.match(/id="licPageCount"/g) || []).length, 1);
+    assert.ok(!PAGE.includes('licPageCountFact'));
+});
+
+test('8b. the initial zoom is computed automatically from the stage box', () => {
+    // No interaction: the width is already the page fit for each stage shape.
+    const cases = [
+        { stageWidth: 302, stageHeight: 375 }, // 320px phone, short
+        { stageWidth: 372, stageHeight: 651 }, // 390px phone
+        { stageWidth: 1094, stageHeight: 666 }, // 1280px desktop
+        { stageWidth: 998, stageHeight: 534 }  // 1024px desktop (short)
+    ];
+    cases.forEach((c) => {
+        const dom = runViewer(c);
+        const img = dom.byId.get('licPages').children[0].children[0];
+        const scale = fitScale(c.stageWidth, c.stageHeight);
+        assert.strictEqual(img.style.width, Math.round(853 * scale) + 'px',
+            'width fits the ' + c.stageWidth + 'x' + c.stageHeight + ' stage');
+        assert.strictEqual(img.style.height, 'auto', 'the aspect ratio is preserved');
+        assert.ok(Math.round(853 * scale) <= c.stageWidth, 'never wider than the stage');
+        assert.ok(Math.round(1280 * scale) <= c.stageHeight, 'never taller than the stage');
+        assert.strictEqual(dom.byId.get('licZoomValue').textContent, Math.round(scale * 100) + '%',
+            'the readout reports the computed scale');
+        assert.strictEqual(dom.byId.get('licZoomFit').getAttribute('aria-pressed'), 'true');
+    });
+
+    // A short phone is the case that used to need scrolling: the fit goes BELOW
+    // 25% rather than overflowing the stage.
+    const short = runViewer({ stageWidth: 302, stageHeight: 300 });
+    assert.ok(fitScale(302, 300) < 0.25, 'the fixture really is below the old floor');
+    const shortImg = short.byId.get('licPages').children[0].children[0];
+    assert.strictEqual(shortImg.style.width, Math.round(853 * fitScale(302, 300)) + 'px');
+});
+
+test('8c. the chrome stays compact so the document owns the screen', () => {
+    const css = PAGE.slice(PAGE.indexOf('<style>'), PAGE.indexOf('</style>'));
+    const topbarRule = css.slice(css.indexOf('.lic-topbar {'), css.indexOf('.lic-back {'));
+    assert.match(topbarRule, /padding: 8px 16px/, 'the top bar is one tight row');
+    const backRule = css.slice(css.indexOf('.lic-back {'), css.indexOf('.lic-brand {'));
+    assert.match(backRule, /min-height: 40px/, 'desktop back control');
+    assert.match(css, /@media \(max-width: 640px\)[\s\S]{0,200}?\.lic-back \{ min-height: 44px; \}/,
+        'touch devices keep a 44px target');
+    const toolbarRule = css.slice(css.indexOf('.lic-toolbar {'), css.indexOf('.lic-toolbtn {'));
+    assert.match(toolbarRule, /min-height: 44px/, 'the toolbar is a single 44px row');
+    assert.match(toolbarRule, /flex-wrap: nowrap/, 'and never wraps into a second row');
+    const btnRule = css.slice(css.indexOf('.lic-toolbtn {'), css.indexOf('.lic-zoomvalue {'));
+    assert.match(btnRule, /min-width: 40px/);
+    assert.match(btnRule, /min-height: 40px/);
+    // Phones drop the page count and the word "page" before anything important.
+    assert.match(css, /@media \(max-width: 520px\)[\s\S]{0,200}?\.lic-pagecount \{ display: none; \}/);
+    assert.match(css, /@media \(max-width: 520px\)[\s\S]{0,200}?\.lic-tool-extra \{ display: none; \}/);
+});
+
+test('9. the initial view is a page fit and the zoom controls act on the rendered page', () => {
+    // Wide, short stage (881x640): the HEIGHT is the binding constraint, so the
+    // whole page is fitted rather than blown up to the width.
+    const dom = runViewer({ stageWidth: 881, stageHeight: 640 });
     const img = dom.byId.get('licPages').children[0].children[0];
-    assert.strictEqual(img.style.width, '853px', 'fit width at a wide stage is 1:1');
+    assert.strictEqual(img.style.width, fitWidth(881, 640) + 'px', 'fit page uses the limiting dimension');
+    assert.ok(parseFloat(img.style.width) < 853, 'a page fit is not 1:1 on a short stage');
+    assert.strictEqual(dom.byId.get('licZoomFit').getAttribute('aria-pressed'), 'true');
 
     click(dom.byId.get('licZoomIn'));
-    assert.strictEqual(img.style.width, Math.round(853 * 1.15) + 'px', 'zoom in scales the page up');
-    assert.strictEqual(dom.byId.get('licZoomValue').textContent, '115%');
+    // zoomBy() steps FROM the current fit scale, so one click is fit + 0.15.
+    assert.strictEqual(img.style.width, Math.round(853 * (fitScale(881, 640) + 0.15)) + 'px', 'zoom in scales the page up');
+    assert.strictEqual(dom.byId.get('licZoomValue').textContent, Math.round((fitScale(881, 640) + 0.15) * 100) + '%');
 
     click(dom.byId.get('licZoomOut'));
     click(dom.byId.get('licZoomOut'));
-    assert.strictEqual(img.style.width, Math.round(853 * 0.85) + 'px', 'zoom out scales it down');
+    assert.ok(parseFloat(img.style.width) < fitWidth(881, 640), 'zoom out scales it down');
 
     click(dom.byId.get('licZoomActual'));
     assert.strictEqual(img.style.width, '853px', '100% is the native size');
     assert.strictEqual(dom.byId.get('licZoomActual').getAttribute('aria-pressed'), 'true');
 
-    // A narrower stage (a phone) fits the page to the width instead of overflowing.
-    const phone = runViewer({ stageWidth: 380 });
+    // A phone in portrait: the WIDTH is the binding constraint, and the page
+    // still fits without horizontal overflow.
+    const phone = runViewer({ stageWidth: 374, stageHeight: 651 });
     const phoneImg = phone.byId.get('licPages').children[0].children[0];
-    const expected = Math.round(853 * ((380 - 28) / 853));
-    assert.strictEqual(phoneImg.style.width, expected + 'px', 'fit width shrinks the page on a phone');
+    assert.strictEqual(phoneImg.style.width, fitWidth(374, 651) + 'px', 'fit page shrinks the page on a phone');
+    assert.ok(parseFloat(phoneImg.style.width) <= 374, 'never wider than the stage');
     assert.strictEqual(phone.byId.get('licZoomFit').getAttribute('aria-pressed'), 'true');
 });
 
@@ -332,7 +424,7 @@ test('10. zoom is clamped and the buttons disable at the limits', () => {
     assert.strictEqual(dom.byId.get('licZoomIn').disabled, true, 'zoom-in disables at the ceiling');
 
     for (let i = 0; i < 60; i += 1) click(dom.byId.get('licZoomOut'));
-    assert.strictEqual(img.style.width, Math.round(853 * 0.25) + 'px', 'never below 25%');
+    assert.strictEqual(img.style.width, Math.round(853 * 0.08) + 'px', 'never below the 8% floor');
     assert.strictEqual(dom.byId.get('licZoomOut').disabled, true, 'zoom-out disables at the floor');
 });
 
@@ -344,9 +436,9 @@ test('11. keyboard and ctrl-wheel shortcuts zoom without breaking normal scrolli
     const keydown = stage.listeners.keydown[0];
     let prevented = 0;
     keydown({ key: '+', preventDefault: () => { prevented += 1; } });
-    assert.strictEqual(img.style.width, Math.round(853 * 1.15) + 'px');
+    assert.strictEqual(img.style.width, Math.round(853 * (fitScale(881, 640) + 0.15)) + 'px');
     keydown({ key: '0', preventDefault: () => { prevented += 1; } });
-    assert.strictEqual(img.style.width, '853px', '0 restores fit width');
+    assert.strictEqual(img.style.width, fitWidth(881, 640) + 'px', '0 restores the page fit');
     keydown({ key: '1', preventDefault: () => { prevented += 1; } });
     assert.strictEqual(img.style.width, '853px', '1 is 100%');
     assert.ok(prevented >= 3, 'the handled keys do not also scroll the page');
@@ -359,26 +451,36 @@ test('11. keyboard and ctrl-wheel shortcuts zoom without breaking normal scrolli
     assert.strictEqual(wheelPrevented, 1, 'ctrl+wheel zooms and is consumed');
 });
 
-test('11b. the reading toolbar sticks under the top bar and a zoomed page stays start-aligned', () => {
+test('11b. the viewer fills the viewport and the stage is the only scroll container', () => {
     const css = PAGE.slice(PAGE.indexOf('<style>'), PAGE.indexOf('</style>'));
-    // `overflow:hidden` on the viewer shell would become the sticky containing
-    // block and silently turn the toolbar into a static element.
-    const viewerRule = css.slice(css.indexOf('.lic-viewer {'), css.indexOf('.lic-toolbar {'));
-    assert.match(viewerRule, /overflow: clip/, 'the shell must clip, not hide, the overflow');
-    assert.ok(!/overflow: hidden/.test(viewerRule), 'overflow:hidden would kill the sticky toolbar');
+    // The document gets every pixel the chrome does not need: a viewport-height
+    // flex column with a stage that is allowed to shrink (min-height:0). Without
+    // that clamp the stage would grow to the page's 1:1 height and the document
+    // would need page-level scrolling again.
+    const bodyRule = css.slice(css.indexOf('body {'), css.indexOf('a { color:'));
+    assert.match(bodyRule, /height: 100vh/);
+    assert.match(bodyRule, /height: 100dvh/);
+    assert.match(bodyRule, /display: flex/);
+    assert.match(bodyRule, /flex-direction: column/);
+    assert.match(bodyRule, /overflow: hidden/);
 
-    assert.match(css, /\.lic-toolbar \{\s*position: sticky; top: var\(--lic-topbar-h, 64px\)/,
-        'the toolbar sticks directly beneath the measured top bar');
-    assert.match(PAGE, /setProperty\('--lic-topbar-h'/, 'the offset is measured at runtime');
-    assert.match(PAGE, /addEventListener\('load', syncTopbarHeight\)/, 'and re-measured after load');
+    const topbarRule = css.slice(css.indexOf('.lic-topbar {'), css.indexOf('.lic-back {'));
+    assert.match(topbarRule, /flex: 0 0 auto/, 'the top bar takes its natural height');
+    const toolbarRule = css.slice(css.indexOf('.lic-toolbar {'), css.indexOf('.lic-toolbtn {'));
+    assert.match(toolbarRule, /flex: 0 0 auto/, 'so does the toolbar');
+    const stageRule = css.slice(css.indexOf('.lic-stage {'), css.indexOf('.lic-pages {'));
+    assert.match(stageRule, /flex: 1 1 auto/, 'the stage receives the rest');
+    assert.match(stageRule, /min-height: 0/, 'and may shrink instead of pushing the page taller');
 
     // A flex-centred page that is wider than the stage overflows to a NEGATIVE
     // offset, so its left edge can never be scrolled to. max-content + min-width
-    // keeps the start edge reachable.
+    // keeps the start edge reachable, and `safe center` keeps a tall page from
+    // being clipped at the top once the reader zooms in.
     const pagesRule = css.slice(css.indexOf('.lic-pages {'), css.indexOf('.lic-page {'));
     assert.match(pagesRule, /width: max-content/);
     assert.match(pagesRule, /min-width: 100%/);
     assert.match(pagesRule, /margin-inline: auto/);
+    assert.match(pagesRule, /justify-content: safe center/);
 });
 
 test('12. the document area scrolls and pinch-zoom is not disabled', () => {
@@ -388,10 +490,11 @@ test('12. the document area scrolls and pinch-zoom is not disabled', () => {
     assert.ok(!/touch-action:\s*none/.test(css), 'pinch-zoom must stay available on phones');
     assert.ok(!/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/.test(PAGE), 'the viewport must allow zooming');
     assert.match(stageRule, /overscroll-behavior: contain/);
-    // Both phone and desktop keep a usable document height.
-    assert.match(css, /max-height: min\(78vh, 1180px\)/);
-    assert.match(css, /@media \(max-width: 640px\)[\s\S]{0,400}?\.lic-stage \{ max-height: none; padding: 10px; \}/,
-        'phones scroll the document with the page instead of a cramped slice');
+    // The height comes from the flex layout, never from a fixed slice, so the
+    // document uses the whole screen on a phone and on a desktop alike.
+    assert.ok(!/max-height: min\(78vh/.test(css), 'no fixed height cap on the stage');
+    assert.match(css, /@media \(max-width: 640px\)[\s\S]{0,400}?\.lic-stage \{ padding: 8px; \}/,
+        'phones tighten the stage padding instead of capping its height');
 });
 
 /* ------------------------------------------------------------------ *
@@ -419,7 +522,7 @@ test('14. no browser-default PDF viewer or embedded PDF object is used', () => {
 });
 
 test('15. the page states what the viewer does not offer, without over-claiming', () => {
-    assert.match(PAGE, /This viewer does not include download, save, export or print controls\./);
+    assert.match(PAGE, /No download, save, export or print controls are provided\./);
     // It must not claim that copying or screenshots are impossible.
     assert.ok(!/cannot be (copied|screenshotted|downloaded)|prevents? (copying|screenshots)|copy[- ]protected/i.test(PAGE),
         'no copy-protection claim');
@@ -446,11 +549,11 @@ test('16. a failed load shows an actionable error and a retry re-renders', () =>
 });
 
 test('17. a successful load hides the spinner and keeps the fitted scale', () => {
-    const dom = runViewer({ stageWidth: 380 });
+    const dom = runViewer({ stageWidth: 380, stageHeight: 520 });
     const img = dom.byId.get('licPages').children[0].children[0];
     img.listeners.load.forEach((fn) => fn());
     assert.strictEqual(dom.byId.get('licLoading').hidden, true);
-    assert.strictEqual(img.style.width, Math.round(853 * ((380 - 28) / 853)) + 'px');
+    assert.strictEqual(img.style.width, fitWidth(380, 520) + 'px', 'the fitted scale survives the load');
 });
 
 test('18. Back returns to the previous page when it came from the app, and to / otherwise', () => {
