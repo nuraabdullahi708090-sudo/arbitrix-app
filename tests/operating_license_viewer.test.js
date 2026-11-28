@@ -623,40 +623,37 @@ test('20. the authenticated shell carries the same link, once, in its own footer
         'the one-time cookie banner cannot cover the link');
 });
 
-test('20b. both surfaces use exactly the same icon-and-text treatment', () => {
+test('20b. the single link is one icon plus one label', () => {
     const links = Array.from(INDEX.matchAll(/<a class="kx-license-link" href="\/operating-license">([\s\S]*?)<\/a>/g));
-    assert.equal(links.length, 2, 'the landing footer and the app footer');
+    assert.equal(links.length, 1, 'the signed-in app footer is the only surface with the link');
     const norm = (h) => h[1].replace(/\s+/g, ' ').trim();
-    assert.equal(norm(links[0]), norm(links[1]), 'byte-identical inner markup, so the styling cannot drift');
     assert.match(norm(links[0]), /^<svg class="kx-license-glyph"[\s\S]*<\/svg> <span data-i18n="license\.title">View Operating License<\/span>$/,
-        'icon + label only');
+        'icon + label only, no description, badge or second call to action');
 });
 
-test('21. the footer carries exactly one compact link, above the risk disclaimer', () => {
+test('21. the public landing footer carries NO licence link', () => {
     const footerAt = INDEX.indexOf('<footer class="landing-footer">');
     const footerEnd = INDEX.indexOf('</footer>', footerAt);
     assert.ok(footerAt > 0 && footerEnd > footerAt, 'the landing footer exists');
     const footer = INDEX.slice(footerAt, footerEnd);
 
-    assert.equal((footer.match(/href="\/operating-license"/g) || []).length, 1, 'exactly one licence link in the footer');
-    assert.match(footer, /<a class="kx-license-link" href="\/operating-license">/, 'it is the compact link');
+    // Management decision: the licence is an IN-APP surface. The marketing footer
+    // keeps its copyright + risk disclaimer and nothing else.
+    assert.equal((footer.match(/href="\/operating-license"/g) || []).length, 0,
+        'no licence link in the public footer');
+    assert.ok(!/kx-license/.test(footer), 'and none of its markup either');
+    assert.match(footer, /landing\.footer\.copyright/, 'the copyright line is still there');
+    assert.match(footer, /landing-footer-disclaimer/, 'so is the risk disclaimer');
+    assert.ok(!INDEX.includes('landing-footer-license'), 'the wrapper rule that only held the link is gone');
 
-    // above the risk disclaimer, inside the legal block
-    const linkAt = footer.indexOf('kx-license-link');
-    const disclaimerAt = footer.indexOf('landing-footer-disclaimer');
-    assert.ok(linkAt < disclaimerAt, 'the link sits above the risk disclaimer');
-    assert.ok(footer.lastIndexOf('landing-footer-bottom', linkAt) > footer.lastIndexOf('landing-footer-grid', linkAt),
-        'it lives in the legal block, not the link grid');
-
-    // the whole page has exactly one licence entry point again (the auth screen
-    // has its own inline link, which is a different surface)
+    // The whole landing page (nav, hero, sections, footer) has no entry point.
     const landingAt = INDEX.indexOf('<div id="landingPage"');
     const landing = INDEX.slice(landingAt, INDEX.indexOf('id="authPage"'));
-    assert.equal((landing.match(/href="\/operating-license"/g) || []).length, 1,
-        'one licence link on the landing page');
+    assert.equal((landing.match(/href="\/operating-license"/g) || []).length, 0,
+        'the landing page has no licence entry point at all');
 });
 
-test('21b. one licence link per surface: landing, signed-in shell, auth screen', () => {
+test('21b. exactly ONE entry point in the document: the signed-in app footer', () => {
     const landingAt = INDEX.indexOf('<div id="landingPage"');
     const authAt = INDEX.indexOf('<div id="authPage"');
     const appAt = INDEX.indexOf('<div id="mainApp"');
@@ -664,19 +661,26 @@ test('21b. one licence link per surface: landing, signed-in shell, auth screen',
     const landing = slice(landingAt, authAt);
     const auth = slice(authAt, appAt);
     const app = slice(appAt);
-    assert.equal((landing.match(/href="\/operating-license"/g) || []).length, 1, 'landing: one');
-    assert.equal((auth.match(/href="\/operating-license"/g) || []).length, 1, 'auth: one');
-    assert.equal((app.match(/href="\/operating-license"/g) || []).length, 1, 'app shell: one');
+    assert.equal((landing.match(/href="\/operating-license"/g) || []).length, 0, 'landing: none');
+    assert.equal((auth.match(/href="\/operating-license"/g) || []).length, 0, 'auth screen: none');
+    assert.equal((app.match(/href="\/operating-license"/g) || []).length, 1, 'app shell: exactly one');
+    // ...and the document as a whole therefore carries exactly one.
+    assert.equal((INDEX.match(/href="\/operating-license"/g) || []).length, 1,
+        'one licence entry point in the whole app');
+    // The public viewer URL stays reachable: the route is routed by the server and
+    // the page reads no session (pinned by tests 4 and 6 above).
+    assert.match(SERVER, /'\/operating-license'/);
 });
 
-test('22. a signed-out visitor on the auth screen also has the entry point', () => {
+test('22. the auth screen (login + registration) carries NO licence link', () => {
     const authAt = INDEX.indexOf('<div id="authPage"');
     const authEnd = INDEX.indexOf('id="mainApp"');
-    const linkAt = INDEX.indexOf('class="auth-license-link"');
-    assert.ok(linkAt > authAt && linkAt < authEnd, 'the link is inside the auth screen');
-    const linkMarkup = INDEX.slice(INDEX.lastIndexOf('<a ', linkAt), linkAt + 1400);
-    assert.match(linkMarkup, /href="\/operating-license"/);
-    assert.match(linkMarkup, /data-i18n="license\.title"/);
+    const auth = INDEX.slice(authAt, authEnd);
+    assert.equal((auth.match(/href="\/operating-license"/g) || []).length, 0,
+        'a signed-out visitor does not get a licence entry point');
+    assert.ok(!/auth-license-link/.test(INDEX), 'the auth-only styling is gone with it');
+    // The auth screen still links to what it did before (How It Works etc.).
+    assert.match(auth, /href="\/how-it-works"/, 'the rest of the auth screen links are untouched');
 });
 
 test('23. the page never preloads the document', () => {
@@ -696,8 +700,8 @@ test('23b. the button is a compact ghost link carrying only an icon and the titl
     assert.match(style, /font-weight:600/, 'never the primary weight');
     assert.match(style, /white-space:nowrap/, 'the label never breaks mid-word');
     assert.match(INDEX, /\.kx-license-link:hover\{background:var\(--kx-accent-weak\)/, 'hover is a tint, not a fill');
-    assert.match(INDEX, /\.landing-footer-license\{display:flex;justify-content:center;flex:1 0 100%;\}/,
-        'centred on its own footer row');
+    assert.ok(!INDEX.includes('.landing-footer-license'),
+        'the landing row wrapper went with the landing link');
 
     // icon + title only: no description, subtitle, badge or second call to action
     const linkAt = INDEX.indexOf('class="kx-license-link"');
@@ -720,8 +724,8 @@ test('23c. the certificate mark is drawn inline, not borrowed from an icon font'
     assert.equal((icon[1].match(/<circle/g) || []).length, 1, 'seal');
     assert.match(INDEX, /\.kx-license-glyph\{display:block;width:16px;height:16px;flex:0 0 auto;\}/,
         'sized for a 13px label');
-    assert.match(INDEX, /\.auth-license-link \.kx-license-glyph\{width:14px;height:14px;\}/,
-        'the auth-screen copy is sized for its 12px label');
+    assert.ok(!INDEX.includes('.auth-license-link'),
+        'the auth-screen copy of the button is gone, so its sizing rule is too');
 });
 
 test('23d. the card styling that is no longer used was removed', () => {

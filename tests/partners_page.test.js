@@ -102,7 +102,10 @@ function funnelSlice() {
 // Re-pinned once more for the same cleanup's last step: the one-line
 // "Simulated example - not live market prices." footnote was removed too, so the
 // card now ends after its two spread metrics.
-const FUNNEL_SHA256 = '5d768a3a3e3d0d6e0cadd53644660139c818f7d7f9e29f8c81a0f4a0bb7e33b4';
+// Re-pinned (2026-11-28) for the approved licence-placement change: the landing
+// footer no longer carries the "View Operating License" link (it now lives only in
+// the signed-in app footer), so the funnel slice lost that one block.
+const FUNNEL_SHA256 = '80dcc6b593d58542e718d1cfac7860f3c4f0ea039e25eeac39f2e518a136bf24';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';

@@ -40,7 +40,10 @@
     // anything on the customer's behalf.
     context: null,
     seen: Object.create(null), pendingNode: null, pendingClientId: null, pendingText: null,
-    identity: null, generation: 0, readFailures: 0, surface: null };
+    identity: null, generation: 0, readFailures: 0, surface: null,
+    // A signed-out visitor opened the panel from the marketing landing page: the
+    // panel shows the guest state (welcome + sign-in) and holds no thread.
+    guest: false };
 
   // ---- which support surface is on screen -----------------------------------
   //
@@ -219,6 +222,55 @@
   // Alias: the panel is the "welcome" state, and older call sites/tests still
   // refer to the chooser by name.
   var renderChooser = renderWelcome;
+
+  // A guest panel opened from the marketing landing page belongs to NO session.
+  // Returns true while it must be left ALONE (no token yet, or no surface that can
+  // host the authenticated panel): sync() then does nothing, because hideLauncher()
+  // runs on every load-time tick, language switch and session read and would close
+  // a panel the visitor is using. Once a session exists on a hostable surface the
+  // panel is re-opened through the authenticated path, so there is never a second
+  // widget and never a stale guest state.
+  function syncGuestPanel(enabled) {
+    if (!state.guest) return false;
+    if (!token() || !enabled) return true;
+    state.guest = false;
+    if (state.open) { hide(); open(); }
+    return false;
+  }
+
+  // Public-visitor state.
+  //
+  // The support API is AUTHENTICATED - a conversation belongs to an account - so a
+  // signed-out visitor can read nothing and send nothing. The landing page must
+  // still open the real widget rather than the retired assistant, so guest mode
+  // renders the same panel with the welcome, one plain-language explanation and a
+  // sign-in action. No fetch, no thread, no badge, no launcher.
+  function renderGuest() {
+    if (!body) return;
+    // ONE welcome renderer for the whole widget: renderWelcome() draws the system
+    // welcome (and the composer), and the guest state then swaps that composer for
+    // the sign-in action. Rendering the greeting here as well is exactly the
+    // duplicate-greeting bug PR #218 removed, so this reuses it.
+    renderWelcome();
+    var note = el('div', 'ns-guest-note', tt('ns.guestNote'));
+    note.setAttribute('role', 'note');
+    body.appendChild(note);
+    if (!foot) return;
+    foot.innerHTML = '';
+    var btn = el('button', 'ns-signin', tt('ns.guestCta'));
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      hide();
+      try {
+        if (typeof window !== 'undefined' && typeof window.openAuthScreen === 'function') {
+          window.openAuthScreen('signin');
+          return;
+        }
+      } catch (e) {}
+      try { window.location.href = '/?action=sign-in'; } catch (e) {}
+    });
+    foot.appendChild(btn);
+  }
 
   function setSending(on) {
     if (!foot) return;
@@ -754,12 +806,32 @@
     chip.textContent = tt('ns.context.' + state.context);
   }
 
+  // The surface is decided ONCE and published as a body attribute (by the host
+  // controller and by sync()). This widget's own copy can lag - the script is
+  // deferred, so a click can land before sync() has run - so an unresolved local
+  // value falls back to the attribute instead of to `null`.
+  function hostSurface() {
+    try {
+      return (document.body && document.body.getAttribute)
+        ? (document.body.getAttribute('data-support-surface') || null)
+        : null;
+    } catch (e) { return null; }
+  }
+
   function open(opts) {
+    var guest = !!(opts && typeof opts === 'object' && opts.guest);
+    var surfaceNow = state.surface || hostSurface();
     // The messenger opens ONLY on its own surface. Opening it while the legacy
     // assistant owns support would put two support surfaces on screen at once (and
     // its API may be switched off server-side). Callers get `false` and decide
     // what to say instead - see handOverToHumanSupport() in index.html.
-    if (state.surface !== 'native') return false;
+    //
+    // GUEST: a screen that deliberately has NO launcher (the marketing landing
+    // page, surface 'none') may still open the panel for a visitor with no
+    // session, so the public "Contact Support" control reaches the real support
+    // product instead of the retired assistant. It only ever shows copy - there is
+    // no thread to read and nothing is sent (see renderGuest).
+    if (surfaceNow !== 'native' && !(guest && surfaceNow === 'none' && !token())) return false;
     build();
     if (opts && typeof opts === 'object' && opts.context) setContext(opts.context);
     root.classList.add('open');
@@ -768,6 +840,13 @@
     // The open panel reads the thread itself; the closed-state badge poller would
     // only double the traffic.
     stopBadgeWatcher();
+    // A GUEST panel shows copy only: no thread to read, nothing to poll.
+    if (guest) {
+      state.guest = true;
+      renderGuest();
+      return true;
+    }
+    state.guest = false;
     // Start (or restart) the incremental read: an agent reply must appear while
     // the panel sits open, without the customer sending anything. poll() is
     // idempotent, and it only ticks while `state.open` is true.
@@ -787,7 +866,12 @@
   function hide() {
     if (root) root.classList.remove('open');
     state.open = false;
+    var wasGuest = state.guest;
+    state.guest = false;
     setContext(null);
+    // Nothing to refresh and no launcher to restore: a guest panel belongs to no
+    // session, so closing it must not fire a request or reveal a surface.
+    if (wasGuest) return;
     show();
     refreshBadge(true);
     // Closed again: keep watching for an agent reply so the badge can appear
@@ -812,6 +896,8 @@
     timers: function () { return { poll: !!state.timer, badge: !!badgeTimer }; },
     reloadLabels: function () {
       if (!root) return;
+      // The guest panel is pure copy (note + button), so it re-renders whole.
+      if (state.guest) { if (state.open) renderGuest(); return; }
       if (launcher) {
         launcher.setAttribute('title', tt('ns.launcher'));
         launcher.setAttribute('aria-label', launcherLabel());
@@ -847,6 +933,11 @@
       // the answer is unknown NOTHING is shown (a watchdog falls back to legacy).
       setSurface(hostNone ? 'none' : (known ? (enabled ? 'native' : 'legacy') : 'pending'));
       var identity = enabled ? accountIdentity() : null;
+      // A guest panel opened from the marketing landing page belongs to NO session.
+      // As soon as one exists, hand the panel over to the authenticated path; until
+      // then sync() must leave it alone - hideLauncher() below would close it, and
+      // sync() runs on every load-time tick, language switch and session read.
+      if (syncGuestPanel(enabled)) return;
       // A different account - or support switched off - must not inherit the
       // previous account's transcript, cursors or dedupe map. The same account
       // syncing again (page load, panel reopen, handler re-run) changes nothing,

@@ -104,7 +104,12 @@ function supportSandbox(opts) {
         String: String,
         Object: Object
     };
-    if (o.nativeSupport === true) {
+    // A surface 'none' screen (the landing page) has no session: the widget is
+    // present without the flag, and the host exposes a body to read the surface from.
+    if (o.surface === 'none') {
+        sandbox.document = { body: { dataset: { supportSurface: 'none' } } };
+    }
+    if (o.nativeSupport === true || o.hasNative === true || o.surface === 'none') {
         sandbox.NativeSupport = {
             open: (arg) => {
                 calls.native.push(arg);
@@ -118,6 +123,7 @@ function supportSandbox(opts) {
     vm.runInContext(
         contextDeclaration() + '\n' +
         extractFunction(INDEX, 'kxSupportContext') + '\n' +
+        extractFunction(INDEX, 'kxNativeSupportGuestReady') + '\n' +
         extractFunction(INDEX, 'kxNativeSupportReady') + '\n' +
         extractFunction(INDEX, 'kxOpenSupport'),
         sandbox
@@ -367,6 +373,21 @@ test('3. the messenger wins, the Support Center is only a fallback', () => {
     const refused = supportSandbox({ nativeSupport: true, nativeReturns: false });
     assert.strictEqual(refused.sandbox.kxOpenSupport(), false);
     assert.strictEqual(refused.calls.modal, 1, 'a refused open also falls back to the modal');
+
+    // PUBLIC VISITOR: the landing page draws no launcher (surface 'none'), so the
+    // marker widget is opened as a GUEST - the real product, not the retired
+    // assistant and not a redirect - and the Support Center is not opened on top.
+    const guest = supportSandbox({ nativeSupport: false, surface: 'none', document: true });
+    assert.strictEqual(guest.sandbox.kxOpenSupport('deposit'), true, 'the widget opens for a visitor');
+    assert.strictEqual(JSON.stringify(guest.calls.native), '[{"context":"deposit","guest":true}]',
+        'opened in guest mode, with the context');
+    assert.strictEqual(guest.calls.modal, 0, 'the Support Center is not opened as well');
+    assert.strictEqual(guest.calls.closed, 1, 'one support surface at a time');
+
+    // A guest open that the widget refuses still falls back rather than doing nothing.
+    const guestRefused = supportSandbox({ nativeSupport: false, surface: 'none', document: true, nativeReturns: false, hasNative: true });
+    assert.strictEqual(guestRefused.sandbox.kxOpenSupport(), false);
+    assert.strictEqual(guestRefused.calls.modal, 1, 'the Support Center is the last resort');
 });
 
 test('3b. a click before the widget resolved still opens the chat (surface race)', () => {
