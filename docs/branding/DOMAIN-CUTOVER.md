@@ -66,3 +66,34 @@ re-verification), `noreply@arbitrix.ai`, the Telegram handles
 `@OliviaArbitrix`, `@Arbitrix_CSA1`), the legal entity `Arbitrix Trading` and its
 KVK number `72923513`, the `arbitrix-knowledge.json` filename, the localStorage keys
 (`jwt_token`, `arbi_*`) and every database object.
+
+## Displayed website vs operational origin (2026-11-29)
+
+The legal pages now name **kalderix.co** as Kalderix's website. That is a content
+fact, not an endpoint, so it is deliberately decoupled from the origin the
+application runs on:
+
+| Surface | What it shows / points at | Why |
+| --- | --- | --- |
+| `public/privacy-policy.html`, `public/terms-of-service.html` - "Website:" line | text `kalderix.co` | what the customer should read; the brand's website |
+| the same line's markup | plain text inside `<span class="legal-website">`, **no `href`** | a link would send the customer to a parking page today |
+| both contact blocks - "Customer support:" | `https://arbitrix.pro/?support=1` | functional deep link; must work *today* |
+| canonical / `og:url` on /partners, /deposit-tutorials, /operating-license | `https://arbitrix.pro/...` | metadata must describe where the page is actually served |
+| support bot account-creation copy (`services/telegram-i18n.js`, 6 locales) | text `kalderix.co` | same display rule, no URL embedded |
+
+Runtime configuration is untouched: `BRAND.domain` is still `arbitrix.pro`, so
+`BRAND.origin` and every derived URL stay on the working host. `tests/legal_website_reference.test.js`
+and `tests/branding_legal_audit.test.js` (tests 14, 15) enforce the split: the brand
+domain may be *displayed* but never *linked* until it is the origin.
+
+### Still hard-coded at cutover (in addition to the nine static lines above)
+
+- `services/telegram-i18n.js` - the six `onboardCreateAccount` strings say
+  `kalderix.co`; the functional links around them (`trustLinks`, `platformLink`,
+  `trustVerify`) are already origin-driven and flip with `PUBLIC_ORIGIN`.
+- `services/support/arbitrix-knowledge.json` - two answers embed absolute links
+  (`https://arbitrix.pro/privacy-policy.html` and
+  `https://arbitrix.pro/business-registration`). They are data, not code, so they do
+  not follow `BRAND.origin`; update them when the domain is live.
+- The "Website:" line becomes a hyperlink only after `https://kalderix.co` serves the
+  application with valid TLS.
