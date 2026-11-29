@@ -372,16 +372,16 @@ test('8b. the walkthrough disclosure and workflow remain intact', () => {
     assert.match(PAGE, /data-i18n="partners\.demoDisclosureTitle"/);
     assert.match(PAGE, /data-i18n="partners\.demoDisclosureBody"/);
     assert.match(PAGE, /class="demo-disclosure"/);
-    ['Partner', 'Referral', '$100 qualifying deposit', '$20 reward', 'Request payout', 'USDT / TRC20']
+    ['Partner', 'Referral', '$50 qualifying deposit', '$10 reward', 'Request payout', 'USDT / TRC20']
         .forEach((s) => assert.ok(PAGE.includes(s), 'workflow step preserved: ' + s));
 });
 
 test('8c. the partner business rules are untouched in every locale', () => {
     // The wording must still state the approved model (20% / first qualifying
-    // deposit / $100 / no trading requirement / no minimum payout / USDT TRC20).
+    // deposit / $50 / no trading requirement / no minimum payout / USDT TRC20).
     LANGS.forEach((l) => {
         assert.ok(/20%/.test(T[l]['partners.step3Desc']), l + ' must keep the 20% reward');
-        assert.ok(/\$100/.test(T[l]['partners.step3Desc']), l + ' must keep the $100 minimum');
+        assert.ok(/\$50/.test(T[l]['partners.step3Desc']), l + ' must keep the $50 minimum');
     });
     assert.ok(/no trading required/i.test(T.en['partners.chip.noTrading']), 'EN: no trading required');
     assert.ok(/no minimum payout/i.test(T.en['partners.chip.noMinimum']), 'EN: no minimum payout');

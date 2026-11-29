@@ -134,7 +134,10 @@ for (const file of SERVICE_COPY.filter(exists)) {
 // ---------------------------------------------------------------------------
 section('3. Protected identifiers');
 const PROTECTED = [
-  ['server.js', SERVER, [['PLATFORM_MIN_DEPOSIT_USD'], ['arbitrix.pro'], ['@ArbitrixSupportBot']]],
+  ['server.js', SERVER, [['PLATFORM_MIN_DEPOSIT_USD'], ['@ArbitrixSupportBot']]],
+  // The public domain moved to the single brand source (the CORS default and the
+  // bot links derive from it), so it is protected THERE now.
+  ['services/brand.js', read('services/brand.js'), [['arbitrix.pro'], ['arbitrix.ai']]],
   // The customer-facing Telegram support link was retired with the in-app
   // support consolidation: the app publishes no bot handle to customers, so the
   // only protected identifier left in the page is the product domain.

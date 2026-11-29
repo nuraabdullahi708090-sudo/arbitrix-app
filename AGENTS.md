@@ -12008,3 +12008,135 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   the pre-change `index.html` = 87/114: it reproduces the reported bug exactly - a
   44-48px blue launcher visible on Create Account, Sign In, the cold auth load, after
   logout and after the guest sign-in, at all three widths.
+
+
+## Auth-screen support-widget removal MERGED + DEPLOYED (2026-11-29)
+- PR #234 ("fix: remove the retired support widget from the public auth screens"), head
+  96e60df, merged as merge commit c6e0b3cac572edf7f893f2545d98cc7f7fae5988 (no
+  force/rebase/reset; the head SHA was pinned on the merge call). CI on the head:
+  "static checks" success, "npm test" success.
+- Render auto-deployed: the previous build was served for the first three polls and the
+  new build at ~40 s. The served https://arbitrix.pro/ is BYTE-IDENTICAL to the committed
+  file (sha256 c83c3ecd1bd706b7b8a70e2256e8e34e7ee917a10545b76858030d565bbb4488).
+- Served markers: `supportSurface('none')` x2 (the landing page and the auth screens),
+  `kxSupportSurfaceFor('none')` x2 (openAuthScreen and the logout handler),
+  `kxSupportSurfaceFor('legacy')` x0, the landing-only guest guard x1.
+- Endpoints: /, /partners, /how-it-works, /reset-password.html, /operating-license,
+  /api/health all 200; /api/support/conversations still 401 (the support API was not
+  touched - the change is display-only).
+- Production browser smoke (puppeteer-core + /usr/bin/chromium against the LIVE site,
+  every /api/* stubbed in-page so nothing was created server-side) = 114/114 at 1280,
+  390 and 320: landing draws no launcher and its Contact Support opens the NEW messenger
+  (guest note + sign-in action, no legacy panel, no Support Center), Create Account and
+  Sign In show ZERO visible support launchers with a usable form, the cold
+  `?action=create-account` load is clean, guest chat -> sign-in closes the panel before
+  the auth screen, the authenticated dashboard still opens the 56 px messenger with a
+  composer, logout returns to an auth screen with no launcher, and the app shell with the
+  flag off keeps its legacy fallback. 0 page errors, 0 horizontal overflow.
+- CHANGE SET: public/index.html, 3 updated test files, the new
+  tests/support_widget_auth_screens.test.js and AGENTS.md. No server.js, services,
+  migration, DB schema or production configuration was modified.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not trigger
+  a second Render rebuild (the working tree therefore shows AGENTS.md modified -
+  documentation only).
+
+
+## Platform-wide branding, product-identity, domain and legal-content audit (2026-11-29, NOT committed)
+- Scope: public/terms-of-service.html, public/privacy-policy.html, public/index.html,
+  public/partners.html, public/how-it-works.html, public/business-registration.html,
+  services/brand.js, services/support/ConversationEngine.js, services/TelegramBroadcast.js,
+  services/telegram-i18n.js, server.js, .env.example, scripts/tutorial/scenes.json,
+  scripts/verify-rebrand.js, one new audit suite and two new docs. No auth, deposit,
+  withdrawal, trading, referral, subscription, payment, KYC, Telegram-delivery or sandbox
+  logic changed; nothing committed, pushed or deployed; no migration; no DNS or env change.
+
+### 1. Product identity: multi-asset, and the claim support behind it
+- The ONLY crypto-only descriptions in the product were in the two legal documents
+  ("cryptocurrency arbitrage trading platform", "AI-powered cryptocurrency arbitrage
+  trading automation", "Cryptocurrency markets are highly volatile"). The app, the
+  landing/marketing pages, the Telegram templates and the knowledge base already said
+  "multi-asset"; that was verified, not assumed.
+- The legal documents now describe an "automated multi-asset arbitrage trading platform
+  that identifies potential price discrepancies across supported markets and trading
+  venues" and list exactly the classes `services/tradingAssets.js` configures:
+  precious metals, foreign exchange, stocks and indices, cryptocurrencies, and energy /
+  other commodities (including the five agricultural instruments). No venue-connectivity
+  claim is made. "AI-powered" was removed (no AI/LLM exists in the trading engine).
+- `docs/branding/LEGAL-REVIEW-CHANGES.md` carries the complete, itemised list of edits for
+  a lawyer, plus ten open questions that were deliberately NOT resolved by copy
+  (governing law, processing time vs in-app copy, withdrawal-minimum disclosure policy,
+  liability cap, AML wording, controller address, retention periods, deletion flow,
+  the "14-day Live experience" pricing claim, translated legal texts).
+
+### 2. Domain: kalderix.co is NOT live, so nothing was pointed at it
+- Measured 2026-11-29: kalderix.co resolves to 34.216.117.25 / 54.149.79.189, serves
+  HTTP 200 with the title "Parking Page", www.kalderix.co does not resolve and
+  https://kalderix.co times out (no TLS). Activating links would have sent every visitor,
+  referral link and password-reset link to a registrar page.
+- Instead the origin became ONE value. `services/brand.js` gained `BRAND.origin` +
+  `BRAND.url()`: `PUBLIC_ORIGIN` -> `BASE_URL` (only when it is an absolute https URL, so
+  a dev http://localhost:8080 can never leak) -> `https://<domain>`. Wired to the CORS
+  production default (server.js), the trust/business-registration and how-it-works links
+  in the support engine, the partner-group OFFICIAL_LINKS and - via a lookup-time rebase
+  in `services/telegram-i18n.js` - all 24 translated strings that embed the host. The
+  translations stay byte-identical; rendering follows the origin. Verified: with
+  PUBLIC_ORIGIN=https://kalderix.co all six locales flip and no arbitrix.pro remains.
+- Nine static lines still hard-code the host (canonical/og:url on /partners and
+  /deposit-tutorials, canonical on /operating-license, the contact blocks in both legal
+  pages). They cannot read an env var, and they must not point at a parked domain, so
+  they were left on the working origin and listed in `docs/branding/DOMAIN-CUTOVER.md`
+  together with the exact cutover order (DNS -> TLS -> host mapping -> env -> those nine
+  lines). Nothing DNS/registrar/Render/env was touched.
+
+### 3. Money figures that were wrong
+- The platform minimum deposit is $50 (PLATFORM_MIN_DEPOSIT_USD) and the in-app referral
+  step already said "Friend deposits >= $50", but /partners said "$100 or more" in 47
+  places (meta, hero, step 3, flow, FAQ, all six locales) and the landing comparison said
+  "USDT deposits from $100". Both corrected to $50, and the flow example is now
+  arithmetically honest ($50 -> $10). The earnings table keeps $100/$250/$500/$1,000
+  examples and gained a $50 -> $10 row.
+- TRAP: a page-wide `$100 -> $50` substitution also rewrote the $500 -> $100 earnings
+  row's REWARD. After any blanket money substitution, re-read the arithmetic.
+
+### 4. Privacy statements that were not true of this application
+- Removed: "End-to-end encryption" (it is TLS in transit), "Regular security audits and
+  penetration testing" (no evidence), "phone number" (registration is name/email/password
+  only), "personalized content and advertisements" (no in-app ad personalisation), and
+  "proof of address" for KYC (the form takes name/DOB/country/address + ID + selfie).
+- Added: the consent-gated Meta pixel, browser storage used to sign in, referral
+  information, the support chat/Telegram conversation, promotional credit and referral
+  balances, executed trades, and the provider categories actually in use.
+- Flagged, not invented: controller address, retention periods, deletion flow, transfer
+  safeguards.
+
+### 5. Branding leftovers
+- Three standalone pages carried a "Kalderix AI" wordmark (leftover from "Arbitrix AI")
+  that the app never shows; reduced to "Kalderix".
+- The tutorial narration claimed a "unique payment address"; softened, matching the app
+  copy (the provider assigns the payout address).
+- Dead `landing.subtitle` (defined in 6 locales, referenced nowhere) reworded from
+  "intelligent bot ... in real time" to the multi-asset identity, so it cannot be reused
+  as a crypto-only or liveness claim. Kept rather than deleted to avoid a 6-locale
+  dictionary-count change.
+
+### 6. Regression pins
+- NEW `tests/branding_legal_audit.test.js` (23 tests): product identity in both documents
+  and every meta description; the Terms' asset classes checked against the REAL
+  instrument configuration; operator/KVK and the risk/withdrawal/promotional-credit
+  disclosures preserved; privacy claims that must stay absent (E2E, pen-testing, phone,
+  ad personalisation) and present (TLS, hashes, pixel consent); one public origin (child
+  processes prove the resolution order incl. the dev-BASE_URL guard); the six-locale bot
+  link flip; no page links kalderix.co until it is the origin; the $50 consistency; a
+  context-aware old-brand scan (the legal entity is two words - match the token, judge the
+  context); no stray AI suffix; no guaranteed-profit claim.
+- Updated for the intentional changes: partners_page (figures, workflow, funnel hash
+  re-pinned for the approved homepage copy), partners_video_locale, partners_apply_cta,
+  rebrand_audit (narration) and scripts/verify-rebrand.js (the domain is now protected in
+  services/brand.js, where it lives).
+- `npm test` = 4614 tests, 4613 pass, 0 fail, 1 pre-existing skip. Static checks
+  reproduced locally: 82 files `node --check`, workflow validation, 0 U+FFFD.
+- Browser (puppeteer-core + /usr/bin/chromium against a locally booted server) = 80/80 at
+  1280/390/320: both legal pages render the new copy with the operator, the date, the risk
+  box and a working support link, no horizontal overflow and no page errors; /partners
+  states $50/$10; the landing's three description tags are multi-asset; the wordmark pages
+  carry no AI suffix; nothing links kalderix.co.

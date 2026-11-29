@@ -105,14 +105,19 @@ function funnelSlice() {
 // Re-pinned (2026-11-28) for the approved licence-placement change: the landing
 // footer no longer carries the "View Operating License" link (it now lives only in
 // the signed-in app footer), so the funnel slice lost that one block.
-const FUNNEL_SHA256 = '80dcc6b593d58542e718d1cfac7860f3c4f0ea039e25eeac39f2e518a136bf24';
+// Re-pinned 2026-11-29 for the APPROVED platform-wide accuracy pass: the landing
+// funnel's own copy now states the real $50 minimum deposit (the static defaults
+// for landing.compare.live.p1 and landing.partner.subtitle). Those strings are
+// inside the pinned slice by design, so the pin moves with them.
+// Previous pin: 80dcc6b5...6bf24.
+const FUNNEL_SHA256 = '4aa893a14ca9de802e21aa88d5c85741d6b1e583e82cd8a5267e7b57d323f482';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';
 const META_1 = 'arbitrix-partner-support-telegram';
 const META_2 = 'arbitrix-partner-support-telegram-2';
 const DEMO_FLOW_STEPS = [
-    'Partner', 'Referral', '$100 qualifying deposit', '$20 reward', 'Request payout',
+    'Partner', 'Referral', '$50 qualifying deposit', '$10 reward', 'Request payout',
     'USDT / TRC20', 'Under review', 'Admin processing', 'Paid', 'Payout history'
 ];
 
@@ -499,7 +504,7 @@ test('6d. only the approved figures appear; no fabricated numbers', () => {
     const vt = visibleText(PAGE);
     const dollars = new Set(vt.match(/\$[0-9][0-9,]*/g) || []);
     assert.deepStrictEqual([...dollars].sort(),
-        ['$1,000', '$100', '$20', '$200', '$250', '$50', '$500'].sort(),
+        ['$1,000', '$10', '$100', '$20', '$200', '$250', '$50', '$500'].sort(),
         'only the approved reward-example figures may appear');
     const percents = new Set(vt.match(/[0-9]+%/g) || []);
     assert.deepStrictEqual([...percents].sort(), ['20%'], 'the only percentage may be the 20% reward');

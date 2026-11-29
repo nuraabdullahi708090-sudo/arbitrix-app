@@ -28,7 +28,7 @@
       "id": 4,
       "title": "Enter the amount",
       "caption": "Enter the amount you want to deposit, then press Generate Payment.",
-      "say": "Enter the amount you want to deposit, then press Generate Payment. Kalderix creates a unique payment address for that exact amount.",
+      "say": "Enter the amount you want to deposit, then press Generate Payment. Kalderix creates a payment address for that exact amount.",
       "focus": "#liveDepositAmount"
     },
     {

@@ -52,7 +52,27 @@
  *   - Commands (/language, /escalate, ...) stay in ASCII inside every locale.
  */
 
+const { BRAND } = require('./brand');
+
 const DEFAULT_LANGUAGE = 'en';
+
+/**
+ * Absolute links appear inside several translated answers (registration details,
+ * the walkthrough video, the sign-up instruction). They were written against the
+ * origin the platform shipped on. Rebasing them at LOOKUP time keeps the approved
+ * translations byte-identical while letting a domain cutover move every link with
+ * ONE value (BRAND.origin) instead of editing 24 translated strings - and it makes
+ * it impossible for one locale to keep pointing at a retired host.
+ */
+const LEGACY_HOST = 'arbitrix.pro';
+function rebaseOrigin(text) {
+  if (typeof text !== 'string' || text.indexOf(LEGACY_HOST) === -1) return text;
+  // Absolute link first, then a bare host mention (one locale names the site
+  // without a scheme). Both resolve to the configured public origin.
+  const out = text.split('https://' + LEGACY_HOST).join(BRAND.origin);
+  const host = BRAND.origin.replace(/^https?:\/\//i, '');
+  return out.split(LEGACY_HOST).join(host);
+}
 
 /** Languages the bot accepts, in keyboard order. Only these may be stored. */
 const TELEGRAM_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh']);
@@ -966,14 +986,14 @@ function t(language, key, vars) {
   const fallback = CUSTOMER_STRINGS[DEFAULT_LANGUAGE];
   const text = table[key] !== undefined ? table[key] : fallback[key];
   if (text === undefined) return key;
-  return interpolate(text, vars);
+  return interpolate(rebaseOrigin(text), vars);
 }
 
 /** Look up an OPERATOR string (English only, interpolated). */
 function tOperator(key, vars) {
   const text = OPERATOR_STRINGS[key];
   if (text === undefined) return key;
-  return interpolate(text, vars);
+  return interpolate(rebaseOrigin(text), vars);
 }
 
 module.exports = {

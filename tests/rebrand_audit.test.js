@@ -123,7 +123,10 @@ test('the renamed copy reads correctly in English (no "an Kalderix")', () => {
 test('the tutorial narration says Kalderix', () => {
   assert.equal(/Arbitrix dashboard/.test(SCENES), false);
   assert.ok(SCENES.includes('This is your Kalderix dashboard.'));
-  assert.ok(SCENES.includes('Kalderix creates a unique payment address'));
+  // The narration no longer claims the deposit address is unique: the payment
+  // provider assigns the payout address and the app copy was corrected to match.
+  assert.ok(SCENES.includes('Kalderix creates a payment address for that exact amount'));
+  assert.equal(/unique payment address/.test(SCENES), false);
   assert.ok(SCENES.includes('Kalderix watches the blockchain'));
   assert.ok(SCENES.includes('Message the Kalderix support team any time.'));
 });

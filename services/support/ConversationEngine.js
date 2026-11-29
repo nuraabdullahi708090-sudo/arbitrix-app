@@ -87,9 +87,14 @@ const TUTORIALS = Object.freeze({
  * Official pages. These are the ONLY destinations the trust/legitimacy answers
  * point at, and both are published pages of this application (no external
  * registry link exists on them, so none is invented here).
+ *
+ * Resolved from the single public origin (services/brand.js) so a domain cutover
+ * updates the bot's answers together with the rest of the platform instead of
+ * leaving a hard-coded host in a translated reply.
  */
-const BUSINESS_REGISTRATION_URL = 'https://arbitrix.pro/business-registration';
-const HOW_IT_WORKS_URL = 'https://arbitrix.pro/how-it-works';
+const BRAND = require('../brand').BRAND;
+const BUSINESS_REGISTRATION_URL = BRAND.url('/business-registration');
+const HOW_IT_WORKS_URL = BRAND.url('/how-it-works');
 
 /** Inline-keyboard buttons offered under a trust answer (URL buttons only). */
 const TRUST_KEYBOARD = Object.freeze([
