@@ -141,11 +141,10 @@ test('there is no customer-facing Telegram support destination', () => {
     assert.ok(!/support\.(telegramShort|officialTelegram|notConfigured|human\.title)/.test(INDEX),
         'its translations are retired too');
 
-    // The only t.me links left in the app are the withdrawal TUTORIAL (announcement
-    // channel content) - a different purpose, deliberately preserved.
+    // The withdrawal tutorial (the last t.me link in the app) was removed with the
+    // broken tutorial promotion, so no Telegram destination remains at all.
     const links = (INDEX.match(/https?:\/\/t\.me\/[A-Za-z0-9_\/]+/g) || []);
-    assert.deepStrictEqual(links, ['https://t.me/ArbitrixAnnouncements/19'],
-        'only the withdrawal tutorial link remains, and it is not a support destination');
+    assert.deepStrictEqual(links, [], 'no t.me destination remains in the app');
 });
 
 test('every support control routes through the single kxOpenSupport helper', () => {

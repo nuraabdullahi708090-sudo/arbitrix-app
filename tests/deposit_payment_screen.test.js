@@ -318,9 +318,10 @@ test('11. one compact official support action in the payment session, no duplica
   // at all: the in-app chat is the surface, with the Support Center as fallback.
   assert.ok(!/js-official-telegram/.test(section), 'no duplicate support button');
   assert.ok(!/t\.me\//.test(section), 'no Telegram destination in the payment session');
-  // The withdrawal TUTORIAL link is announcement-channel content, not support.
+  // The withdrawal tutorial (the last t.me link) was removed with the broken
+  // promotion, so the app now publishes no Telegram destination at all.
   assert.deepStrictEqual((INDEX.match(/https?:\/\/t\.me\/[A-Za-z0-9_\/]+/g) || []),
-    ['https://t.me/ArbitrixAnnouncements/19'], 'the only t.me link left is the tutorial');
+    [], 'no t.me destination remains in the app');
   assert.match(INDEX, /id="supportSidebarLink"/);
   assert.match(INDEX, /function kxOpenSupport\(/);
   assert.match(INDEX, /function openSupportModal/);
@@ -421,10 +422,10 @@ test('17. the copy actions degrade safely when there is no invoice', async () =>
   assert.match(reset, /window\.currentPaymentAmount = ''/);
 });
 
-test('18. i18n parity: 1587 keys, identical sets, no empties', () => {
+test('18. i18n parity: 1583 keys, identical sets, no empties', () => {
   const T = dictionary();
   const base = Object.keys(T.en).sort();
-  assert.strictEqual(base.length, 1587);
+  assert.strictEqual(base.length, 1583);
   const keys = base.join('|');
   LANGS.forEach((l) => {
     assert.strictEqual(Object.keys(T[l]).sort().join('|'), keys, l + ' identical key set');

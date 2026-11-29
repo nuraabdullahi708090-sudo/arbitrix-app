@@ -265,7 +265,10 @@ test('C1: a withdrawal that mentions a provider is answered as a withdrawal', as
     await h.say(text);
     const reply = h.last();
     assert.match(reply, /withdraw/i, 'expected the withdrawal flow for: ' + text);
-    assert.ok(reply.includes(TUTORIAL_URL.withdrawal), 'the withdrawal tutorial is the right one');
+    // A provider mentioned inside a WITHDRAWAL question must not be answered with
+    // that provider's deposit tutorial - and the withdrawal tutorial itself was
+    // removed, so no tutorial link may appear at all.
+    assert.ok(!/t\.me\//.test(reply), 'no tutorial link for a withdrawal question');
     assert.ok(!reply.includes(TUTORIAL_URL.paybis), 'no deposit tutorial may be attached');
     assert.ok(!reply.includes(TUTORIAL_URL.transak));
     assert.ok(!reply.includes(TUTORIAL_URL.trustwallet));

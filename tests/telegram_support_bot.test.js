@@ -1247,7 +1247,8 @@ test('service: customer message stores customer and the automated acknowledgemen
   const receipt = store.state.messages.find((m) => m.direction === DIRECTION_BOT);
   assert.ok(receipt, 'the automated reply is stored as a bot message');
   assert.strictEqual(receipt.direction, DIRECTION_BOT, 'automated reply -> bot');
-  assert.ok(receipt.body.includes(TUTORIALS.withdrawal.url), 'the withdrawal tutorial link is in the stored reply');
+  assert.ok(!receipt.body.includes('/19'), 'the retired withdrawal tutorial is not in the stored reply');
+  assert.ok(receipt.body.includes('withdraw'), 'the withdrawal guidance itself is stored');
   assert.ok(store.state.messages.every((m) => ALLOWED_DIRECTIONS.includes(m.direction)));
 });
 

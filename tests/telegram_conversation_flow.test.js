@@ -409,13 +409,16 @@ test('17. the method can be named mid-sentence and in any case', async () => {
   assert.ok(!h.last().includes(TUTORIAL_URL.transak));
 });
 
-test('18. withdrawal guidance includes the withdrawal tutorial and offers help', async () => {
+test('18. withdrawal guidance offers help and carries NO retired tutorial link', async () => {
   const h = createHarness();
   await h.say('I want to withdraw');
   const reply = h.last();
   assert.ok(reply.includes(t('withdrawIntro')));
-  assert.ok(reply.includes(TUTORIAL_URL.withdrawal));
   assert.ok(reply.includes(t('withdrawHelpPrompt')));
+  // The withdrawal walkthrough was removed (the video is no longer available), so
+  // the answer must not point at it or at any other tutorial.
+  assert.ok(!/t\.me\//.test(reply), 'no tutorial link in the withdrawal guidance');
+  assert.ok(!reply.includes('withdrawTutorialLink'), 'no raw i18n key leaks');
   assert.strictEqual(h.conversation().context.pending, 'withdraw.help');
 });
 
@@ -608,13 +611,15 @@ test('35. a Portuguese customer is guided in Portuguese with the same tutorial U
   assert.ok(!reply.includes(i18n.t('en', 'depositTutorialFollowUp')), 'no English leakage');
 });
 
-test('36. an Arabic customer is guided in Arabic with the same tutorial URLs', async () => {
+test('36. an Arabic customer is guided in Arabic, without the retired tutorial', async () => {
   const h = createHarness({ language: 'ar' });
   await h.say('أريد السحب');
   const reply = h.last();
   assert.ok(reply.includes(i18n.t('ar', 'withdrawIntro')));
-  assert.ok(reply.includes(TUTORIAL_URL.withdrawal));
   assert.ok(!reply.includes(i18n.t('en', 'withdrawIntro')));
+  // Withdrawal guidance is localized but carries no tutorial link any more.
+  assert.ok(!reply.includes(TUTORIAL_URL.withdrawal), 'the retired tutorial is not sent');
+  assert.ok(!/t\.me\//.test(reply), 'no t.me link at all');
 });
 
 test('37. an unsupported language falls back to English', async () => {

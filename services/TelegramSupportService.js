@@ -2182,9 +2182,7 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
     });
     const tutorial = plan.tutorial && engine.TUTORIALS ? engine.TUTORIALS[plan.tutorial] : null;
     if (tutorial) {
-      parts.push(plan.tutorial === 'withdrawal'
-        ? tCustomer(language, 'withdrawTutorialLink', { url: tutorial.url })
-        : tCustomer(language, 'depositTutorialLink', { method: tutorial.label, url: tutorial.url }));
+      parts.push(tCustomer(language, 'depositTutorialLink', { method: tutorial.label, url: tutorial.url }));
     }
     return parts.join('\n\n');
   }

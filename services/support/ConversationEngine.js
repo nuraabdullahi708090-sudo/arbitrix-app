@@ -75,11 +75,6 @@ const TUTORIALS = Object.freeze({
     id: 'trustwallet',
     label: 'Trust Wallet',
     url: 'https://t.me/ArbitrixAnnouncements/18'
-  }),
-  withdrawal: Object.freeze({
-    id: 'withdrawal',
-    label: 'Kalderix withdrawal',
-    url: 'https://t.me/ArbitrixAnnouncements/19'
   })
 });
 
@@ -1252,12 +1247,10 @@ function knowledgeReply(intent, query, nextState, extra) {
 }
 
 function tutorialLine(id) {
-  return id === 'withdrawal'
-    ? line('withdrawTutorialLink', { url: TUTORIALS.withdrawal.url })
-    : line('depositTutorialLink', {
-      method: TUTORIALS[id].label,
-      url: TUTORIALS[id].url
-    });
+  return line('depositTutorialLink', {
+    method: TUTORIALS[id].label,
+    url: TUTORIALS[id].url
+  });
 }
 
 /**
@@ -1641,7 +1634,7 @@ function handleIntent(a, prev, next) {
         line('withdrawIntro'),
         line('withdrawTiming'),
         line('withdrawHelpPrompt')
-      ], next, { tutorial: 'withdrawal' });
+      ], next);
 
     case 'new_user':
       next.topic = 'onboarding';
@@ -1843,7 +1836,7 @@ function explainCurrentTopic(prev, next) {
     case 'withdrawal':
       next.topic = 'withdrawal';
       next.pending = PENDING.WITHDRAW_HELP;
-      return makeReply('how', [line('withdrawIntro'), line('withdrawHelpPrompt')], next, { tutorial: 'withdrawal' });
+      return makeReply('how', [line('withdrawIntro'), line('withdrawHelpPrompt')], next);
     case 'partner':
       next.topic = 'partner';
       next.pending = PENDING.ANYTHING_ELSE;
@@ -2176,7 +2169,6 @@ function planCommand(name, { state } = {}) {
   if (name === 'tutorial') {
     const lines = [line('tutorialMenu')];
     DEPOSIT_METHODS.forEach((id) => lines.push(tutorialLine(id)));
-    lines.push(tutorialLine('withdrawal'));
     return makeReply('command:tutorial', lines, next, { tutorial: true });
   }
 

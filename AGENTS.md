@@ -12267,3 +12267,62 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
 - DEPLOY NOTE: nothing is committed or deployed. On deploy, every unverified production
   account must complete the security check before its next withdrawal - that is the
   intended change; announce it if any customer is mid-flow.
+
+
+## Withdraw verification-first DEPLOYED TO PRODUCTION (2026-11-29)
+- PR #237 ("fix: ask for ID verification before the $700 withdrawal minimum"),
+  head ab030c6, base 0a06541. CI on the head: "npm test" + "static checks" both
+  success. Draft created by the tool -> marked ready -> merged with the head SHA
+  pinned: merge commit 2994b56. No force/rebase/squash. `npm test` on the merged
+  tree = 4635 tests, 4634 pass, 0 fail, 1 pre-existing skip.
+- The change is SERVER-ONLY (server.js flag default, .env.example, docs, tests);
+  public/index.html is untouched, so its served bytes are unchanged
+  (sha256 9fd43ac6...93f, verified against the live host). That also means the
+  deploy has NO external fingerprint: /api/health is a static {"status":"ok"} and
+  every affected endpoint is auth-gated (401). The definitive check is a real
+  withdrawal attempt from an unverified account (it must now show the security
+  screen, not the $700 prompt) or the Render deploy log for 2994b56.
+- Post-merge state: origin/main = 2994b56; /, /api/health, both legal pages and
+  /partners answer 200 on https://arbitrix.pro; /api/kyc/can-withdraw answers 401
+  (auth gate intact); the app stayed healthy through the swap.
+- OPERATOR ACTION REQUIRED, not verifiable from code: if
+  `WITHDRAWAL_REQUIRES_VERIFICATION=false` exists in the Render environment (an
+  operator may have copied the old `.env.example` value), REMOVE it - an explicit
+  `false` beats the new default and the requirement would stay off. Everything
+  else is automatic.
+- Expected customer impact: every unverified account must complete the security
+  check before its next withdrawal. The KYC review queue takes that volume.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not
+  trigger a second Render rebuild (AGENTS.md therefore shows as modified).
+
+
+## Withdrawal tutorial removed + email sender fully rebranded (2026-11-29)
+- The broken withdrawal walkthrough (t.me/ArbitrixAnnouncements/19) was REMOVED, not
+  fixed: it is a Telegram post we do not control, so nothing in the repo can repair it.
+  Removed the card (`#withdrawTutorialBox` / `#withdrawTutorialCta`, the Telegram icon,
+  the heading/body/button/note, and the markup comment that described them) and its four
+  `withdraw.tutorial.*` keys in all six locales; `ConversationEngine.TUTORIALS` now lists
+  only the three deposit tutorials (17/16/18), and the bot's withdrawal guidance keeps its
+  intro, timing and human handoff but attaches no link. Dictionary 1587 -> 1583 keys/locale.
+- UNCHANGED and pinned: the withdrawal form and every field, the in-app support link, the
+  verification block and the gate order, `MIN_WITHDRAWAL_USD = 700`, the deposit/trade
+  gates, and `/api/withdraw/request`. `withdraw.info` still reads "Requires 1 trade
+  completed | ..." for everybody - that is the requirement summary, not stale state.
+- EMAIL SENDER: Gmail kept showing "Arbitrix AI" because that name lived in the host's
+  `EMAIL_FROM`, not in the code. `services/brand.js#resolveEmailSender()` is now the ONE
+  place that builds the From header (`EMAIL_CONFIG.from`; all 7 send sites use it): a
+  retired display name ("Arbitrix AI", bare "Arbitrix") is replaced with BRAND.name, an
+  operator's custom name and the LEGAL entity ("Arbitrix Trading") are preserved, and the
+  ADDRESS is never rewritten (arbitrix.ai stays until the domain cutover). Subjects,
+  wordmark, sign-off, footer and copyright derive from `BRAND.name`. Startup logs
+  `[Email] Transactional sender: ...` (secret-free) so the resolved header is verifiable
+  in one second after a deploy. `.env.example` documents the rule.
+- Tests: new `tests/withdrawal_tutorial_removed.test.js` (11, incl. a runtime
+  `openWithdrawModal()` run) and `tests/email_sender_brand.test.js` (13); 13 older suites
+  updated where they asserted the retirement (their intent preserved). `npm test` =
+  4659 tests, 4658 pass, 0 fail, 1 pre-existing skip. Browser (desktop 1280 + mobile 390,
+  stubbed API): 42/42 - no tutorial node/wording/link, form and support action intact,
+  0 overflow, 0 page errors; submit still POSTs /api/withdraw/request.
+- REMAINING "Arbitrix" references are intentional and gate-verified
+  (`scripts/verify-rebrand.js --expect Kalderix` passes): the legal entity, the
+  ArbitrixAnnouncements/16-18 deposit-tutorial handles, and internal identifiers.

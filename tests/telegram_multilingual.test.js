@@ -594,11 +594,13 @@ test('16. with AI off, an Arabic withdrawal question gets the localized withdraw
   const h = createHarness({ language: 'ar', supportAI: null });
   await h.bot.handleUpdate(customerMessage(AR_QUESTION));
   const reply = h.toCustomer()[0];
-  // Arabic intent keywords ("سحب") are recognised, so the customer gets the same
-  // guided withdrawal flow as an English customer - in Arabic, with the tutorial.
+  // Arabic intent keywords are recognised, so the customer gets the same guided
+  // withdrawal flow as an English customer - in Arabic. The withdrawal walkthrough
+  // was REMOVED with the broken tutorial, so no link is attached.
   assert.ok(reply.includes(i18n.t('ar', 'withdrawIntro')), 'the withdrawal guidance is localized');
   assert.ok(reply.includes(i18n.t('ar', 'withdrawHelpPrompt')));
-  assert.ok(reply.includes('https://t.me/ArbitrixAnnouncements/19'), 'the withdrawal tutorial is included');
+  assert.ok(!reply.includes('https://t.me/ArbitrixAnnouncements/19'), 'the retired tutorial is not sent');
+  assert.ok(!/t\.me\//.test(reply), 'no tutorial link at all');
   assert.ok(!reply.includes(i18n.t('en', 'withdrawIntro')), 'the English guidance is never sent');
   assert.ok(!reply.includes(i18n.t('en', 'withdrawHelpPrompt')), 'the English prompt is never sent');
 });
