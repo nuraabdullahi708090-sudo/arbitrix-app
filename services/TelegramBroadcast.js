@@ -18,6 +18,7 @@
  */
 
 const { canonicalizeTelegramChatId } = require('./TelegramSupportService');
+const { BRAND } = require('./brand');
 const { normalizeLocale, DEFAULT_LOCALE } = require('./MarketingContent');
 
 /** Telegram channels and supergroups always have a -100... id. */
@@ -74,8 +75,8 @@ function httpUrl(raw) {
  * missing or invented link.
  */
 const OFFICIAL_LINKS = Object.freeze({
-  registerUrl: 'https://arbitrix.pro/?action=create-account',
-  howItWorksUrl: 'https://arbitrix.pro/how-it-works',
+  registerUrl: BRAND.url('/?action=create-account'),
+  howItWorksUrl: BRAND.url('/how-it-works'),
   supportUrl: 'https://t.me/ArbitrixSupportBot',
   // The two current payment partners. Official support above is NOT a partner.
   partnerSupportAlexUrl: 'https://t.me/AlexArbitrix',

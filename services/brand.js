@@ -39,7 +39,18 @@ const BRAND = {
   legalName: 'Arbitrix Trading',
   /** Netherlands Chamber of Commerce registration of the legal operator. */
   kvk: '72923513',
-  /** The public site, kept stable through any rebrand. */
+  /** The public site. Kept stable through a rebrand: the DOMAIN is not the brand
+   *  name, and moving it is a separate, coordinated operation (DNS + TLS + host
+   *  mapping + customer communication).
+   *
+   *  STATUS (2026-11-29): the approved target is `kalderix.co`, but that domain
+   *  still answers with a registrar parking page and has no working HTTPS, so it
+   *  is NOT active here yet. Customer-facing absolute links therefore keep
+   *  pointing at the domain that actually serves this application. The cutover is
+   *  ONE value: set `PUBLIC_ORIGIN` (preferred) or `BASE_URL` to the new origin,
+   *  or change `domain` below once this file should carry it. See
+   *  docs/branding/DOMAIN-CUTOVER.md for the complete list of places that depend
+   *  on it. */
   domain: 'arbitrix.pro',
   /** Transactional mail domain. Changing it requires SPF/DKIM re-verification. */
   mailDomain: 'arbitrix.ai',
@@ -72,10 +83,42 @@ const BRAND = {
 };
 
 /**
+ * The public ORIGIN used by every customer-facing absolute link the server or the
+ * bot composes: support answers, Telegram posts, transactional e-mails, OAuth /
+ * payment return URLs and the default CORS allow-list.
+ *
+ * One place, one value, so a domain cutover cannot leave half the platform on the
+ * old host. Resolution order:
+ *   1. PUBLIC_ORIGIN - explicit public site origin (preferred);
+ *   2. BASE_URL      - only when it is an absolute https URL (dev sets
+ *                      http://localhost:8080, which must never leak to a customer);
+ *   3. https://<domain> - the shipped default.
+ * A trailing slash is stripped so `${origin}/path` never double-slashes.
+ */
+function resolveOrigin() {
+  const clean = (v) => String(v == null ? '' : v).trim().replace(/\/+$/, '');
+  const explicit = clean(process.env.PUBLIC_ORIGIN);
+  if (explicit) return explicit;
+  const base = clean(process.env.BASE_URL);
+  if (base && /^https:\/\//i.test(base)) return base;
+  return 'https://' + BRAND.domain;
+}
+
+/** Absolute URL for a path on the public site, e.g. BRAND.url('/how-it-works'). */
+function brandUrl(pathname) {
+  const p = String(pathname == null ? '' : pathname);
+  if (/^https?:\/\//i.test(p)) return p;
+  return BRAND.origin + (p.startsWith('/') ? p : '/' + p);
+}
+
+/**
  * The identity as data. The name and the accent above are live; these values are
  * the source the assets in public/brand/ are regenerated from, so a future
  * identity change cannot introduce a colour picked in a hurry.
  */
+BRAND.origin = resolveOrigin();
+BRAND.url = brandUrl;
+
 BRAND.candidateIdentity = {
   name: 'Kalderix',
   mark: 'K',

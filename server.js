@@ -188,8 +188,12 @@ try {
 const PORT = process.env.PORT || 8080;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-in-production';
 const RESET_TOKEN_EXPIRY = 3600000; // 1 hour in milliseconds
-// Base URL for password reset links and other absolute URLs
-// Production: Set BASE_URL=https://arbitrix.pro in environment
+// Base URL for password reset links and other absolute URLs. It must be the
+// PUBLIC origin that actually serves this application: a domain cutover moves the
+// reset links, payment return/webhook URLs and signed asset links with it.
+// Customer-facing links composed OUTSIDE this file (bot replies, marketing posts,
+// legal pages) read BRAND.origin - set PUBLIC_ORIGIN alongside it, or rely on the
+// documented fallback order in docs/branding/DOMAIN-CUTOVER.md.
 // Development: Defaults to localhost:8080
 const BASE_URL = process.env.BASE_URL || 'http://localhost:8080';
 
@@ -1017,7 +1021,7 @@ console.log('[Server] KYC Service initialized with Supabase Storage (service-rol
 const allowedOrigins = process.env.ALLOWED_ORIGINS 
   ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim())
   : process.env.NODE_ENV === 'production' 
-    ? ['https://arbitrix.pro'] // Default production origin
+    ? [BRAND.origin] // Default production origin (single source: services/brand.js)
     : true; // Allow all in development
 
 app.use(cors({

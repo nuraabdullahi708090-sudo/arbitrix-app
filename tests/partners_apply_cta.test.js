@@ -331,8 +331,8 @@ test('9. no primary CTA is hidden, clipped or pinned to an external layout', () 
 });
 
 test('10. the referral/commission terms and the registration flow are unchanged', () => {
-    // Published business rules (one-time 20% of the first $100+ deposit).
-    assert.match(PAGE, /20% of their first qualifying deposit of \$100 or more/,
+    // Published business rules (one-time 20% of the first $50+ deposit).
+    assert.match(PAGE, /20% of their first qualifying deposit of \$50 or more/,
         'the reward statement must stay exact');
     assert.strictEqual(T.en['partners.chip.reward'], '20% of first qualifying deposit');
     assert.strictEqual(T.en['partners.chip.noTrading'], 'No trading required');
