@@ -5406,6 +5406,14 @@ body[data-support-surface="pending"] .ns-launcher{display:none}
    surfaces, so it is still one decision in one body attribute. */
 body[data-support-surface="none"] .support-widget,
 body[data-support-surface="none"] .ns-launcher{display:none}
+/* The public AUTHENTICATION screens (Create Account / Sign In) never draw a
+   support launcher. This is a second, screen-level guard on top of the surface
+   decision above, so a future routing change that forgot to re-state the surface
+   still cannot put the retired floating assistant on a signed-out screen.
+   Stamped by kxMarkScreen() at every screen transition and cleared by initApp()
+   when the app shell is entered. */
+body[data-screen="auth"] .support-widget,
+body[data-screen="auth"] .ns-launcher{display:none}
 /* A dialog owns the screen. The legacy widget is already removed while any modal
    is open (see .support-widget above); the messenger launcher follows the same
    rule so it can never float over a dialog's buttons and eat the tap. */
@@ -7499,6 +7507,7 @@ function enterAppStartup() {
         if (landingEl) landingEl.style.display = 'none';
         const mainEl = document.getElementById('mainApp');
         if (mainEl) mainEl.style.display = 'block';
+        if (typeof kxMarkScreen === 'function') kxMarkScreen('app');
         if (typeof initApp === 'function') {
             initApp();
         } else {
@@ -7528,6 +7537,20 @@ function closeMobileNav() {
 // Landing -> auth transition (Create Account / Sign In). Reuses the existing
 // auth tab switch so the ?action= contract, the referral capture and all auth
 // behavior stay unchanged; only the visible screen is swapped (display-only).
+/**
+ * Stamp the visible screen: 'landing' | 'auth' | 'app'.
+ *
+ * The public auth screens must never draw a support launcher of any kind. The
+ * support SURFACE attribute already encodes that, but it is derived from a
+ * session read; this attribute is written synchronously by the routing itself, so
+ * the two decisions cannot disagree. initApp() clears it to 'app' on every
+ * authenticated entry, so a stale value cannot outlive a login.
+ */
+function kxMarkScreen(name) {
+    try { document.body.setAttribute('data-screen', name); } catch (e) {}
+}
+window.kxMarkScreen = kxMarkScreen;
+
 function openAuthScreen(mode) {
     try {
         const landingEl = document.getElementById('landingPage');
@@ -7544,6 +7567,7 @@ function openAuthScreen(mode) {
         // swap so a guest panel, a session read or a language switch cannot leave
         // the retired floating assistant on the Create Account / Sign In screen.
         try {
+            if (typeof kxMarkScreen === 'function') kxMarkScreen('auth');
             if (typeof window.kxSupportSurfaceFor === 'function') {
                 window.kxSupportSurfaceFor('none');
             }
@@ -29505,6 +29529,9 @@ try {
 } catch (e) { /* display-only */ }
 
 async function initApp() {
+    // Authenticated shell: release the auth-screen guard (see kxMarkScreen) so the
+    // dashboard is free to draw whichever support surface it derives.
+    try { if (typeof kxMarkScreen === 'function') kxMarkScreen('app'); } catch (e) {}
     if(appReady) return;
     appReady = true;
     console.log('✅ App initializing...');
@@ -29768,6 +29795,7 @@ async function initApp() {
             getEl('mainApp').style.display = 'none';
             getEl('landingPage').style.display = 'none';
             getEl('authPage').style.display = 'flex';
+            try { if (typeof kxMarkScreen === 'function') kxMarkScreen('auth'); } catch (err) {}
             applyAuthEntryIntent();
             // Clear authentication and user-specific data from localStorage
             // Drop the notification feed from this device. The durable feed stays
@@ -32948,6 +32976,7 @@ function validateStartupSession(token) {
         if (landingEl) landingEl.style.display = 'block';
         if (authEl) authEl.style.display = 'none';
         if (mainEl) mainEl.style.display = 'none';
+        if (typeof kxMarkScreen === 'function') kxMarkScreen('landing');
         updateLandingAuthUI(false);
         // Marketing screen: no support launcher of ANY kind (see the
         // 'none' surface rule). Support is an in-app surface now.
@@ -32960,6 +32989,7 @@ function validateStartupSession(token) {
         if (landingEl) landingEl.style.display = 'none';
         if (authEl) authEl.style.display = 'flex';
         if (mainEl) mainEl.style.display = 'none';
+        if (typeof kxMarkScreen === 'function') kxMarkScreen('auth');
         updateLandingAuthUI(false);
         // Authentication screens draw NO support launcher: the retired floating
         // assistant was never a support channel a signed-out visitor could use

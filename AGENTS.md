@@ -12422,3 +12422,38 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   (language source) BEFORE the build reaches the host; without 063 a customer who picks
   Vietnamese triggers a CHECK violation and the webhook answers 500 (Telegram retries,
   nothing is lost). Without 062 the account preference degrades to the device choice.
+
+
+## Support launcher: the AUTH screens are guaranteed to draw none (2026-11-29)
+
+- Request: the old blue floating assistant (the headset button of the retired
+  automated-answer widget) must not appear on Create Account / Sign In, while the
+  landing page keeps opening the NEW messenger and the authenticated platform keeps
+  its new support surface.
+- ALREADY TRUE, now also enforced independently: `showAuth()` / `openAuthScreen()` /
+  the logout reveal all resolve the support surface to `none`, and
+  `body[data-support-surface="none"]` hides both `.support-widget` and `.ns-launcher`.
+  Measured on production and locally at 390px before changing anything: surface
+  `none`, `.support-toggle-btn` hidden, after 13 s (i.e. past the pending watchdog).
+  A screenshot still showing it therefore comes from a page rendered by an older
+  build - a hard reload clears it; nothing in the current bundle can paint it there.
+- NEW second guard (so the two decisions cannot agree their way back to a launcher):
+  `kxMarkScreen('landing' | 'auth' | 'app')` stamps `<body data-screen>` at every
+  screen transition (showLanding, showAuth, openAuthScreen, the logout reveal), and
+  `initApp()` / `enterAppStartup()` clear it to `app` on every authenticated entry.
+  CSS `body[data-screen="auth"] .support-widget, .ns-launcher{display:none}` is
+  deliberately keyed on the SCREEN, not on the surface value, so a future routing
+  change that forgot to re-state the surface still cannot show the retired assistant
+  to a signed-out visitor. Failure direction is safe: a stale `auth` value can only
+  hide support, never reveal the old widget.
+- The messenger is untouched: no teardown, no second widget, no new destination. The
+  legacy assistant remains reachable ONLY on the authenticated dashboard when the
+  server reports `nativeSupport: false` (its documented fallback).
+- Pinned by S19-S22 in `tests/support_surface_single_launcher.test.js` (CSS contract,
+  the helper in a vm, every transition stamped, the shell entry never stamped `auth`).
+- Verified: `npm test` 4663 tests / 4662 pass / 0 fail (1 pre-existing Chromium skip);
+  headless Chromium 20/20 across {390, 1280} x {en, ar}: landing = no launcher and
+  Contact Support opens the new messenger; Create Account and Sign In = no old widget,
+  no old button, no messenger launcher, no horizontal overflow; dashboard = the new
+  launcher is present and opens the conversation (hidden while a first-run overlay /
+  install prompt owns the corner, by design).

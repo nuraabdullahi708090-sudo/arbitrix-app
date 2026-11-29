@@ -582,3 +582,70 @@ test('S18 the messenger refuses to open while the legacy assistant owns support'
     assert.match(INDEX, /if \(NativeSupport\.open\(\) !== false\) return true;/,
         'handOverToHumanSupport uses the refusal instead of claiming success');
 });
+
+// ---------------------------------------------------------------------------
+// S19-S22. The AUTH SCREENS never draw a support launcher, by screen as well as
+// by surface.
+//
+// The surface decision already resolves the auth screens to 'none'. This second
+// guard is keyed on the screen the router actually painted, so a future routing
+// change that forgets to re-state the surface still cannot give a signed-out
+// visitor the retired floating assistant.
+// ---------------------------------------------------------------------------
+
+test('S19. the stylesheet hides BOTH surfaces on the auth screen, independently of the surface', () => {
+    assert.match(INDEX, /body\[data-screen="auth"\] \.support-widget,/,
+        'the auth screen hides the legacy floating assistant');
+    assert.match(INDEX, /body\[data-screen="auth"\] \.ns-launcher\{display:none\}/,
+        'and the messenger launcher too - no replacement is created');
+    const rule = INDEX.slice(INDEX.indexOf('body[data-screen="auth"] .support-widget'), INDEX.indexOf('body[data-screen="auth"] .ns-launcher{display:none}'));
+    assert.ok(!/data-support-surface/.test(rule),
+        'the guard must not depend on the surface value, or the two decisions could agree their way back to a launcher');
+});
+
+test('S20. kxMarkScreen writes the attribute and is exported for the router', () => {
+    const src = INDEX.slice(INDEX.indexOf('function kxMarkScreen(name)'), INDEX.indexOf('function openAuthScreen(mode)'));
+    assert.ok(/document\.body\.setAttribute\('data-screen', name\)/.test(src), 'stamps data-screen');
+    assert.ok(/window\.kxMarkScreen = kxMarkScreen/.test(INDEX), 'the startup block can reach it');
+    const body = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    const ctx = { document: { body }, window: {} };
+    vm.createContext(ctx);
+    vm.runInContext(src + '; this.mark = kxMarkScreen;', ctx);
+    ctx.mark('auth');
+    assert.strictEqual(body.attrs['data-screen'], 'auth');
+    ctx.mark('app');
+    assert.strictEqual(body.attrs['data-screen'], 'app');
+});
+
+test('S21. every path that reveals the auth page stamps it, and the app shell clears it', () => {
+    const authFn = INDEX.slice(INDEX.indexOf('function showAuth()'), INDEX.indexOf('// THE SUPPORT SURFACE IS DECIDED ONCE'));
+    assert.ok(/kxMarkScreen\('auth'\)/.test(authFn), 'showAuth marks auth');
+
+    const landingFn = INDEX.slice(INDEX.indexOf('function showLanding()'), INDEX.indexOf('function showAuth()'));
+    assert.ok(/kxMarkScreen\('landing'\)/.test(landingFn), 'showLanding marks landing');
+
+    const open = INDEX.slice(INDEX.indexOf('function openAuthScreen(mode)'), INDEX.indexOf('function openAuthScreen(mode)') + 2000);
+    assert.ok(/kxMarkScreen\('auth'\)/.test(open), 'openAuthScreen marks auth');
+
+    const logoutAt = INDEX.indexOf("getEl('authPage').style.display = 'flex'");
+    assert.ok(logoutAt > 0, 'logout reveals the auth page directly');
+    const logoutBlock = INDEX.slice(logoutAt, logoutAt + 400);
+    assert.ok(/kxMarkScreen\('auth'\)/.test(logoutBlock), 'logout marks auth before the messenger re-syncs');
+
+    const enter = INDEX.slice(INDEX.indexOf('function enterAppStartup()'), INDEX.indexOf('function enterAppStartup()') + 600);
+    assert.ok(/kxMarkScreen\('app'\)/.test(enter), 'entering the shell marks app');
+    const init = INDEX.slice(INDEX.indexOf('async function initApp()'), INDEX.indexOf('async function initApp()') + 500);
+    assert.ok(/kxMarkScreen\('app'\)/.test(init), 'initApp releases the guard on every authenticated entry');
+});
+
+test('S22. the messenger keeps working where it is intended (the app shell is not stamped auth)', () => {
+    // The dashboard path is the only one that may draw a launcher, and nothing on
+    // it writes data-screen="auth".
+    const initStart = INDEX.indexOf('async function initApp()');
+    const init = INDEX.slice(initStart, initStart + 3000);
+    assert.ok(/kxMarkScreen\('app'\)/.test(init), 'initApp marks the shell');
+    assert.ok(!/kxMarkScreen\('auth'\)/.test(init), 'the shell entry never marks the auth screen');
+    // And the guard is CSS only: no JS anywhere hides the messenger globally.
+    assert.ok(!/NativeSupport\.(hide|close)\(\)[\s\S]{0,40}kxMarkScreen\('auth'\)/.test(INDEX),
+        'the guard is not implemented by tearing the messenger down');
+});
