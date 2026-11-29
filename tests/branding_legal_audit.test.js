@@ -225,13 +225,16 @@ test('14. every absolute brand-domain URL in a shipped page uses the configured 
         'a page hard-codes a host that is not BRAND.origin - it must follow the cutover');
 });
 
-test('15. kalderix.co is not linked until it is the configured origin', () => {
-    // State-aware: passes today (domain is a parking page) and keeps passing after
-    // the cutover, when BRAND.origin becomes https://kalderix.co.
+test('15. kalderix.co is DISPLAYED but never LINKED until it is the configured origin', () => {
+    // The legal pages name kalderix.co as the website (a content fact), but nothing
+    // may point a navigable URL at it while it is a parking page - a link would send
+    // customers to a dead host. State-aware: after the cutover, links are fine.
     if (BRAND.origin === 'https://kalderix.co') return;
     for (const page of PAGES) {
-        assert.ok(!read('public/' + page).includes('kalderix.co'),
-            page + ' links the new domain before it serves this application');
+        const html = read('public/' + page);
+        assert.ok(!/(?:href|src|content)\s*=\s*"[^"]*kalderix\.co/i.test(html),
+            page + ' points a navigable URL at the new domain before it serves this application');
+        assert.ok(!html.includes('www.kalderix.co'), page + ' references an unverified www host');
     }
 });
 

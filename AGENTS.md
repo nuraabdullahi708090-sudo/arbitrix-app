@@ -12140,3 +12140,69 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   box and a working support link, no horizontal overflow and no page errors; /partners
   states $50/$10; the landing's three description tags are multi-asset; the wordmark pages
   carry no AI suffix; nothing links kalderix.co.
+
+
+## Branding / product-identity / domain / legal audit DEPLOYED TO PRODUCTION (2026-11-29)
+- PR #235 ("audit: align branding, product identity, domain and legal content
+  platform-wide"), head b00b202, base c6e0b3c. CI on the head: "npm test" + "static
+  checks" both success. The PR was created as a draft, so it was marked ready first
+  (REST /ready_for_review answered 404 in this environment - `gh pr ready` worked),
+  then merged with the head SHA pinned: merge commit 09b6bf2. No force/rebase/squash.
+- Render auto-deployed in ~60 s (polls 1-3 served the previous build, poll 4 the new
+  one). Served index.html is BYTE-IDENTICAL to the repo
+  (sha256 9fd43ac6...93f), and so are /terms-of-service.html (7b2129de...bd6),
+  /privacy-policy.html, /partners (16f4045b...985), /how-it-works.html and
+  /business-registration.html.
+- Routes 200: /, /api/health, both legal pages, /partners, /how-it-works,
+  /business-registration, /operating-license, /reset-password.html. Guards intact:
+  /api/support/conversations 401, /api/notifications 401, POST /api/telegram/webhook 401.
+- LIVE MARKERS: the landing og:description now reads "Kalderix is an automated
+  multi-asset arbitrage trading platform..."; the Terms carry the multi-asset
+  description, the operator and the 29 November 2026 date; /partners states
+  "first qualifying deposit of $50 or more" (9 occurrences) and "$50 qualifying
+  deposit"/"$10 reward" (2 each) with ZERO "$100 or more"; the Privacy Policy has
+  ZERO "end-to-end encryption"; and across eight public pages there are ZERO
+  references to kalderix.co (the domain is still a registrar parking page with no TLS).
+- Production smoke (headless Chromium, anonymous) = 62/62 at 1280 and 390: both legal
+  pages render the new copy with the operator, the date, the risk box and a support
+  link resolving to https://arbitrix.pro/?support=1, no horizontal overflow, no page
+  errors; /partners shows $50/$10; the three landing description tags are multi-asset
+  and the canonical stays relative; the wordmark pages carry no "AI" suffix.
+- NOT VERIFIED FROM HERE: the two documents' legal sufficiency (they are for a lawyer -
+  docs/branding/LEGAL-REVIEW-CHANGES.md) and anything behind a login.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not
+  trigger a second Render rebuild (AGENTS.md therefore shows as modified).
+
+
+## Legal pages: website reference corrected to kalderix.co while the app keeps its working origin (2026-11-29, NOT committed)
+- CONTENT + WIRING ONLY. No DNS, no registrar, no Render custom-domain, no TLS, no
+  redirect, no environment variable, no runtime origin. `BRAND.domain` is still
+  `arbitrix.pro`, so every derived URL stays on the host that actually serves the app.
+- The Privacy Policy and Terms of Service contact blocks presented the OLD website as a
+  hyperlink labelled "arbitrix.pro". Both now read "Website: kalderix.co" as PLAIN TEXT
+  inside `<span class="legal-website">` - deliberately not an `href`, because kalderix.co
+  is still a registrar parking page with no TLS and a link would send customers there.
+  The "Customer support:" line keeps `https://arbitrix.pro/?support=1`: it is a
+  functional deep link and must work today.
+- The support bot's account-creation copy (`services/telegram-i18n.js`,
+  `onboardCreateAccount`, 6 locales) also named the old website; now `kalderix.co`.
+  The bot's functional links (trustLinks / trustVerify / platformLink) are unchanged and
+  still flip with `BRAND.origin` through `rebaseOrigin()`.
+- The split is now the contract, pinned by two suites:
+  `tests/legal_website_reference.test.js` (new, 11) and
+  `tests/branding_legal_audit.test.js` test 15, rewritten from "no page may mention
+  kalderix.co" to "kalderix.co may be DISPLAYED but never LINKED (href/src/content)
+  until it is the origin". Test 14 still requires every absolute URL to equal
+  `BRAND.origin`, and canonical/og:url must keep describing where a page is served.
+- Docs: `docs/branding/DOMAIN-CUTOVER.md` gained a "Displayed website vs operational
+  origin" section and now also lists the two hard-coded links inside
+  `services/support/arbitrix-knowledge.json` (privacy-policy, business-registration) as
+  cutover items - they are data, so they do not follow BRAND.origin.
+- Deliberately retained: the legal entity `Arbitrix Trading`, KVK 72923513, the
+  `arbitrix.ai` mail domain, canonical/og:url on the working origin, the support deep
+  links, `LEGACY_HOST`, the KB links and the docs/AGENTS history.
+- Verification: `npm test` = 4626 tests, 4625 pass, 0 fail, 1 pre-existing skip.
+  Static checks: 82 files `node --check`, workflow validation OK. Rendered at
+  1280/390/320 against a local server: 54/54 (website line reads kalderix.co, is not a
+  link, no arbitrix.pro in the visible text, support line still linked, operator and
+  date intact, no overflow, no page errors, and no other page mentions the new domain).
