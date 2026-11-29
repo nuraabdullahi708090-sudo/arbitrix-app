@@ -323,13 +323,16 @@ test('A1. /language offers all six supported languages with namespaced payloads'
 
   const markup = h.toCustomer().pop().replyMarkup;
   assert.deepStrictEqual(buttonsOf(markup).map((b) => b.callback_data),
-    ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh']);
+    ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh', 'lang:vi']);
   assert.deepStrictEqual(buttonsOf(markup).map((b) => b.text),
-    ['English', 'Español', 'Português', 'Français', 'العربية', '简体中文']);
+    ['English', 'Español', 'Português', 'Français', 'العربية', '简体中文', 'Tiếng Việt']);
   // A bare code must never be a payload (the parser expects the `lang:` prefix).
   buttonsOf(markup).forEach((b) => assert.ok(b.callback_data.indexOf(':') > 0));
 });
 
+// NOTE: the per-locale copy maps in A2/B1/C2/D1/D4/E4 stay limited to the three
+// locales they were written for. Vietnamese is covered end to end by
+// tests/telegram_vietnamese_support.test.js and by the dictionary parity tests here.
 test('A2. pressing es / fr / zh stores the choice and confirms in that language', async () => {
   const expected = {
     es: /Idioma establecido en español/,
@@ -405,11 +408,13 @@ test('A5. region tags resolve to the base language and junk still falls back to 
   assert.strictEqual(i18n.normalizeLanguage('es_AR'), 'es');
   assert.strictEqual(i18n.normalizeLanguage('fr-CA'), 'fr');
   assert.strictEqual(i18n.normalizeLanguage('zh-Hans'), 'zh');
+  assert.strictEqual(i18n.normalizeLanguage('vi-VN'), 'vi');
+  assert.strictEqual(i18n.normalizeLanguage('VI'), 'vi');
   assert.strictEqual(i18n.normalizeLanguage('ZH'), 'zh');
   assert.strictEqual(i18n.normalizeLanguage('de'), 'en');
   assert.strictEqual(i18n.normalizeLanguage(''), 'en');
   assert.strictEqual(i18n.normalizeLanguage(null), 'en');
-  assert.deepStrictEqual(i18n.TELEGRAM_LANGUAGES, ['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+  assert.deepStrictEqual(i18n.TELEGRAM_LANGUAGES, ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
 });
 
 test('A6. a new conversation still starts in English via the column default', async () => {
@@ -779,9 +784,9 @@ test('E6c. a MODEL answer that is really the English text is not presented as a 
 test('E6. the descriptor reports how each language is verified (observability)', () => {
   const model = makeTranslatingModel();
   const described = makeTranslator(model).describe();
-  assert.deepStrictEqual(described.languages, ['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+  assert.deepStrictEqual(described.languages, ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
   assert.deepStrictEqual(described.languageChecks.script, ['ar', 'zh']);
-  assert.deepStrictEqual(described.languageChecks.residualEnglish, ['es', 'fr', 'zh']);
+  assert.deepStrictEqual(described.languageChecks.residualEnglish, ['es', 'fr', 'zh', 'vi']);
 });
 
 // ============================================================================
@@ -843,7 +848,7 @@ test('G1. English, Portuguese and Arabic keep their payloads, help and script', 
 
 test('G2. the six-locale dictionary is complete and small (one source of truth)', () => {
   const locales = Object.keys(i18n.CUSTOMER_STRINGS);
-  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const keys = Object.keys(i18n.CUSTOMER_STRINGS.en).sort();
   assert.ok(keys.length >= 15 && keys.length < 150, 'a small Telegram-specific dictionary, got ' + keys.length);
 

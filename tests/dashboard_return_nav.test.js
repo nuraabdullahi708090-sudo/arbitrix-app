@@ -270,7 +270,7 @@ test('one new key names the control in every locale', () => {
   vm.runInNewContext('this.__T = ' + INDEX.slice(INDEX.indexOf('{', start), end) + ';', sandbox);
   const T = sandbox.__T;
   const langs = Object.keys(T).sort();
-  assert.deepStrictEqual(langs, ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(langs, ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const base = Object.keys(T.en).sort();
   langs.forEach((l) => {
     assert.deepStrictEqual(Object.keys(T[l]).sort(), base, l + ': identical key set');

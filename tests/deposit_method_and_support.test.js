@@ -21,7 +21,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function dictionary() {
     const tIdx = INDEX.indexOf('const TRANSLATIONS');
@@ -58,6 +58,7 @@ test('1. the deposit method is "Deposit with USDT" in every locale', () => {
         fr: 'Déposer en USDT',
         ar: 'الإيداع بعملة USDT',
         zh: '使用 USDT 充值',
+        vi: 'Nạp bằng USDT',
     };
     LANGS.forEach((l) => {
         assert.strictEqual(T[l]['deposit.choose.crypto.title'], expected[l], l + ' title');

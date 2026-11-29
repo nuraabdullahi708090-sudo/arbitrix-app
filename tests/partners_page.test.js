@@ -45,7 +45,7 @@ const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 const PAGE_PATH = path.join(ROOT, 'public', 'partners.html');
 const PAGE = fs.readFileSync(PAGE_PATH, 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 // 84: the Telegram contact model was retired (partners.supportHandleLabel,
 // partners.contactAlex, partners.partnerRole = -3 per locale), and the copy now
 // names only the in-app chat.
@@ -110,7 +110,7 @@ function funnelSlice() {
 // for landing.compare.live.p1 and landing.partner.subtitle). Those strings are
 // inside the pinned slice by design, so the pin moves with them.
 // Previous pin: 80dcc6b5...6bf24.
-const FUNNEL_SHA256 = '4aa893a14ca9de802e21aa88d5c85741d6b1e583e82cd8a5267e7b57d323f482';
+const FUNNEL_SHA256 = '04e24defbea181aa05b6234b72f8d75208e430f80c51340fb0ea26ad55a4c435';
 const PARTNER_HANDLE = '@AlexArbitrix';
 const PARTNER_HANDLE_2 = '@OliviaArbitrix';
 const OFFICIAL_SUPPORT = '@ArbitrixSupportBot';

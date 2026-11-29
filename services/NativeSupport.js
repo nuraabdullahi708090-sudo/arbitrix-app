@@ -46,7 +46,7 @@ const SupportGuidelines = require('./support/SupportGuidelines');
 const ENV_FLAG = 'NATIVE_SUPPORT_ENABLED';
 
 const CATEGORIES = ['deposit', 'withdrawal', 'trading', 'account', 'general'];
-const LANGUAGES = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGUAGES = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 const STATUS = { OPEN: 'open', ASSIGNED: 'assigned', WAITING: 'waiting', RESOLVED: 'resolved' };
 const STATUSES = [STATUS.OPEN, STATUS.ASSIGNED, STATUS.WAITING, STATUS.RESOLVED];
 const SENDER = { CUSTOMER: 'customer', AI: 'ai', AGENT: 'agent', SYSTEM: 'system' };
@@ -106,6 +106,13 @@ const SERVICE_COPY = {
         agentJoined: '\u5ba2\u670d\u4eba\u5458\u5df2\u52a0\u5165\u672c\u6b21\u4f1a\u8bdd\u3002',
         released: '\u672c\u6b21\u4f1a\u8bdd\u5df2\u56de\u5230\u5ba2\u670d\u961f\u5217\u3002',
         resolved: '\u672c\u6b21\u4f1a\u8bdd\u5df2\u6807\u8bb0\u4e3a\u5df2\u89e3\u51b3\u3002\u60a8\u53ef\u4ee5\u968f\u65f6\u53d1\u9001\u65b0\u6d88\u606f\u3002',
+    },
+    vi: {
+        received: 'C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 li\u00ean h\u1ec7 Kalderix. Ch\u00fang t\u00f4i \u0111\u00e3 nh\u1eadn \u0111\u01b0\u1ee3c tin nh\u1eafn v\u00e0 \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 s\u1ebd ph\u1ea3n h\u1ed3i trong th\u1eddi gian s\u1edbm nh\u1ea5t.',
+        humanRequested: 'Nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 \u0111\u00e3 \u0111\u01b0\u1ee3c th\u00f4ng b\u00e1o v\u00e0 s\u1ebd tr\u1ea3 l\u1eddi b\u1ea1n t\u1ea1i \u0111\u00e2y.',
+        agentJoined: 'Nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 \u0111\u00e3 tham gia cu\u1ed9c tr\u00f2 chuy\u1ec7n n\u00e0y.',
+        released: 'Cu\u1ed9c tr\u00f2 chuy\u1ec7n n\u00e0y \u0111\u00e3 tr\u1edf l\u1ea1i h\u00e0ng \u0111\u1ee3i h\u1ed7 tr\u1ee3.',
+        resolved: 'Cu\u1ed9c tr\u00f2 chuy\u1ec7n n\u00e0y \u0111\u00e3 \u0111\u01b0\u1ee3c \u0111\u00e1nh d\u1ea5u l\u00e0 \u0111\u00e3 gi\u1ea3i quy\u1ebft. B\u1ea1n c\u00f3 th\u1ec3 g\u1eedi tin nh\u1eafn m\u1edbi b\u1ea5t c\u1ee9 l\u00fac n\u00e0o.',
     },
 };
 

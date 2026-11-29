@@ -131,7 +131,7 @@ test('all six locales keep identical key sets with no empties', () => {
   vm.runInNewContext('this.__T = ' + INDEX.slice(INDEX.indexOf('{', start), end) + ';', sandbox);
   const T = sandbox.__T;
   const langs = Object.keys(T);
-  assert.deepStrictEqual(langs.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(langs.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const base = Object.keys(T.en).sort();
   langs.forEach((l) => {
     assert.deepStrictEqual(Object.keys(T[l]).sort(), base, l + ' key set');

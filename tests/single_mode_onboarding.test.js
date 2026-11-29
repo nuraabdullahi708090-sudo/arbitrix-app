@@ -27,7 +27,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function loadTranslations() {
   const start = INDEX.indexOf('const TRANSLATIONS');
@@ -118,6 +118,7 @@ test('5. no user-facing string offers Demo Mode', () => {
   const DEMO = {
     en: /demo/i, es: /demostraci/i, pt: /demonstra/i, fr: /d[ée]mo/i,
     ar: /تجريب/, zh: /演示/,
+    vi: /demo|thử nghiệm/i,
   };
   // Customer-facing copy only. Exempt: historical transaction labels (written
   // while the mode existed) and the admin-only sandbox controls, where

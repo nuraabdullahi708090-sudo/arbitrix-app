@@ -169,7 +169,7 @@ test('the call sites hand the parsed body to the mapper (and never render data.e
 test('the messages exist in all six locales and are distinct from an amount error', () => {
     for (const key of ['deposit.errUnavailable', 'deposit.errInvalid']) {
         const occurrences = INDEX.split("'" + key + "':").length - 1;
-        assert.strictEqual(occurrences, 6, key + ' must be defined in all six locales, found ' + occurrences);
+        assert.strictEqual(occurrences, 7, key + ' must be defined in every locale, found ' + occurrences);
     }
     const enUnavailable = INDEX.match(/'deposit\.errUnavailable':\s*'([^']+)'/)[1];
     assert.ok(/service is temporarily unavailable/i.test(enUnavailable), enUnavailable);

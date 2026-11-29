@@ -64,7 +64,7 @@ const SANDBOX_KEYS = ['withdraw.infoSandbox', 'live.withdrawStatus.readySandbox'
 
 test('sandbox withdraw variant keys exist in all 6 locales and contain no minimum wording', () => {
     const T = loadTranslations();
-    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
     for (const lang of Object.keys(T)) {
         for (const key of SANDBOX_KEYS) {
             assert.ok(T[lang][key], `${lang}.${key} missing`);

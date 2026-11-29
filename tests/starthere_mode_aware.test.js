@@ -14,7 +14,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function loadTranslations() {
   const tIdx = INDEX.indexOf('const TRANSLATIONS');
@@ -250,7 +250,7 @@ test('7. every startHere key exists in all six locales, with no demo wording', (
       assert.ok(String(T[lang][k] || '').trim().length > 0, lang + '.' + k + ' is empty');
     }
   }
-  const demoWords = { en: /demo/i, es: /demostraci/i, pt: /demonstra/i, fr: /d[ée]mo/i, ar: /تجريب/, zh: /演示/ };
+  const demoWords = { en: /demo/i, es: /demostraci/i, pt: /demonstra/i, fr: /d[ée]mo/i, ar: /تجريب/, zh: /演示/, vi: /demo|thử nghiệm/i };
   for (const lang of LANGS) {
     for (const k of keys) {
       assert.ok(!demoWords[lang].test(String(T[lang][k])), lang + '.' + k + ' mentions demo: ' + T[lang][k]);

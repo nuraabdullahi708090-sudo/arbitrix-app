@@ -34,6 +34,7 @@ const crypto = require('crypto');
 const SupportGuidelines = require('./support/SupportGuidelines');
 const ConversationEngine = require('./support/ConversationEngine');
 const SupportKnowledge = require('./support/SupportKnowledge');
+const LanguageDetector = require('./support/LanguageDetector');
 const telegramI18n = require('./telegram-i18n');
 const {
   DEFAULT_LANGUAGE,
@@ -903,7 +904,9 @@ function buildForwardText(conversation, chatId, name, text, extras) {
     `Customer: ${name || 'unknown'}`,
     `Conversation: #${conversation.id}`,
     `Chat ID: ${chatId}`,
-    tOperator('notifyLanguage', { language: languageName(language) }),
+    tOperator('notifyLanguage', {
+      language: languageName(language) + (e.languageSource === 'detected' ? ' (auto-detected)' : '')
+    }),
     ''
   ];
   if (language === DEFAULT_LANGUAGE) {
@@ -1416,6 +1419,9 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
     languageChanges: 0,
     languageRejected: 0,
     lastLanguage: null,
+    languageDetected: 0,
+    lastDetectedLanguage: null,
+    lastDetection: null,
     translatorEnabled: Boolean(translate),
     translationsSucceeded: 0,
     translationsFailed: 0,
@@ -2409,11 +2415,11 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
    * the caller's existing error handling records the storage failure, the in-memory
    * row is left UNTOUCHED and no success confirmation is sent to the customer.
    */
-  async function persistConversationLanguage(conversation, language) {
+  async function persistConversationLanguage(conversation, language, source) {
     if (typeof store.setConversationLanguage !== 'function') {
       throw new Error('the store does not implement setConversationLanguage');
     }
-    const stored = await store.setConversationLanguage({ conversationId: conversation.id, language });
+    const stored = await store.setConversationLanguage({ conversationId: conversation.id, language, source });
     const storedLanguage = stored && stored.language !== undefined && stored.language !== null
       ? normalizeLanguage(stored.language)
       : null;
@@ -2421,7 +2427,68 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
       throw new Error('the conversation language was not persisted (requested ' + language +
         ', stored ' + (storedLanguage === null ? 'nothing' : storedLanguage) + ')');
     }
-    if (conversation && typeof conversation === 'object') conversation.language = language;
+    if (conversation && typeof conversation === 'object') {
+      conversation.language = language;
+      // Only a MANUAL choice sets the guard; 'detected' and 'default' stay
+      // overridable by a later detection (the customer may switch language).
+      if (source === 'manual') conversation.language_source = 'manual';
+      else if (!conversation.language_source || conversation.language_source !== 'manual') {
+        conversation.language_source = source || 'default';
+      }
+    }
+  }
+
+  /**
+   * Auto-detection for an inbound customer message.
+   *
+   * Writes ONLY when the stored language was not chosen manually with /language.
+   * Any failure (no detector, unreadable column, a thrown store error) returns the
+   * stored language: detection can never break a conversation, and it can never
+   * silence a reply.
+   */
+  async function resolveCustomerLanguage(conversation, text, from, options) {
+    const current = languageOf(conversation);
+    // FIRST CONTACT ONLY. Detection decides the language of a NEW conversation; it
+    // never re-decides one that already has history. Without this, one pasted Arabic
+    // or English sentence would flip a settled Portuguese conversation mid-thread -
+    // and the customer would see an answer in a language they never chose. Changing
+    // the language later is what /language is for.
+    if (!options || options.firstMessage !== true) return current;
+    if (process.env.KX_TRACE === '1') process.stderr.write('TRACE start current=' + current + ' src=' + (conversation && conversation.language_source) + '\n');
+    // Detection runs ONCE per conversation, from the untouched default state. After
+    // that the language is either DETECTED (settled from what the customer wrote) or
+    // MANUAL (/language), and neither is re-guessed: a customer who opens with "Ola"
+    // and later pastes an English sentence keeps Portuguese, and an operator can see
+    // one stable answer per chat instead of a language that drifts message by message.
+    if (conversation && conversation.language_source && conversation.language_source !== 'default') {
+      return current;
+    }
+    try {
+      const telegramLanguage = from && (from.language_code || from.languageCode);
+      const detection = LanguageDetector.detect({ text, telegramLanguage, current });
+      stats.lastDetection = {
+        language: detection.language || null,
+        source: detection.source,
+        confidence: detection.confidence
+      };
+      if (process.env.KX_TRACE === '1') process.stderr.write('TRACE detected=' + JSON.stringify(detection) + '\n');
+      if (!detection || !detection.language) return current;
+      if (detection.confidence === 'low') return current; // one ambiguous word never flips
+      // NEVER switch a conversation TO the default language. English is the
+      // fallback: a Portuguese customer who happens to type one English sentence
+      // must not silently start receiving un-translated English, and a customer who
+      // wants English can choose it with /language. (Detection INTO any other
+      // supported language is what this feature exists for.)
+      if (detection.language === DEFAULT_LANGUAGE && current !== DEFAULT_LANGUAGE) return current;
+      if (detection.language === current) return current;
+      await persistConversationLanguage(conversation, detection.language, 'detected');
+      stats.languageDetected += 1;
+      stats.lastDetectedLanguage = detection.language;
+      return detection.language;
+    } catch (error) {
+      warn('language detection skipped: ' + scrub(error && error.message ? error.message : error));
+      return current;
+    }
   }
 
   /**
@@ -2501,7 +2568,7 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
 
     try {
       markStage('storage:set-language');
-      await persistConversationLanguage(conversation, requested);
+      await persistConversationLanguage(conversation, requested, 'manual');
     } catch (error) {
       noteStorageFailure(error);
       await answerCallback(route, null);
@@ -2917,7 +2984,12 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
       throw error;
     }
 
-    const language = languageOf(conversation);
+    // Automatic detection (never overrides an explicit /language choice): a
+    // customer who writes Vietnamese is answered in Vietnamese from the first
+    // message, without having to find /language.
+    const language = await resolveCustomerLanguage(conversation, text, from, {
+      firstMessage: priorState.lastUpdateId === null
+    });
 
     // ACTIVE HUMAN HANDOFF: a human was the last to speak in this thread, so no
     // automated reply is produced. The message is still stored and still
@@ -2937,6 +3009,7 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
         status: NOTIFICATION_STATUS.HUMAN_CONVERSATION,
         text: buildForwardText(conversation, conversation.telegram_chat_id, customerLabel(conversation, from), text,
           Object.assign(await operatorNoticeExtras(text, language), {
+          languageSource: conversation && conversation.language_source,
             status: NOTIFICATION_STATUS.HUMAN_CONVERSATION,
             answer: null
           }))
@@ -3092,6 +3165,7 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
       status: noticeStatus,
       text: buildForwardText(conversation, conversation.telegram_chat_id, customerLabel(conversation, from), text,
         Object.assign(await operatorNoticeExtras(text, language), {
+          languageSource: conversation && conversation.language_source,
           status: noticeStatus,
           answer: noticeStatus === NOTIFICATION_STATUS.BOT_REPLIED ? reply.text : null
         }))

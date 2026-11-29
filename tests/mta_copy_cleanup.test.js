@@ -22,7 +22,7 @@ const vm = require('node:vm');
 const INDEX = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const SERVER = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const TOS = fs.readFileSync(path.join(__dirname, '..', 'public', 'terms-of-service.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 const KEYS = ['onboarding.secondaryDesc', 'landing.faq.a5'];
 const FAQ = 'landing.faq.a5';
 const SECONDARY = 'onboarding.secondaryDesc';
@@ -35,6 +35,7 @@ const STALE = {
     fr: ["solde de trading minimum", "solde minimum applicable"],
     ar: ["\u0627\u0644\u062d\u062f \u0627\u0644\u0623\u062f\u0646\u0649 \u0644\u0631\u0635\u064a\u062f \u0627\u0644\u062a\u062f\u0627\u0648\u0644", "\u0627\u0644\u062d\u062f \u0627\u0644\u0623\u062f\u0646\u0649 \u0644\u0644\u062a\u0637\u0628\u064a\u0642"],
     zh: ["\u6700\u4f4e\u4ea4\u6613\u4f59\u989d", "\u9002\u7528\u6700\u4f4e\u4f59\u989d"],
+    vi: ["số dư giao dịch tối thiểu", "số dư tối thiểu áp dụng"],
 };
 
 /* The withdrawn condition-free phrasing (replaced in Stage 3B). */
@@ -45,6 +46,7 @@ const CONDITION_FREE = {
     fr: "quand vous le souhaitez",
     ar: "\u0639\u0646\u062f\u0645\u0627 \u062a\u0631\u064a\u062f",
     zh: "\u968f\u65f6\u90fd\u53ef\u4ee5\u542f\u52a8\u673a\u5668\u4eba",
+    vi: "bất cứ khi nào bạn muốn",
 };
 
 /* The required funding + eligibility meaning, per locale. */
@@ -55,6 +57,7 @@ const FUNDED = {
     fr: "une fois votre compte approvisionn\u00e9 et les conditions d'\u00e9ligibilit\u00e9 applicables remplies",
     ar: "\u0628\u0639\u062f \u062a\u0645\u0648\u064a\u0644 \u062d\u0633\u0627\u0628\u0643 \u0648\u0627\u0633\u062a\u064a\u0641\u0627\u0626\u0643 \u0645\u062a\u0637\u0644\u0628\u0627\u062a \u0627\u0644\u0623\u0647\u0644\u064a\u0629 \u0627\u0644\u0645\u0639\u0645\u0648\u0644 \u0628\u0647\u0627",
     zh: "\u8d26\u6237\u8d44\u91d1\u5230\u4f4d\u5e76\u7b26\u5408\u9002\u7528\u8d44\u683c\u8981\u6c42\u540e\u5373\u53ef\u542f\u52a8\u673a\u5668\u4eba",
+    vi: "khi tài khoản đã được nạp tiền và bạn đáp ứng các điều kiện đủ điều kiện áp dụng",
 };
 
 const NEW_EN_SECONDARY = "Fund your Live balance with USDT to trade beyond the promotional credit.";

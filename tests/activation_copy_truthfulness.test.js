@@ -245,6 +245,6 @@ test('10. i18n stays complete: identical key sets, no empties', () => {
   // Every key is defined exactly once per locale (no duplicate literals).
   ['liveMode.depositCta', 'liveAccess.notAvailable', 'liveAccess.retryLater'].forEach((k) => {
     const n = (INDEX.match(new RegExp("'" + k.replace(/\./g, '\\.') + "':", 'g')) || []).length;
-    assert.strictEqual(n, 6, k + ' must be defined once per locale');
+    assert.strictEqual(n, 7, k + ' must be defined once per locale');
   });
 });

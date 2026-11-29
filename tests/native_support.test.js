@@ -385,7 +385,7 @@ test('13. an explicit human request notifies the agents and records it', async (
 });
 
 test('14. the acknowledgement is localized in all six supported languages', () => {
-    ['en', 'es', 'pt', 'fr', 'ar', 'zh'].forEach((lang) => {
+    ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'].forEach((lang) => {
         const text = NS.copyFor(lang, 'received');
         assert.ok(text && text.length > 20, lang + ' has an acknowledgement');
         if (lang !== 'en') {

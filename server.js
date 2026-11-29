@@ -3211,6 +3211,51 @@ async function hasTradingActivity(userId) {
   return (Number(count) || 0) >= 1;
 }
 
+// ---------------------------------------------------------------------------
+// LANGUAGE PREFERENCE (display only)
+// ---------------------------------------------------------------------------
+// The languages the product ships (see public/index.html). Kept here so the
+// server can refuse anything else instead of storing a value no dictionary can
+// render. Order is the selector order.
+const SUPPORTED_UI_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
+
+/**
+ * Normalize a stored or submitted language: any regional variant resolves to
+ * its base code (vi-VN -> vi, pt-BR -> pt); anything unsupported -> null.
+ */
+function normalizeUiLanguage(value) {
+  const base = String(value == null ? '' : value).trim().toLowerCase().split(/[-_]/)[0];
+  return SUPPORTED_UI_LANGUAGES.indexOf(base) !== -1 ? base : null;
+}
+
+/**
+ * The account's saved language, or null.
+ *
+ * FAIL SAFE: `users.preferred_language` is added by migration 062. On a
+ * database where that migration has not been applied the column does not exist
+ * (42703 / PGRST204), which is NOT an error for this feature - the response is
+ * simply null and the browser keeps choosing the language, exactly as before.
+ * Any other read failure is logged once and also yields null.
+ */
+async function getPreferredLanguage(userId, userRow) {
+  const row = userRow || await getUser(userId).catch(() => null);
+  if (row && Object.prototype.hasOwnProperty.call(row, 'preferred_language')) {
+    return normalizeUiLanguage(row.preferred_language);
+  }
+  // Fall back to a direct read (a cached user projection may omit the column).
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('users')
+      .select('preferred_language')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error) return null;
+    return normalizeUiLanguage(data && data.preferred_language);
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Cumulative NET realized P&L for a production user, read from the append-only
  * `trades` ledger (signed amounts). Feeds the promotional-credit trading cap.
@@ -4772,6 +4817,40 @@ app.post('/api/auth/email-change/verify', authMiddleware, async (req, res) => {
   return res.json({ success: true, message: 'Email updated successfully', user: updatedUser });
 });
 
+/**
+ * PUT /api/user/language  { language: 'vi' | null }
+ *
+ * Stores the signed-in customer's language preference so it can follow them to
+ * another device. Identity is the JWT (req.user.id); only the authenticated
+ * user's own row is ever written, and only that one column.
+ *
+ * Degrades gracefully: without migration 062 the column does not exist, which
+ * answers 503 `language-preference-unavailable` instead of failing the request
+ * silently - the browser keeps its local choice either way.
+ */
+app.put('/api/user/language', authMiddleware, async (req, res) => {
+  const raw = readJsonBody(req) || {};
+  const requested = raw.language === undefined ? undefined : raw.language;
+  let value = null;
+  if (requested !== null && requested !== undefined && requested !== '') {
+    value = normalizeUiLanguage(requested);
+    if (!value) return res.status(400).json({ success: false, error: 'Unsupported language' });
+  }
+  const { error } = await supabaseAdmin
+    .from('users')
+    .update({ preferred_language: value })
+    .eq('id', req.user.id);
+  if (error) {
+    const missing = error.code === '42703' || error.code === 'PGRST204' || /preferred_language/.test(error.message || '');
+    console.log('[language] preference write failed:', missing ? 'column-missing (migration 062)' : error.message);
+    return res.status(missing ? 503 : 500).json({
+      success: false,
+      error: missing ? 'language-preference-unavailable' : 'language-preference-write-failed'
+    });
+  }
+  return res.json({ success: true, language: value });
+});
+
 app.get('/api/auth/me', authMiddleware, async (req, res) => {
   // MARKETING_SANDBOX accounts read from the sandbox tables only; the wallet
   // shape matches the production wallet so the frontend renders identically.
@@ -4815,6 +4894,9 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
       promoClassificationUnknown: false,
       promoRealizedProfit: 0,
       promoLimitReached: false,
+      // Language preference is per ACCOUNT (not per device), so it follows a
+      // signed-in customer. Display only: it changes copy, never access.
+      preferredLanguage: await getPreferredLanguage(user.id, user).catch(() => null),
       // MARKETING_SANDBOX never needs a Payhip activation: the accounts are
       // simulated and must stay demonstrable without a purchase.
       activationRequired: false,
@@ -4950,6 +5032,10 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
     // and the onboarding copy can never disagree with the server's enforcement
     // (see resolvePlatformMinDeposit at the top of this file).
     minDeposit: PLATFORM_MIN_DEPOSIT,
+    // Account-level language preference (null when never chosen). A manual
+    // choice on the device always wins; the frontend only applies this when the
+    // visitor has not chosen one themselves.
+    preferredLanguage: await getPreferredLanguage(user.id, user).catch(() => null),
     // Server-authoritative promotional-credit cap state (frontend mirrors it
     // for display only; enforcement is server-side in /api/trade + /api/bot/start).
     promoCreditFunded,

@@ -154,7 +154,7 @@ test('i18n: withdraw.firstDeposit exists and is non-empty in all 6 locales', () 
     vm.createContext(sandbox);
     vm.runInContext('this.T = ' + blk.slice(blk.indexOf('{', start), end + 1), sandbox);
     const T = sandbox.T;
-    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
     for (const lang of Object.keys(T)) {
         assert.ok(T[lang]['withdraw.firstDeposit'], `${lang}.withdraw.firstDeposit missing`);
         assert.ok(String(T[lang]['withdraw.firstDeposit']).length > 0, `${lang}.withdraw.firstDeposit empty`);

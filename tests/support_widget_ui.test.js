@@ -278,7 +278,7 @@ test('A6. every transport string the widget asks for exists in all six locales',
     const dict = translations();
     const keys = ['ns.title', 'ns.placeholder', 'ns.send', 'ns.close', 'ns.retry', 'ns.reconnecting',
         'ns.error', 'ns.rateLimited', 'ns.offline', 'ns.failed'];
-    ['en', 'es', 'pt', 'fr', 'ar', 'zh'].forEach((lang) => {
+    ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'].forEach((lang) => {
         assert.ok(dict[lang], lang + ' block exists');
         keys.forEach((key) => {
             const value = dict[lang][key];

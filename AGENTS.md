@@ -12326,3 +12326,99 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
 - REMAINING "Arbitrix" references are intentional and gate-verified
   (`scripts/verify-rebrand.js --expect Kalderix` passes): the legal entity, the
   ArbitrixAnnouncements/16-18 deposit-tutorial handles, and internal identifiers.
+
+## Withdrawal tutorial removal + email sender rebrand DEPLOYED TO PRODUCTION (2026-11-29)
+- PR #238 ("fix: remove the dead withdrawal tutorial and finish the email sender rebrand"),
+  head 71a9020, base 2994b56. CI on the head: "static checks" + "npm test" both success.
+  Merged with the head SHA pinned -> merge commit fa3ff697. No force/rebase/squash.
+  npm test on the merged tree = 4659 tests, 4658 pass, 0 fail, 1 pre-existing skip.
+- Render auto-deployed (~40 s). The served https://arbitrix.pro/ is BYTE-IDENTICAL to the
+  merged file (sha256 01fd2285bd915a870a31191d062eb35617a618132904ad49e44a640ad3ecc7ab);
+  the previous build was 9fd43ac6...93f, so the swap is confined to this change.
+- LIVE MARKERS: `withdrawTutorialBox` 0, `withdrawTutorialCta` 0, `withdraw.tutorial.` 0,
+  `Announcements/19` 0, `fa-telegram` inside the withdraw dialog 0; `withdrawForm` /
+  `withdrawAmountInput` / `withdrawAddressInput` present; `kxOpenSupport('withdrawal')` x2.
+  Browser run on the live bundle (390px, anonymous): `openWithdrawModal` is a function,
+  0 tutorial nodes, 0 tutorial keys, no tutorial URL, 4/4 form fields, 0 page errors,
+  0 horizontal overflow. Dictionary literal is 1583 keys/locale x6 (runtime reads 1636
+  because the native-support widget copies its 53 keys in at load).
+- Endpoints 200: /, /api/health, /reset-password.html, /partners, /how-it-works,
+  /deposit-tutorials, /operating-license. Guards intact: q8qpay webhook 401,
+  /api/support/conversations 401, unknown /api path 404 JSON.
+- EMAIL: the build is the merged commit, so `resolveEmailSender()` is live; the resolved
+  header is verifiable in Render's log as `[Email] Transactional sender: Kalderix <...>`
+  (no public fingerprint exists for a server-only change). No email was sent from this
+  environment (no RESEND_API_KEY here).
+- OPERATOR NOTE, unchanged: if `EMAIL_FROM` still holds "Arbitrix AI", it no longer matters
+  (the display name is normalised); only the ADDRESS is taken from it. Remove the env var
+  if you prefer the default `noreply@arbitrix.ai`.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not trigger a
+  second Render rebuild.
+
+
+## Multilingual experience: Vietnamese (7th locale) + account language preference (2026-11-29)
+
+- Scope: `public/index.html`, `public/native-support.js`, `public/partners.html`,
+  `public/reset-password.html`, `public/deposit-tutorials.html`, `server.js` (additive),
+  `services/NativeSupport.js`, `services/TelegramSupportService.js`,
+  `services/TelegramSupportStore.js`, `services/support/*`, `services/telegram-i18n.js`,
+  `scripts/verify-rebrand.js`, migrations 062/063/064, tests.
+  No change to deposits, withdrawal rules, trading/worker, subscriptions, referral
+  business rules, KYC, payments or any money path.
+
+### The seventh locale
+- `TRANSLATIONS` now ships `en, es, pt, fr, ar, zh, vi` - 1583 keys per locale,
+  identical key sets, 0 empty values, 0 duplicate keys (the 12 pre-existing
+  `landing.howItWorks.*` duplicates are the documented baseline and are identical in
+  every locale). The 30 vi values that equal EN are proper nouns, IDs, "USDT",
+  email/placeholder labels and city names - never an untranslated sentence.
+- `partners.html` (84 keys), `reset-password.html` (44) and `deposit-tutorials.html`
+  (27) each carry their own dictionaries and all include vi with full parity.
+- TRAP (cost an hour): the vi block had been written as ONE line with DOUBLE-QUOTED
+  keys (`vi: { "auth.subtitle": "...", ... }`). It evaluated fine, so a vm-based parity
+  check was green, but every test that finds keys textually (`'key':`, or a per-locale
+  block regex ending in `\n    },`) silently saw NOTHING for vi. It is now emitted one
+  key per line in the same single-quoted style as the other locales; the values are
+  byte-identical (verified by diffing the evaluated object before/after).
+  When adding a locale, match the surrounding style - a "valid JS" block is not enough.
+
+### Account language preference
+- The signed-in language follows the ACCOUNT, not just the device: a manual choice is
+  stored in `localStorage.arbi_lang` (instant) AND on the account via
+  `PUT /api/user/language` (identity from the JWT, one column, nothing else written).
+  `/api/auth/me` returns `preferredLanguage`; `applyAccountLanguage()` adopts it after
+  the session resolves and a device override still wins. A rejected value is ignored,
+  never applied, and a missing column (migration 062 not applied) answers 503
+  `language-preference-unavailable` while the browser keeps working.
+
+### Telegram support in seven languages
+- `languageKeyboard()` renders four rows of two including Vietnamese; payloads stay
+  `lang:<code>`; the choice persists per conversation (migration 063 widens the CHECK).
+- `services/support/LanguageDetector.js` is the only auto-detection surface and runs on
+  FIRST CONTACT only, so an existing conversation is never flipped mid-thread.
+  `FR_ONLY` is the oe ligature only (a cedilla is Portuguese too) and `VI_ONLY` is
+  restricted to Vietnamese-specific letters - bare a-circumflex/e-circumflex/o-circumflex
+  collide with French and Portuguese and must not be listed.
+- `services/support/vietnameseKeywords.js` keeps the VI vocabulary; short particles
+  (`da`, `u`, ...) were removed because they matched English/Portuguese words.
+- The messenger's SERVICE_COPY and `LANGUAGES` allow-list in
+  `services/NativeSupport.js` also gained `vi`; without the allow-list entry the copy
+  silently fell back to English even though a vi block existed.
+
+### Test-pin notes
+- ~40 suites gained a `vi` entry (or a 6 -> 7 count) in their per-locale maps. Two
+  needed thought rather than a number bump:
+  * `landing_testimonials` DURATION: Vietnamese uses "moi thang" for a monthly PRICE, so
+    the waiting-period detector matches a waiting CONSTRUCTION only
+    (`cho|doi ... thang|tuan|ngay`), not the bare unit.
+  * `branding_legal_audit`: the market-scope and asset-class regexes gained the
+    Vietnamese words ("thi truong", "tien ma hoa", "ngoai hoi", "co phieu").
+- Migration pins now read 63 files and name 062/063/064; `inapp_support_primary`
+  asserts those three migrations may extend the Telegram conversation vocabulary but
+  must not touch `support_messages` (the human-only store).
+
+### Deploy
+- Apply 062 (users.preferred_language), 063 (Vietnamese vocabulary) and 064
+  (language source) BEFORE the build reaches the host; without 063 a customer who picks
+  Vietnamese triggers a CHECK violation and the webhook answers 500 (Telegram retries,
+  nothing is lost). Without 062 the account preference degrades to the device choice.

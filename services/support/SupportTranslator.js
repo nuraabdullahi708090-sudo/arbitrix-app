@@ -55,7 +55,7 @@ const TRANSLATION_BASE_URL_ENV = 'SUPPORT_TRANSLATION_BASE_URL';
 const DEFAULT_MAX_TRANSLATION_CHARS = 1500;
 
 /** Languages this layer will translate between (English is the pivot). */
-const TRANSLATABLE_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+const TRANSLATABLE_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
 
 /** Providers that can actually translate. `knowledge` is offline, so never. */
 const TRANSLATABLE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'deepseek']);

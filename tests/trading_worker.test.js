@@ -792,7 +792,7 @@ test('safety: the bot UI disclosure reflects the shipped server-side engine (no 
   for (const l of langs) {
     assert.ok(new RegExp("'bot\\.engineNotice':").test(INDEX), 'missing key');
   }
-  assert.equal((INDEX.match(/'bot\.engineNotice':/g) || []).length, 6, 'localized in all 6 locales');
+  assert.equal((INDEX.match(/'bot\.engineNotice':/g) || []).length, 7, 'localized in every locale');
   // The obsolete "in development" wording is gone; the copy reflects the shipped
   // server-side engine.
   assert.ok(!/A server-side engine that keeps trading after you close the tab is in development/.test(INDEX),

@@ -24,7 +24,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function extractFunction(name) {
     let start = INDEX.indexOf('function ' + name + '(');
@@ -179,6 +179,7 @@ test('the fallback never claims a human was contacted, a ticket exists or a repl
         fr: /sous peu|bient[oô]t|ticket|cr[ée]{2}|assign/i,
         ar: /\u0642\u0631\u064a\u0628\u064b\u0627|\u062a\u0630\u0643\u0631\u0629|\u062a\u0645 \u0625\u0646\u0634\u0627\u0621/,
         zh: /\u5c3d\u5feb|\u5de5\u5355|\u5df2\u521b\u5efa/,
+        vi: /chúng tôi sẽ liên hệ|sẽ phản hồi sớm|đã tạo phiếu|phiếu hỗ trợ|đã phân công/i,
     };
     LANGS.forEach((l) => {
         const msg = T[l]['support.reply.default'];

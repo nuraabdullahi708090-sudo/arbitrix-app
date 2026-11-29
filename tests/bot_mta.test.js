@@ -34,7 +34,7 @@ const path = require('node:path');
 
 const SERVER = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const INDEX = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function stripFullLineComments(s) {
     return s.split('\n').map((l) => (l.trim().startsWith('//') ? '' : l)).join('\n');

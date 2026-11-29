@@ -76,12 +76,12 @@ test('5. the client-side mirror accepts both prefixes and rejects junk', () => {
 });
 
 test('6. the signup placeholder and the no-code fallback are rebranded', () => {
-    for (const lang of ['en', 'es', 'pt', 'fr', 'ar', 'zh']) {
+    for (const lang of ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']) {
         const m = new RegExp("'" + lang + "'[\\s\\S]*?'auth\\.signup\\.referralPlaceholder': '([^']+)'");
         assert.ok(m.test(INDEX));
     }
-    assert.strictEqual((INDEX.match(/'auth\.signup\.referralPlaceholder': 'KDX-XXXX'/g) || []).length, 6,
-        'all six locales use the new placeholder');
+    assert.strictEqual((INDEX.match(/'auth\.signup\.referralPlaceholder': 'KDX-XXXX'/g) || []).length, 7,
+        'every locale uses the new placeholder');
     assert.match(INDEX, /placeholder="KDX-XXXX"/);
     assert.match(INDEX, /APP\.referralCode \|\| 'KDX-XXXXXX'/);
 });

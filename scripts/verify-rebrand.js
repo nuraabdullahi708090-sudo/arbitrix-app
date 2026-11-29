@@ -82,7 +82,7 @@ vm.createContext(sandbox);
 vm.runInContext('var TRANSLATIONS=' + INDEX.slice(INDEX.indexOf('{', ti), end + 1) + ';globalThis.T=TRANSLATIONS;', sandbox);
 const T = sandbox.T;
 const locales = Object.keys(T);
-check('six locales are present', locales.length === 6, locales.join(', '));
+check('seven locales are present', locales.length === 7, locales.join(', '));
 check('every locale has the same key count',
   new Set(locales.map((l) => Object.keys(T[l]).length)).size === 1,
   Object.keys(T[locales[0]]).length + ' keys');

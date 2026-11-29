@@ -268,7 +268,7 @@ test('16. the public origin is one value with a documented resolution order', ()
 
 test('17. support-bot and partner links follow that origin in all six locales', () => {
     const code = "const i=require('./services/telegram-i18n');" +
-        "const L=['en','es','pt','fr','ar','zh'];" +
+        "const L=['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];" +
         "process.stdout.write(JSON.stringify(L.map(l=>i.t(l,'trustLinks')+i.t(l,'platformLink')+i.t(l,'onboardCreateAccount'))));";
     const out = execFileSync(process.execPath, ['-e', code], {
         cwd: ROOT,
@@ -276,7 +276,7 @@ test('17. support-bot and partner links follow that origin in all six locales', 
         encoding: 'utf8'
     });
     const strings = JSON.parse(out);
-    assert.strictEqual(strings.length, 6);
+    assert.strictEqual(strings.length, 7);
     strings.forEach((s, i) => {
         assert.ok(s.includes('https://kalderix.co'), 'locale ' + i + ' must use the configured origin');
         assert.ok(!s.includes('arbitrix.pro'), 'locale ' + i + ' still points at the retired host');
@@ -369,23 +369,23 @@ test('23. all six locales describe a broad market scope, never a crypto-only one
     // The five asset classes the platform configures must be localised everywhere.
     for (const key of ['crypto', 'metals', 'forex', 'stocks', 'commodities']) {
         const hits = INDEX.split("'landing.assets." + key + "'").length - 1;
-        assert.strictEqual(hits, 6, 'landing.assets.' + key + ' must exist in all six locales');
+        assert.strictEqual(hits, 7, 'landing.assets.' + key + ' must exist in every locale');
     }
     // The live hero subtitle is a market-scope statement and names no crypto asset,
     // i.e. the first thing a visitor reads is not a crypto-only pitch.
     const heroes = INDEX.split("'landing.hero.subtitle':").slice(1).map((s) => s.split("',")[0]);
-    assert.strictEqual(heroes.length, 6, 'six localised hero subtitles');
+    assert.strictEqual(heroes.length, 7, 'one localised hero subtitle per locale');
     heroes.forEach((h, i) => {
         assert.ok(!/crypto|cripto|كريبتو|加密货币/i.test(h), 'locale ' + i + ' hero mentions crypto');
-        assert.match(h, /market|mercado|march|أسواق|市场/i, 'locale ' + i + ' hero must name the market scope');
+        assert.match(h, /market|mercado|march|أسواق|市场|thị trường/i, 'locale ' + i + ' hero must name the market scope');
     });
     // The (currently unused) short descriptor states three or more asset classes in
     // every locale, so it can never be reused as a crypto-only tagline.
     const subs = INDEX.split("'landing.subtitle':").slice(1).map((s) => s.split("',")[0]);
-    assert.strictEqual(subs.length, 6, 'six localised short descriptors');
-    const CRYPTO = /crypto|cripto|العملات الرقمية|加密/i;
-    const FX = /forex|divisas|devises|فوركس|外汇/i;
-    const EQUITY = /stock|acci|açõ|action|أسهم|股/i;
+    assert.strictEqual(subs.length, 7, 'one localised short descriptor per locale');
+    const CRYPTO = /crypto|cripto|العملات الرقمية|加密|tiền mã hóa/i;
+    const FX = /forex|divisas|devises|فوركس|外汇|ngoại hối/i;
+    const EQUITY = /stock|acci|açõ|action|أسهم|股|cổ phiếu/i;
     subs.forEach((v, i) => {
         assert.ok(CRYPTO.test(v) && FX.test(v) && EQUITY.test(v),
             'locale ' + i + ' short descriptor must list several asset classes');

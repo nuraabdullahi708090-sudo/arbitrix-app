@@ -31,7 +31,7 @@ const TRADING_WORKER = readLf(path.join(ROOT, 'services', 'TradingWorker.js'));
 const MODULE_SRC = readLf(path.join(ROOT, 'services', 'ProfitPause.js'));
 const MIGRATION = readLf(path.join(ROOT, 'supabase', 'migrations', '033_bot_profit_pause.sql'));
 const KNOWLEDGE = readLf(path.join(ROOT, 'services', 'support', 'arbitrix-knowledge.json'));
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 const MOD = require('../services/ProfitPause');
 const { evaluateRisk } = require('../services/TradingWorker');
@@ -424,9 +424,9 @@ test('6b. the copy states the threshold only at runtime, never as literal text',
         // the prompt can never disagree with the enforced threshold.
         assert.ok(!/\d/.test(m[2]), 'no hard-coded digit in the pop-up copy: ' + m[2]);
     }
-    assert.strictEqual(n, 18, '18 pop-up values (3 keys x 6 locales)');
+    assert.strictEqual(n, 21, '21 pop-up values (3 keys x 7 locales)');
     const body = INDEX.match(/'profitPause\.body': '([^']*)'/g) || [];
-    assert.strictEqual(body.length, 6);
+    assert.strictEqual(body.length, 7);
     for (const b of body) {
         assert.ok(b.includes('{{amount}}'), 'the sentence interpolates the threshold');
     }

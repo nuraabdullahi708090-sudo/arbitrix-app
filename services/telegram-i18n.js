@@ -2,7 +2,7 @@
 
 /**
  * Telegram-specific localization for the Kalderix support bot
- * (en / es / pt / fr / ar / zh - the same six languages the web app offers).
+ * (en / es / pt / fr / ar / zh / vi - the same seven languages the web app offers).
  *
  * WHY THIS EXISTS
  * The web app has a ~1,400-key dictionary in public/index.html, but the bot
@@ -28,8 +28,9 @@
  * LANGUAGE SOURCE OF TRUTH
  *   `telegram_support_conversations.language` (one row per Telegram chat), which
  *   the database pins to TEXT NOT NULL DEFAULT 'en' with
- *   CHECK (language IN ('en', 'es', 'pt', 'fr', 'ar', 'zh')) - migration 032
- *   established the column and migration 060 widened the vocabulary. The column
+ *   CHECK (language IN ('en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi')) - migration 032
+ *   established the column, migration 060 widened it to six and migration 063 added
+ *   Vietnamese. The column
  *   default is what an INSERT that omits the column gets, and an invalid /
  *   unsupported stored value is additionally resolved to DEFAULT_LANGUAGE ('en')
  *   here, in application code, so a value written by an older build (or by hand)
@@ -47,7 +48,7 @@
  *
  * CONVENTIONS
  *   - pt is BRAZILIAN Portuguese (pt-BR). ar is Modern Standard Arabic.
- *     zh is SIMPLIFIED Chinese.
+ *     zh is SIMPLIFIED Chinese. vi is Vietnamese.
  *   - Non-ASCII characters are written as \u escapes so this file stays ASCII.
  *   - Commands (/language, /escalate, ...) stay in ASCII inside every locale.
  */
@@ -75,7 +76,7 @@ function rebaseOrigin(text) {
 }
 
 /** Languages the bot accepts, in keyboard order. Only these may be stored. */
-const TELEGRAM_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+const TELEGRAM_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
 
 /**
  * Per-language metadata.
@@ -88,7 +89,8 @@ const LANGUAGE_META = Object.freeze({
   pt: Object.freeze({ code: 'pt', native: 'Português', english: 'Portuguese' }),
   fr: Object.freeze({ code: 'fr', native: 'Fran\u00e7ais', english: 'French' }),
   ar: Object.freeze({ code: 'ar', native: 'العربية', english: 'Arabic' }),
-  zh: Object.freeze({ code: 'zh', native: '\u7b80\u4f53\u4e2d\u6587', english: 'Simplified Chinese' })
+  zh: Object.freeze({ code: 'zh', native: '\u7b80\u4f53\u4e2d\u6587', english: 'Simplified Chinese' }),
+  vi: Object.freeze({ code: 'vi', native: 'Ti\u1ebfng Vi\u1ec7t', english: 'Vietnamese' })
 });
 
 /**
@@ -927,6 +929,118 @@ const CUSTOMER_STRINGS = Object.freeze({
     aiDisabled: '\u81ea\u52a8\u56de\u590d\u76ee\u524d\u5df2\u5173\u95ed\u3002\u6211\u5df2\u4fdd\u5b58\u60a8\u7684\u6d88\u606f\uff0c\u652f\u6301\u56e2\u961f\u6210\u5458\u4f1a\u5728\u8fd9\u91cc\u4e3a\u60a8\u63d0\u4f9b\u5e2e\u52a9\u3002',
     promptForQuestion: '\u8bf7\u50cf\u5e73\u5e38\u4e00\u6837\u53d1\u9001\u60a8\u7684\u95ee\u9898\uff0c\u5ba2\u670d\u4eba\u5458\u4f1a\u5728\u8fd9\u91cc\u4e3a\u60a8\u63d0\u4f9b\u5e2e\u52a9\u3002',
     storageDegraded: '\u6211\u4eec\u5df2\u6536\u5230\u60a8\u7684\u6d88\u606f\u3002\u5ba2\u670d\u7cfb\u7edf\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u56e0\u6b64\u6211\u4eec\u7684\u56e2\u961f\u53ef\u80fd\u9700\u8981\u6bd4\u5e73\u65f6\u66f4\u957f\u7684\u65f6\u95f4\u624d\u80fd\u56de\u590d\u3002'
+  }),
+  vi: Object.freeze({
+    greetingFresh: "Xin ch\u00e0o! T\u00f4i l\u00e0 tr\u1ee3 l\u00fd h\u1ed7 tr\u1ee3 c\u1ee7a Kalderix. T\u00f4i c\u00f3 th\u1ec3 gi\u00fap g\u00ec cho b\u1ea1n h\u00f4m nay?",
+    greetingAgain: "Ch\u00e0o b\u1ea1n l\u1ea7n n\u1eefa! T\u00f4i c\u00f3 th\u1ec3 gi\u00fap g\u00ec cho b\u1ea1n?",
+    clarifyTopic: "Xin l\u1ed7i, t\u00f4i c\u00f3 th\u1ec3 ch\u01b0a hi\u1ec3u \u00fd b\u1ea1n. B\u1ea1n \u0111ang h\u1ecfi v\u1ec1 vi\u1ec7c n\u1ea1p ti\u1ec1n, b\u1eaft \u0111\u1ea7u giao d\u1ecbch hay r\u00fat ti\u1ec1n?",
+    clarifyHelp: "T\u00f4i c\u00f3 th\u1ec3 h\u1ed7 tr\u1ee3 v\u1ec1 n\u1ea1p ti\u1ec1n, r\u00fat ti\u1ec1n, giao d\u1ecbch, x\u00e1c minh, gi\u1edbi thi\u1ec7u ho\u1eb7c c\u00e1c c\u00e2u h\u1ecfi v\u1ec1 t\u00e0i kho\u1ea3n. B\u1ea1n c\u1ea7n gi\u00fap v\u1ec1 n\u1ed9i dung n\u00e0o?",
+    thanksClose: "R\u1ea5t vui \u0111\u01b0\u1ee3c gi\u00fap b\u1ea1n! N\u1ebfu c\u1ea7n th\u00eam b\u1ea5t c\u1ee9 \u0111i\u1ec1u g\u00ec, b\u1ea1n ch\u1ec9 c\u1ea7n nh\u1eafn tin \u1edf \u0111\u00e2y.",
+    thanksOpen: "R\u1ea5t vui \u0111\u01b0\u1ee3c gi\u00fap b\u1ea1n! Ch\u00fang ta ti\u1ebfp t\u1ee5c n\u1ed9i dung tr\u01b0\u1edbc \u0111\u00f3 nh\u00e9:",
+    ackNoQuestion: "\u0110\u00e3 r\u00f5. B\u1ea1n c\u1ea7n gi\u00fap v\u1ec1 n\u1ed9i dung n\u00e0o?",
+    anythingElse: "B\u1ea1n c\u00f3 c\u1ea7n t\u00f4i h\u1ed7 tr\u1ee3 th\u00eam \u0111i\u1ec1u g\u00ec kh\u00f4ng?",
+    socialAck: "\u0110\u01b0\u1ee3c nh\u00e9! \ud83d\ude0a H\u00e3y cho t\u00f4i bi\u1ebft n\u1ebfu b\u1ea1n c\u1ea7n h\u1ed7 tr\u1ee3 th\u00eam.",
+    socialUnderstood: "Tuy\u1ec7t v\u1eddi! \ud83d\ude0a H\u00e3y cho t\u00f4i bi\u1ebft n\u1ebfu b\u1ea1n c\u1ea7n gi\u1ea3i th\u00edch r\u00f5 h\u01a1n.",
+    socialPositive: "R\u1ea5t vui khi bi\u1ebft \u0111i\u1ec1u \u0111\u00f3! \ud83d\ude0a B\u1ea1n c\u00f3 c\u1ea7n h\u1ed7 tr\u1ee3 th\u00eam \u0111i\u1ec1u g\u00ec kh\u00f4ng?",
+    socialGreat: "Tuy\u1ec7t v\u1eddi! \ud83d\ude0a B\u1ea1n c\u1ee9 h\u1ecfi n\u1ebfu c\u1ea7n th\u00eam b\u1ea5t c\u1ee9 \u0111i\u1ec1u g\u00ec.",
+    socialThanks: "R\u1ea5t vui \u0111\u01b0\u1ee3c gi\u00fap b\u1ea1n! \ud83d\ude0a",
+    socialThanksBig: "Kh\u00f4ng c\u00f3 g\u00ec! \ud83d\ude0a Ch\u00fang t\u00f4i lu\u00f4n \u1edf \u0111\u00e2y khi b\u1ea1n c\u1ea7n h\u1ed7 tr\u1ee3.",
+    socialReciprocal: "L\u00fac n\u00e0o c\u0169ng s\u1eb5n s\u00e0ng! \ud83d\ude0a Ch\u00fac b\u1ea1n m\u1ed9t ng\u00e0y t\u1ed1t l\u00e0nh.",
+    socialClosing: "\u0110\u00e3 r\u00f5. T\u00f4i \u1edf \u0111\u00e2y b\u1ea5t c\u1ee9 khi n\u00e0o b\u1ea1n c\u1ea7n. \ud83d\ude0a",
+    reassure: "\u0110\u00fang v\u1eady - theo th\u00f4ng tin t\u00f4i c\u00f3 th\u00ec \u0111i\u1ec1u \u0111\u00f3 ch\u00ednh x\u00e1c. B\u1ea1n c\u00f3 mu\u1ed1n bi\u1ebft chi ti\u1ebft h\u01a1n kh\u00f4ng?",
+    depositIntro: "T\u00f4i c\u00f3 th\u1ec3 h\u1ed7 tr\u1ee3 vi\u1ec7c n\u00e0y. B\u1ea1n \u0111\u00e3 c\u00f3 USDT (TRC20) trong v\u00ed c\u1ee7a m\u00ecnh ch\u01b0a, hay mu\u1ed1n \u0111\u01b0\u1ee3c h\u01b0\u1edbng d\u1eabn mua tr\u01b0\u1edbc?",
+    depositWantHelpQuestion: "B\u1ea1n c\u00f3 mu\u1ed1n \u0111\u01b0\u1ee3c h\u01b0\u1edbng d\u1eabn kho\u1ea3n n\u1ea1p \u0111\u1ea7u ti\u00ean kh\u00f4ng?",
+    depositNeedCrypto: "Kh\u00f4ng v\u1ea5n \u0111\u1ec1 g\u00ec - b\u1ea1n c\u00f3 th\u1ec3 mua USDT qua m\u1ed9t d\u1ecbch v\u1ee5 b\u00ean th\u1ee9 ba \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3, sau \u0111\u00f3 g\u1eedi \u0111\u1ebfn \u0111\u1ecba ch\u1ec9 n\u1ea1p ti\u1ec1n Kalderix c\u1ee7a b\u1ea1n. T\u00ednh kh\u1ea3 d\u1ee5ng, ph\u01b0\u01a1ng th\u1ee9c thanh to\u00e1n v\u00e0 ph\u00ed ph\u1ee5 thu\u1ed9c v\u00e0o qu\u1ed1c gia c\u1ee7a b\u1ea1n v\u00e0 nh\u00e0 cung c\u1ea5p.",
+    depositHaveCrypto: "T\u1ed1t l\u1eafm. H\u00e3y m\u1edf m\u1ee5c N\u1ea1p ti\u1ec1n trong \u1ee9ng d\u1ee5ng, nh\u1eadp s\u1ed1 ti\u1ec1n v\u00e0 g\u1eedi USDT tr\u00ean m\u1ea1ng TRON (TRC20) \u0111\u1ebfn \u0111\u00fang \u0111\u1ecba ch\u1ec9 hi\u1ec3n th\u1ecb. Kho\u1ea3n n\u1ea1p \u0111\u01b0\u1ee3c ph\u00e1t hi\u1ec7n t\u1ef1 \u0111\u1ed9ng sau khi m\u1ea1ng x\u00e1c nh\u1eadn.",
+    depositMethodPrompt: "B\u1ea1n mu\u1ed1n xem h\u01b0\u1edbng d\u1eabn cho ph\u01b0\u01a1ng th\u1ee9c n\u00e0o: Paybis, Transak hay Trust Wallet?",
+    depositMethodPromptAgain: "B\u1ea1n ch\u1ec9 c\u1ea7n cho t\u00f4i bi\u1ebft ph\u01b0\u01a1ng th\u1ee9c b\u1ea1n mu\u1ed1n d\u00f9ng: Paybis, Transak hay Trust Wallet.",
+    depositTutorialLink: "H\u01b0\u1edbng d\u1eabn n\u1ea1p ti\u1ec1n qua {{method}}: {{url}}",
+    tutorialHow: "H\u00e3y m\u1edf li\u00ean k\u1ebft h\u01b0\u1edbng d\u1eabn \u1edf tr\u00ean v\u00e0 l\u00e0m theo c\u00e1c b\u01b0\u1edbc cho ph\u01b0\u01a1ng th\u1ee9c b\u1ea1n \u0111\u00e3 ch\u1ecdn. N\u1ebfu b\u01b0\u1edbc n\u00e0o ch\u01b0a r\u00f5, h\u00e3y cho t\u00f4i bi\u1ebft v\u00e0 t\u00f4i s\u1ebd gi\u1ea3i th\u00edch.",
+    depositTutorialFollowUp: "H\u00e3y l\u00e0m theo c\u00e1c b\u01b0\u1edbc trong h\u01b0\u1edbng d\u1eabn v\u00e0 cho t\u00f4i bi\u1ebft n\u1ebfu b\u1ea1n g\u1eb7p kh\u00f3 kh\u0103n.",
+    depositAfterAck: "T\u1ed1t l\u1eafm. Sau khi \u0111\u00e3 g\u1eedi ti\u1ec1n, h\u00e3y nh\u1eafn \"xong\" v\u00e0 t\u00f4i s\u1ebd h\u01b0\u1edbng d\u1eabn b\u01b0\u1edbc ti\u1ebfp theo.",
+    depositCompletedAskTransfer: "Tuy\u1ec7t v\u1eddi! B\u1ea1n \u0111\u00e3 chuy\u1ec3n th\u00e0nh c\u00f4ng ti\u1ec1n \u0111\u1ebfn \u0111\u1ecba ch\u1ec9 n\u1ea1p ti\u1ec1n Kalderix c\u1ee7a m\u00ecnh ch\u01b0a?",
+    depositTransferNo: "Kh\u00f4ng sao - b\u1ea1n c\u1ee9 t\u1eeb t\u1eeb. T\u00f4i \u1edf \u0111\u00e2y khi b\u1ea1n s\u1eb5n s\u00e0ng. B\u1ea1n c\u00f3 mu\u1ed1n xem l\u1ea1i h\u01b0\u1edbng d\u1eabn {{method}} kh\u00f4ng?",
+    depositTransferNoGeneric: "Kh\u00f4ng sao - b\u1ea1n c\u1ee9 t\u1eeb t\u1eeb. T\u00f4i \u1edf \u0111\u00e2y khi b\u1ea1n s\u1eb5n s\u00e0ng. B\u1ea1n c\u00f3 mu\u1ed1n xem l\u1ea1i h\u01b0\u1edbng d\u1eabn n\u1ea1p ti\u1ec1n kh\u00f4ng?",
+    depositTransferYes: "T\u1ed1t l\u1eafm. Kho\u1ea3n n\u1ea1p th\u01b0\u1eddng \u0111\u01b0\u1ee3c ph\u00e1t hi\u1ec7n t\u1ef1 \u0111\u1ed9ng sau khi m\u1ea1ng x\u00e1c nh\u1eadn. Kho\u1ea3n n\u1ea1p \u0111\u00e3 hi\u1ec3n th\u1ecb trong s\u1ed1 d\u01b0 Live c\u1ee7a b\u1ea1n ch\u01b0a?",
+    depositCreditedQuestion: "Kho\u1ea3n n\u1ea1p \u0111\u00e3 hi\u1ec3n th\u1ecb trong s\u1ed1 d\u01b0 Live c\u1ee7a b\u1ea1n ch\u01b0a?",
+    depositCreditedYes: "T\u1ed1t l\u1eafm. N\u1ebfu kho\u1ea3n n\u1ea1p \u0111\u00e3 hi\u1ec3n th\u1ecb trong s\u1ed1 d\u01b0 Live, b\u1ea1n \u0111\u00e3 s\u1eb5n s\u00e0ng giao d\u1ecbch \u1edf Ch\u1ebf \u0111\u1ed9 Live. N\u1ebfu ch\u01b0a th\u1ea5y, h\u00e3y nh\u1eafn \"nh\u00e2n vi\u00ean\" v\u00e0 \u0111\u1ed9i ng\u0169 c\u1ee7a ch\u00fang t\u00f4i s\u1ebd ki\u1ec3m tra gi\u00fap b\u1ea1n.",
+    depositCreditedNo: "C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 ki\u1ec3m tra. Kho\u1ea3n n\u1ea1p th\u01b0\u1eddng \u0111\u01b0\u1ee3c x\u00e1c nh\u1eadn trong v\u00e0i ph\u00fat. H\u00e3y gi\u1eef m\u00e3 tham chi\u1ebfu h\u00f3a \u0111\u01a1n v\u00e0 kh\u00f4ng g\u1eedi thanh to\u00e1n hai l\u1ea7n. N\u1ebfu v\u1eabn ch\u01b0a th\u1ea5y, h\u00e3y nh\u1eafn \"nh\u00e2n vi\u00ean\" v\u00e0 \u0111\u1ed9i ng\u0169 c\u1ee7a ch\u00fang t\u00f4i s\u1ebd ki\u1ec3m tra gi\u00fap b\u1ea1n.",
+    withdrawIntro: "T\u00f4i c\u00f3 th\u1ec3 h\u1ed7 tr\u1ee3 v\u1ec1 r\u00fat ti\u1ec1n. B\u1ea1n t\u1ea1o y\u00eau c\u1ea7u r\u00fat t\u1eeb s\u1ed1 d\u01b0 Live v\u1ec1 \u0111\u1ecba ch\u1ec9 v\u00ed c\u1ee7a m\u00ecnh, y\u00eau c\u1ea7u s\u1ebd hi\u1ec3n th\u1ecb \u1edf tr\u1ea1ng th\u00e1i \u0111ang ch\u1edd trong l\u1ecbch s\u1eed khi \u0111\u01b0\u1ee3c x\u1eed l\u00fd.",
+    withdrawTiming: "Vi\u1ec7c r\u00fat ti\u1ec1n th\u01b0\u1eddng ho\u00e0n t\u1ea5t trong v\u00f2ng 15-30 ph\u00fat. B\u1ea1n c\u00f3 th\u1ec3 theo d\u00f5i tr\u1ea1ng th\u00e1i trong nh\u1eadt k\u00fd giao d\u1ecbch.",
+    withdrawHelpPrompt: "B\u1ea1n c\u00f3 mu\u1ed1n \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3 m\u1ed9t v\u1ea5n \u0111\u1ec1 r\u00fat ti\u1ec1n c\u1ee5 th\u1ec3 kh\u00f4ng?",
+    trustIntro: "C\u00e2u h\u1ecfi r\u1ea5t hay! \ud83d\ude0a Vi\u1ec7c t\u00ecm hi\u1ec3u k\u1ef9 v\u1ec1 m\u1ed9t n\u1ec1n t\u1ea3ng tr\u01b0\u1edbc khi b\u1eaft \u0111\u1ea7u lu\u00f4n l\u00e0 \u0111i\u1ec1u t\u1ed1t.",
+    trustWhatWeDo: "Kalderix l\u00e0 m\u1ed9t doanh nghi\u1ec7p \u0111\u00e3 \u0111\u0103ng k\u00fd, v\u1eadn h\u00e0nh n\u1ec1n t\u1ea3ng ch\u00eanh l\u1ec7ch gi\u00e1 \u0111a t\u00e0i s\u1ea3n t\u1ef1 \u0111\u1ed9ng, \u0111\u01b0\u1ee3c thi\u1ebft k\u1ebf \u0111\u1ec3 nh\u1eadn di\u1ec7n c\u01a1 h\u1ed9i giao d\u1ecbch ph\u00e1t sinh t\u1eeb ch\u00eanh l\u1ec7ch gi\u00e1 gi\u1eefa c\u00e1c s\u00e0n \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3.",
+    trustExploreIntro: "D\u01b0\u1edbi \u0111\u00e2y l\u00e0 v\u00e0i \u0111i\u1ec1u b\u1ea1n c\u00f3 th\u1ec3 t\u00ecm hi\u1ec3u:",
+    trustPoints: "\u2705 Doanh nghi\u1ec7p \u0111\u00e3 \u0111\u0103ng k\u00fd: Kalderix c\u00f3 th\u00f4ng tin \u0111\u0103ng k\u00fd doanh nghi\u1ec7p ch\u00ednh th\u1ee9c \u0111\u1ec3 b\u1ea1n xem v\u00e0 x\u00e1c minh.\n\u2705 D\u00f9ng th\u1eed Ch\u1ebf \u0111\u1ed9 Demo: Kh\u00e1m ph\u00e1 c\u00e1ch n\u1ec1n t\u1ea3ng ho\u1ea1t \u0111\u1ed9ng b\u1eb1ng ti\u1ec1n m\u00f4 ph\u1ecfng tr\u01b0\u1edbc khi chuy\u1ec3n sang Ch\u1ebf \u0111\u1ed9 Live.\n\u2705 T\u00ecm hi\u1ec3u c\u00e1ch ho\u1ea1t \u0111\u1ed9ng: Ch\u00fang t\u00f4i c\u00f3 gi\u1ea3i th\u00edch v\u00e0 video h\u01b0\u1edbng d\u1eabn \u0111\u1ec3 b\u1ea1n l\u00e0m quen v\u1edbi n\u1ec1n t\u1ea3ng.\n\u2705 B\u1eaft \u0111\u1ea7u d\u1ec5 d\u00e0ng: \u0110\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 lu\u00f4n s\u1eb5n s\u00e0ng h\u01b0\u1edbng d\u1eabn b\u1ea1n \u0111\u0103ng k\u00fd, n\u1ea1p ti\u1ec1n v\u00e0 s\u1eed d\u1ee5ng n\u1ec1n t\u1ea3ng.",
+    trustLinksIntro: "B\u1ea1n c\u00f3 th\u1ec3 xem c\u00e1c trang ch\u00ednh th\u1ee9c c\u1ee7a ch\u00fang t\u00f4i t\u1ea1i \u0111\u00e2y:",
+    trustLinks: "\ud83d\udcc4 \u0110\u0103ng k\u00fd doanh nghi\u1ec7p:\nhttps://arbitrix.pro/business-registration\n\n\ud83c\udfa5 C\u00e1ch Kalderix ho\u1ea1t \u0111\u1ed9ng:\nhttps://arbitrix.pro/how-it-works",
+    trustClose: "Ch\u00fang t\u00f4i r\u1ea5t vui \u0111\u01b0\u1ee3c gi\u00fap b\u1ea1n hi\u1ec3u r\u00f5 m\u1ecdi th\u1ee9 v\u00e0 l\u00e0m quen v\u1edbi n\u1ec1n t\u1ea3ng.",
+    trustSupportLine: "B\u1ea1n c\u0169ng c\u00f3 th\u1ec3 nh\u1eafn \"nh\u00e2n vi\u00ean\" b\u1ea5t c\u1ee9 l\u00fac n\u00e0o \u0111\u1ec3 m\u1ed9t th\u00e0nh vi\u00ean \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 ti\u1ebfp nh\u1eadn t\u1ea1i \u0111\u00e2y.",
+    trustQuestion: "B\u1ea1n c\u00f3 mu\u1ed1n xem h\u01b0\u1edbng d\u1eabn nhanh v\u1ec1 c\u00e1ch Kalderix ho\u1ea1t \u0111\u1ed9ng kh\u00f4ng? \ud83d\ude0a",
+    trustVerify: "Th\u00f4ng tin \u0111\u0103ng k\u00fd c\u1ee7a ch\u00fang t\u00f4i \u0111\u01b0\u1ee3c c\u00f4ng b\u1ed1 t\u1ea1i \u0111\u00e2y: https://arbitrix.pro/business-registration\n\nTrang n\u00e0y cho th\u1ea5y Kalderix \u0111\u01b0\u1ee3c v\u1eadn h\u00e0nh b\u1edfi Arbitrix Trading, \u0111\u00e3 \u0111\u0103ng k\u00fd v\u1edbi Ph\u00f2ng Th\u01b0\u01a1ng m\u1ea1i H\u00e0 Lan (KVK) v\u1edbi s\u1ed1 KVK 72923513. B\u1ea1n c\u00f3 th\u1ec3 m\u1edf gi\u1ea5y ch\u1ee9ng nh\u1eadn \u0111\u0103ng k\u00fd tr\u00ean trang \u0111\u00f3.",
+    trustCertificate: "Gi\u1ea5y ch\u1ee9ng nh\u1eadn \u0111\u0103ng k\u00fd n\u1eb1m tr\u00ean c\u00f9ng trang \u0111\u00f3 - h\u00e3y m\u1edf \u0111\u1ec3 xem to\u00e0n m\u00e0n h\u00ecnh ho\u1eb7c t\u1ea3i v\u1ec1. T\u00f4i kh\u00f4ng th\u1ec3 g\u1eedi t\u00e0i li\u1ec7u qua khung chat n\u00e0y, nh\u01b0ng n\u1ebfu b\u1ea1n c\u1ea7n b\u1ea3n ch\u00ednh th\u1ee9c, \u0111\u1ed9i ng\u0169 c\u1ee7a ch\u00fang t\u00f4i c\u00f3 th\u1ec3 h\u1ed7 tr\u1ee3 - h\u00e3y nh\u1eafn \"nh\u00e2n vi\u00ean\".",
+    trustLimits: "T\u00f4i kh\u00f4ng c\u00f3 th\u00f4ng tin chi ti\u1ebft h\u01a1n nh\u1eefng g\u00ec \u0111\u01b0\u1ee3c c\u00f4ng b\u1ed1 tr\u00ean c\u00e1c trang ch\u00ednh th\u1ee9c, v\u00e0 t\u00f4i kh\u00f4ng mu\u1ed1n \u0111o\u00e1n. N\u1ebfu b\u1ea1n mu\u1ed1n, t\u00f4i c\u00f3 th\u1ec3 nh\u1edd \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 - h\u00e3y nh\u1eafn \"nh\u00e2n vi\u00ean\".",
+    platformIntro: "Kalderix l\u00e0 n\u1ec1n t\u1ea3ng ch\u00eanh l\u1ec7ch gi\u00e1 \u0111a t\u00e0i s\u1ea3n t\u1ef1 \u0111\u1ed9ng. N\u1ec1n t\u1ea3ng nh\u1eadn di\u1ec7n ch\u00eanh l\u1ec7ch gi\u00e1 c\u1ee7a c\u00f9ng m\u1ed9t t\u00e0i s\u1ea3n gi\u1eefa c\u00e1c s\u00e0n \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3 v\u00e0 t\u1ef1 \u0111\u1ed9ng th\u1ef1c hi\u1ec7n c\u00e1c l\u1ec7nh t\u1eadn d\u1ee5ng ch\u00eanh l\u1ec7ch \u0111\u00f3.",
+    platformBullets: "\u2022 Ch\u1ebf \u0111\u1ed9 Demo: kh\u00e1m ph\u00e1 n\u1ec1n t\u1ea3ng b\u1eb1ng ti\u1ec1n m\u00f4 ph\u1ecfng - kh\u00f4ng c\u1ea7n n\u1ea1p ti\u1ec1n.\n\u2022 Ch\u1ebf \u0111\u1ed9 Live: giao d\u1ecbch b\u1eb1ng ti\u1ec1n th\u1eadt sau khi n\u1ea1p t\u1ed1i thi\u1ec3u $50.\n\u2022 T\u1ef1 \u0111\u1ed9ng h\u00f3a: bot ch\u1ea1y chi\u1ebfn l\u01b0\u1ee3c thay b\u1ea1n v\u00e0 b\u1ea1n theo d\u00f5i k\u1ebft qu\u1ea3 trong b\u1ea3ng \u0111i\u1ec1u khi\u1ec3n.",
+    platformLink: "Xem c\u00e1ch ho\u1ea1t \u0111\u1ed9ng k\u00e8m video h\u01b0\u1edbng d\u1eabn: https://arbitrix.pro/how-it-works",
+    platformQuestion: "B\u1ea1n c\u00f3 mu\u1ed1n bi\u1ebft c\u00e1ch b\u1eaft \u0111\u1ea7u kh\u00f4ng?",
+    earningsIntro: "L\u1ee3i nhu\u1eadn giao d\u1ecbch thay \u0111\u1ed5i t\u00f9y theo \u0111i\u1ec1u ki\u1ec7n th\u1ecb tr\u01b0\u1eddng v\u00e0 c\u01a1 h\u1ed9i ch\u00eanh l\u1ec7ch gi\u00e1 hi\u1ec7n c\u00f3. Kh\u00f4ng c\u00f3 thu nh\u1eadp h\u00e0ng ng\u00e0y c\u1ed1 \u0111\u1ecbnh v\u00e0 kh\u00f4ng \u0111\u1ea3m b\u1ea3o l\u1ee3i nhu\u1eadn.",
+    earningsVaries: "Kalderix nh\u1eadn di\u1ec7n c\u01a1 h\u1ed9i gi\u1eefa c\u00e1c s\u00e0n \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3 v\u00e0 t\u1ef1 \u0111\u1ed9ng h\u00f3a giao d\u1ecbch, nh\u01b0ng k\u1ebft qu\u1ea3 th\u1ef1c t\u1ebf c\u00f3 th\u1ec3 kh\u00e1c nhau. Giao d\u1ecbch c\u00f3 r\u1ee7i ro - b\u1ea1n c\u00f3 th\u1ec3 m\u1ea5t ti\u1ec1n c\u0169ng nh\u01b0 c\u00f3 l\u00e3i.",
+    earningsDemo: "B\u1ea1n c\u00f3 th\u1ec3 kh\u00e1m ph\u00e1 n\u1ec1n t\u1ea3ng \u1edf Ch\u1ebf \u0111\u1ed9 Demo b\u1eb1ng ti\u1ec1n m\u00f4 ph\u1ecfng tr\u01b0\u1edbc khi quy\u1ebft \u0111\u1ecbnh d\u00f9ng Ch\u1ebf \u0111\u1ed9 Live.",
+    earningsQuestion: "B\u1ea1n c\u00f3 mu\u1ed1n t\u00f4i h\u01b0\u1edbng d\u1eabn c\u00e1ch n\u1ec1n t\u1ea3ng ho\u1ea1t \u0111\u1ed9ng kh\u00f4ng?",
+    guideOfferQuestion: "B\u1ea1n c\u00f3 mu\u1ed1n xem h\u01b0\u1edbng d\u1eabn nhanh v\u1ec1 c\u00e1ch Kalderix ho\u1ea1t \u0111\u1ed9ng kh\u00f4ng?",
+    withdrawChecked: "\u0110\u01b0\u1ee3c nh\u00e9! \ud83d\ude0a N\u1ebfu kho\u1ea3n r\u00fat c\u1ee7a b\u1ea1n \u0111ang hi\u1ec3n th\u1ecb l\u00e0 ho\u00e0n th\u00e0nh v\u00e0 ti\u1ec1n \u0111\u00e3 v\u1ec1, b\u1ea1n \u0111\u00e3 xong. N\u1ebfu v\u1eabn \u0111ang ch\u1edd ho\u1eb7c b\u1ea1n ch\u01b0a nh\u1eadn \u0111\u01b0\u1ee3c ti\u1ec1n, h\u00e3y cho t\u00f4i bi\u1ebft \u0111\u1ec3 t\u00f4i gi\u00fap b\u1ea1n ki\u1ec3m tra b\u01b0\u1edbc ti\u1ebfp theo.",
+    withdrawArrived: "C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 x\u00e1c nh\u1eadn. T\u00f4i r\u1ea5t vui v\u00ec ti\u1ec1n \u0111\u00e3 v\u1ec1. N\u1ebfu c\u00f3 vi\u1ec7c g\u00ec kh\u00e1c, b\u1ea1n ch\u1ec9 c\u1ea7n nh\u1eafn tin \u1edf \u0111\u00e2y.",
+    withdrawStillPending: "C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 ki\u1ec3m tra. Vi\u1ec7c r\u00fat ti\u1ec1n th\u01b0\u1eddng ho\u00e0n t\u1ea5t trong v\u00f2ng 15-30 ph\u00fat sau khi y\u00eau c\u1ea7u. N\u1ebfu sau \u0111\u00f3 v\u1eabn \u0111ang ch\u1edd, t\u00f4i c\u00f3 th\u1ec3 chuy\u1ec3n cho \u0111\u1ed9i ng\u0169 c\u1ee7a ch\u00fang t\u00f4i - h\u1ecd c\u00f3 th\u1ec3 ki\u1ec3m tra b\u1eb1ng m\u00e3 tham chi\u1ebfu trong l\u1ecbch s\u1eed c\u1ee7a b\u1ea1n.",
+    btnBusiness: "\ud83d\udcc4 \u0110\u0103ng k\u00fd doanh nghi\u1ec7p",
+    btnHowItWorks: "\ud83c\udfa5 C\u00e1ch Kalderix ho\u1ea1t \u0111\u1ed9ng",
+    onboardCreateAccount: "B\u1ea1n c\u00f3 th\u1ec3 t\u1ea1o t\u00e0i kho\u1ea3n tr\u00ean trang kalderix.co - ch\u1ec9 m\u1ea5t kho\u1ea3ng m\u1ed9t ph\u00fat.",
+    onboardRegisteredQuestion: "B\u1ea1n \u0111\u00e3 t\u1ea1o t\u00e0i kho\u1ea3n Kalderix ch\u01b0a?",
+    onboardRegisteredYes: "T\u1ed1t l\u1eafm. B\u1ea1n \u0111\u00e3 th\u1ef1c hi\u1ec7n kho\u1ea3n n\u1ea1p \u0111\u1ea7u ti\u00ean ch\u01b0a?",
+    onboardRegisteredNo: "Kh\u00f4ng v\u1ea5n \u0111\u1ec1 g\u00ec. B\u1ea1n c\u00f3 th\u1ec3 t\u1ea1o t\u00e0i kho\u1ea3n tr\u00ean trang Kalderix v\u00e0 d\u00f9ng th\u1eed Ch\u1ebf \u0111\u1ed9 Demo tr\u01b0\u1edbc n\u1ebfu mu\u1ed1n. B\u1ea1n c\u00f3 mu\u1ed1n \u0111\u01b0\u1ee3c h\u01b0\u1edbng d\u1eabn kho\u1ea3n n\u1ea1p \u0111\u1ea7u ti\u00ean kh\u00f4ng?",
+    onboardDepositedQuestion: "B\u1ea1n \u0111\u00e3 th\u1ef1c hi\u1ec7n kho\u1ea3n n\u1ea1p \u0111\u1ea7u ti\u00ean ch\u01b0a?",
+    onboardDepositedYes: "T\u1ed1t l\u1eafm. Kho\u1ea3n n\u1ea1p \u0111\u00e3 hi\u1ec3n th\u1ecb trong s\u1ed1 d\u01b0 Live c\u1ee7a b\u1ea1n ch\u01b0a?",
+    onboardDepositedNo: "Kh\u00f4ng v\u1ea5n \u0111\u1ec1 g\u00ec - t\u00f4i c\u00f3 th\u1ec3 h\u01b0\u1edbng d\u1eabn b\u1ea1n n\u1ea1p ti\u1ec1n. B\u1ea1n \u0111\u00e3 c\u00f3 USDT (TRC20) ch\u01b0a, hay mu\u1ed1n \u0111\u01b0\u1ee3c h\u01b0\u1edbng d\u1eabn mua tr\u01b0\u1edbc?",
+    partnerOffer: "T\u00f4i c\u0169ng c\u00f3 th\u1ec3 gi\u1edbi thi\u1ec7u ch\u01b0\u01a1ng tr\u00ecnh \u0111\u1ed1i t\u00e1c: b\u1ea1n nh\u1eadn 20% kho\u1ea3n n\u1ea1p \u0111\u1ee7 \u0111i\u1ec1u ki\u1ec7n \u0111\u1ea7u ti\u00ean c\u1ee7a m\u1ed7i ng\u01b0\u1eddi b\u1ea1n gi\u1edbi thi\u1ec7u - th\u01b0\u1edfng m\u1ed9t l\u1ea7n, kh\u00f4ng c\u00f3 hoa h\u1ed3ng \u0111\u1ecbnh k\u1ef3. B\u1ea1n c\u00f3 mu\u1ed1n t\u00ecm hi\u1ec3u th\u00eam kh\u00f4ng?",
+    partnerHow: "H\u00e3y m\u1edf m\u1ee5c Gi\u1edbi thi\u1ec7u trong t\u00e0i kho\u1ea3n \u0111\u1ec3 l\u1ea5y li\u00ean k\u1ebft v\u00e0 m\u00e3 gi\u1edbi thi\u1ec7u c\u1ee7a b\u1ea1n. Chia s\u1ebb ch\u00fang v\u1edbi nh\u1eefng ng\u01b0\u1eddi mu\u1ed1n d\u00f9ng th\u1eed Kalderix.",
+    partnerDecline: "Kh\u00f4ng v\u1ea5n \u0111\u1ec1 g\u00ec. B\u1ea1n c\u00f3 c\u1ea7n t\u00f4i h\u1ed7 tr\u1ee3 th\u00eam \u0111i\u1ec1u g\u00ec kh\u00f4ng?",
+    help: "H\u1ed7 tr\u1ee3 Kalderix\n\nH\u00e3y g\u1eedi c\u00e2u h\u1ecfi d\u01b0\u1edbi d\u1ea1ng tin nh\u1eafn th\u01b0\u1eddng v\u00e0 nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 s\u1ebd tr\u1ea3 l\u1eddi t\u1ea1i \u0111\u00e2y.\n/language - \u0111\u1ed5i ng\u00f4n ng\u1eef\n/escalate - y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3\n/subscribe - nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c trong chat n\u00e0y\n/unsubscribe - ng\u1eebng nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c\n/tutorial - m\u1edf h\u01b0\u1edbng d\u1eabn n\u1ea1p v\u00e0 r\u00fat ti\u1ec1n\n/progress - xem b\u1ea1n \u0111ang \u1edf \u0111\u00e2u trong chat n\u00e0y\n/next - b\u01b0\u1edbc ti\u1ebfp theo\n/chatid - hi\u1ec3n th\u1ecb ID chat n\u00e0y\n/unlink - ng\u1eaft k\u1ebft n\u1ed1i chat n\u00e0y kh\u1ecfi t\u00e0i kho\u1ea3n Kalderix",
+    tutorialMenu: "D\u01b0\u1edbi \u0111\u00e2y l\u00e0 c\u00e1c h\u01b0\u1edbng d\u1eabn \u0111\u00e3 \u0111\u01b0\u1ee3c duy\u1ec7t. H\u00e3y m\u1edf h\u01b0\u1edbng d\u1eabn ph\u00f9 h\u1ee3p v\u1edbi c\u00e1ch b\u1ea1n mu\u1ed1n n\u1ea1p ti\u1ec1n:",
+    progressTitle: "Trong chat n\u00e0y \u0111\u1ebfn hi\u1ec7n t\u1ea1i:",
+    progressWaiting: "\u0110ang ch\u1edd:",
+    progressMethod: "Ph\u01b0\u01a1ng th\u1ee9c n\u1ea1p ti\u1ec1n: {{method}}",
+    progressEmpty: "Hi\u1ec7n ch\u01b0a c\u00f3 n\u1ed9i dung n\u00e0o \u0111ang th\u1ef1c hi\u1ec7n trong chat n\u00e0y. H\u00e3y h\u1ecfi t\u00f4i v\u1ec1 n\u1ea1p ti\u1ec1n, r\u00fat ti\u1ec1n, ch\u01b0\u01a1ng tr\u00ecnh \u0111\u1ed1i t\u00e1c ho\u1eb7c y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3.",
+    nextStepTitle: "B\u01b0\u1edbc ti\u1ebfp theo c\u1ee7a b\u1ea1n:",
+    nextTopics: "B\u1ea1n mu\u1ed1n l\u00e0m g\u00ec ti\u1ebfp theo? H\u00e3y cho t\u00f4i bi\u1ebft v\u1ec1 n\u1ea1p ti\u1ec1n, r\u00fat ti\u1ec1n, ch\u01b0\u01a1ng tr\u00ecnh \u0111\u1ed1i t\u00e1c ho\u1eb7c y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3.",
+    acknowledgement: "C\u1ea3m \u01a1n b\u1ea1n \u0111\u00e3 li\u00ean h\u1ec7 H\u1ed7 tr\u1ee3 Kalderix. H\u00e3y m\u00f4 t\u1ea3 v\u1ea5n \u0111\u1ec1 c\u1ee7a b\u1ea1n v\u00e0 nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 s\u1ebd gi\u00fap b\u1ea1n t\u1ea1i \u0111\u00e2y. B\u1ea1n c\u0169ng c\u00f3 th\u1ec3 d\u00f9ng /language \u0111\u1ec3 \u0111\u1ed5i ng\u00f4n ng\u1eef ho\u1eb7c /escalate \u0111\u1ec3 y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3.",
+    tutorialCaption: "B\u1ea1n mu\u1ed1n xem video? \u0110\u00e2y l\u00e0 \u0111o\u1ea1n h\u01b0\u1edbng d\u1eabn ng\u1eafn v\u1ec1 quy tr\u00ecnh n\u1ea1p ti\u1ec1n.",
+    escalationAck: "Y\u00eau c\u1ea7u c\u1ee7a b\u1ea1n \u0111\u00e3 \u0111\u01b0\u1ee3c chuy\u1ec3n \u0111\u1ebfn nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3. M\u1ed9t th\u00e0nh vi\u00ean c\u1ee7a \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 s\u1ebd theo d\u00f5i trong chat n\u00e0y.",
+    textOnly: "Vui l\u00f2ng g\u1eedi tin nh\u1eafn v\u0103n b\u1ea3n \u0111\u1ec3 \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 c\u00f3 th\u1ec3 gi\u00fap b\u1ea1n.",
+    chatId: "ID chat c\u1ee7a b\u1ea1n l\u00e0: {{id}}",
+    subscribeSet: "B\u1ea1n \u0111\u00e3 \u0111\u0103ng k\u00fd nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c trong chat n\u00e0y. G\u1eedi /unsubscribe b\u1ea5t c\u1ee9 l\u00fac n\u00e0o \u0111\u1ec3 ng\u1eebng nh\u1eadn. Ph\u1ea3n h\u1ed3i h\u1ed7 tr\u1ee3 trong chat n\u00e0y kh\u00f4ng b\u1ecb \u1ea3nh h\u01b0\u1edfng.",
+    unsubscribeSet: "B\u1ea1n \u0111\u00e3 ng\u1eebng nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c. Ph\u1ea3n h\u1ed3i h\u1ed7 tr\u1ee3 trong chat n\u00e0y kh\u00f4ng b\u1ecb \u1ea3nh h\u01b0\u1edfng.",
+    subscribeUnavailable: "Hi\u1ec7n ch\u01b0a th\u1ec3 nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c. Cu\u1ed9c tr\u00f2 chuy\u1ec7n h\u1ed7 tr\u1ee3 c\u1ee7a b\u1ea1n kh\u00f4ng b\u1ecb \u1ea3nh h\u01b0\u1edfng.",
+    linkSuccess: "\u0110\u00e3 k\u1ebft n\u1ed1i. Chat n\u00e0y hi\u1ec7n \u0111\u01b0\u1ee3c li\u00ean k\u1ebft v\u1edbi t\u00e0i kho\u1ea3n Kalderix c\u1ee7a b\u1ea1n. D\u00f9ng /unlink b\u1ea5t c\u1ee9 l\u00fac n\u00e0o \u0111\u1ec3 ng\u1eaft k\u1ebft n\u1ed1i. Vi\u1ec7c li\u00ean k\u1ebft kh\u00f4ng \u0111\u0103ng k\u00fd b\u1ea1n nh\u1eadn tin nh\u1eafn marketing - h\u00e3y g\u1eedi /subscribe n\u1ebfu b\u1ea1n mu\u1ed1n nh\u1eadn c\u1eadp nh\u1eadt \u0111\u1ed1i t\u00e1c.",
+    linkAlready: "Chat n\u00e0y \u0111\u00e3 \u0111\u01b0\u1ee3c li\u00ean k\u1ebft v\u1edbi t\u00e0i kho\u1ea3n Kalderix c\u1ee7a b\u1ea1n. Kh\u00f4ng c\u00f3 g\u00ec thay \u0111\u1ed5i.",
+    linkInvalid: "Li\u00ean k\u1ebft k\u1ebft n\u1ed1i n\u00e0y kh\u00f4ng h\u1ee3p l\u1ec7 ho\u1eb7c \u0111\u00e3 h\u1ebft h\u1ea1n. Vui l\u00f2ng t\u1ea1o li\u00ean k\u1ebft m\u1edbi t\u1eeb b\u1ea3ng \u0111i\u1ec1u khi\u1ec3n Kalderix c\u1ee7a b\u1ea1n.",
+    linkChatTaken: "T\u00e0i kho\u1ea3n Telegram n\u00e0y \u0111\u00e3 \u0111\u01b0\u1ee3c k\u1ebft n\u1ed1i v\u1edbi m\u1ed9t t\u00e0i kho\u1ea3n Kalderix kh\u00e1c. H\u00e3y g\u1eedi /unlink \u0111\u1ec3 ng\u1eaft k\u1ebft n\u1ed1i tr\u01b0\u1edbc, sau \u0111\u00f3 t\u1ea1o li\u00ean k\u1ebft m\u1edbi t\u1eeb \u0111\u00fang t\u00e0i kho\u1ea3n.",
+    linkAccountBusy: "T\u00e0i kho\u1ea3n Kalderix c\u1ee7a b\u1ea1n \u0111\u00e3 \u0111\u01b0\u1ee3c k\u1ebft n\u1ed1i v\u1edbi m\u1ed9t chat Telegram kh\u00e1c. H\u00e3y ng\u1eaft k\u1ebft n\u1ed1i t\u1eeb b\u1ea3ng \u0111i\u1ec1u khi\u1ec3n tr\u01b0\u1edbc, sau \u0111\u00f3 t\u1ea1o li\u00ean k\u1ebft m\u1edbi t\u1eeb \u0111\u00fang t\u00e0i kho\u1ea3n.",
+    linkRateLimited: "Qu\u00e1 nhi\u1ec1u l\u1ea7n th\u1eed k\u1ebft n\u1ed1i. Vui l\u00f2ng \u0111\u1ee3i v\u00e0i ph\u00fat v\u00e0 th\u1eed l\u1ea1i.",
+    linkUnavailable: "T\u00ednh n\u0103ng li\u00ean k\u1ebft t\u00e0i kho\u1ea3n t\u1ea1m th\u1eddi kh\u00f4ng kh\u1ea3 d\u1ee5ng. Vui l\u00f2ng th\u1eed l\u1ea1i sau.",
+    unlinkRemoved: "\u0110\u00e3 ng\u1eaft k\u1ebft n\u1ed1i. Chat n\u00e0y kh\u00f4ng c\u00f2n li\u00ean k\u1ebft v\u1edbi t\u00e0i kho\u1ea3n Kalderix.",
+    unlinkNotLinked: "Chat n\u00e0y ch\u01b0a \u0111\u01b0\u1ee3c li\u00ean k\u1ebft v\u1edbi t\u00e0i kho\u1ea3n Kalderix.",
+    unlinkUnavailable: "T\u00ednh n\u0103ng ng\u1eaft k\u1ebft n\u1ed1i t\u1ea1m th\u1eddi kh\u00f4ng kh\u1ea3 d\u1ee5ng. Vui l\u00f2ng th\u1eed l\u1ea1i sau.",
+    languagePrompt: "Ch\u1ecdn ng\u00f4n ng\u1eef c\u1ee7a b\u1ea1n:\nB\u1ea1n c\u00f3 th\u1ec3 \u0111\u1ed5i b\u1ea5t c\u1ee9 l\u00fac n\u00e0o b\u1eb1ng /language.",
+    languageSet: "\u0110\u00e3 \u0111\u1eb7t ng\u00f4n ng\u1eef l\u00e0 Ti\u1ebfng Vi\u1ec7t. T\u1eeb gi\u1edd t\u00f4i s\u1ebd tr\u1ea3 l\u1eddi b\u1eb1ng Ti\u1ebfng Vi\u1ec7t.",
+    languageUnsupported: "Ng\u00f4n ng\u1eef \u0111\u00f3 ch\u01b0a \u0111\u01b0\u1ee3c h\u1ed7 tr\u1ee3. T\u00f4i s\u1ebd ti\u1ebfp t\u1ee5c tr\u1ea3 l\u1eddi b\u1eb1ng {{language}}.",
+    uncertain: "T\u00f4i kh\u00f4ng c\u00f3 c\u00e2u tr\u1ea3 l\u1eddi \u0111\u00e3 \u0111\u01b0\u1ee3c duy\u1ec7t cho n\u1ed9i dung n\u00e0y n\u00ean t\u00f4i kh\u00f4ng mu\u1ed1n \u0111o\u00e1n. T\u00f4i \u0111\u00e3 chuy\u1ec3n cho \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 - nh\u00e2n vi\u00ean s\u1ebd gi\u00fap b\u1ea1n t\u1ea1i \u0111\u00e2y.",
+    humanHandoff: "N\u1ed9i dung n\u00e0y n\u00ean do \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 x\u1eed l\u00fd, n\u00ean t\u00f4i \u0111\u00e3 chuy\u1ec3n cho nh\u00e2n vi\u00ean. Vui l\u00f2ng theo d\u00f5i chat n\u00e0y v\u00e0 m\u1ed9t th\u00e0nh vi\u00ean c\u1ee7a \u0111\u1ed9i s\u1ebd h\u1ed7 tr\u1ee3 b\u1ea1n.",
+    secretRefusal: "T\u00f4i kh\u00f4ng th\u1ec3 chia s\u1ebb hay x\u00e1c nh\u1eadn m\u1eadt kh\u1ea9u, kh\u00f3a ri\u00eang t\u01b0, c\u1ee5m t\u1eeb kh\u00f4i ph\u1ee5c ho\u1eb7c m\u00e3 d\u00f9ng m\u1ed9t l\u1ea7n, v\u00e0 b\u1ed9 ph\u1eadn h\u1ed7 tr\u1ee3 Kalderix s\u1ebd kh\u00f4ng bao gi\u1edd y\u00eau c\u1ea7u b\u1ea1n cung c\u1ea5p nh\u1eefng th\u00f4ng tin n\u00e0y. Kh\u00f4ng bao gi\u1edd chia s\u1ebb ch\u00fang v\u1edbi b\u1ea5t k\u1ef3 ai. N\u1ebfu b\u1ea1n g\u1eb7p v\u1ea5n \u0111\u1ec1 truy c\u1eadp t\u00e0i kho\u1ea3n, h\u00e3y d\u00f9ng \"Qu\u00ean m\u1eadt kh\u1ea9u\" ho\u1eb7c y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 t\u1ea1i \u0111\u00e2y.",
+    secretShared: "Vui l\u00f2ng kh\u00f4ng chia s\u1ebb m\u1eadt kh\u1ea9u, kh\u00f3a ri\u00eang t\u01b0, c\u1ee5m t\u1eeb kh\u00f4i ph\u1ee5c ho\u1eb7c m\u00e3 d\u00f9ng m\u1ed9t l\u1ea7n t\u1ea1i \u0111\u00e2y. V\u00ec s\u1ef1 an to\u00e0n c\u1ee7a b\u1ea1n, t\u00f4i \u0111\u00e3 kh\u00f4ng nh\u1eafc l\u1ea1i. N\u1ebfu b\u1ea1n \u0111\u00e3 chia s\u1ebb th\u00f4ng tin \u0111\u0103ng nh\u1eadp, h\u00e3y \u0111\u1ed5i ngay v\u00e0 y\u00eau c\u1ea7u nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 n\u1ebfu b\u1ea1n c\u1ea7n gi\u00fap b\u1ea3o v\u1ec7 t\u00e0i kho\u1ea3n.",
+    paymentStatus: "T\u00f4i kh\u00f4ng c\u00f3 quy\u1ec1n truy c\u1eadp t\u00e0i kho\u1ea3n hay chi ti\u1ebft thanh to\u00e1n c\u1ee7a b\u1ea1n n\u00ean kh\u00f4ng th\u1ec3 x\u00e1c nh\u1eadn tr\u1ea1ng th\u00e1i kho\u1ea3n n\u1ea1p hay kho\u1ea3n r\u00fat t\u1eeb \u0111\u00e2y. T\u00f4i \u0111\u00e3 chuy\u1ec3n cho \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3, h\u1ecd c\u00f3 th\u1ec3 ki\u1ec3m tra b\u1eb1ng m\u00e3 tham chi\u1ebfu giao d\u1ecbch c\u1ee7a b\u1ea1n.",
+    aiDisabled: "Hi\u1ec7n ch\u1ebf \u0111\u1ed9 tr\u1ea3 l\u1eddi t\u1ef1 \u0111\u1ed9ng \u0111ang t\u1eaft. T\u00f4i \u0111\u00e3 l\u01b0u tin nh\u1eafn c\u1ee7a b\u1ea1n v\u00e0 m\u1ed9t th\u00e0nh vi\u00ean c\u1ee7a \u0111\u1ed9i ng\u0169 h\u1ed7 tr\u1ee3 s\u1ebd gi\u00fap b\u1ea1n t\u1ea1i \u0111\u00e2y.",
+    promptForQuestion: "Vui l\u00f2ng g\u1eedi c\u00e2u h\u1ecfi d\u01b0\u1edbi d\u1ea1ng tin nh\u1eafn th\u01b0\u1eddng v\u00e0 nh\u00e2n vi\u00ean h\u1ed7 tr\u1ee3 s\u1ebd gi\u00fap b\u1ea1n t\u1ea1i \u0111\u00e2y.",
+    storageDegraded: "Ch\u00fang t\u00f4i \u0111\u00e3 nh\u1eadn \u0111\u01b0\u1ee3c tin nh\u1eafn c\u1ee7a b\u1ea1n. H\u1ec7 th\u1ed1ng h\u1ed7 tr\u1ee3 t\u1ea1m th\u1eddi kh\u00f4ng kh\u1ea3 d\u1ee5ng n\u00ean \u0111\u1ed9i ng\u0169 c\u00f3 th\u1ec3 tr\u1ea3 l\u1eddi ch\u1eadm h\u01a1n b\u00ecnh th\u01b0\u1eddng."
   })
 });
 

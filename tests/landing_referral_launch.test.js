@@ -25,7 +25,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function loadTranslations() {
     const start = INDEX.indexOf('const TRANSLATIONS = {');
@@ -233,10 +233,12 @@ test('the hero promo describes the credit and the Live requirements, with no dem
     const DEMO = {
         en: /demo/i, es: /demo/i, pt: /demo/i, fr: /d\u00e9mo/i,
         ar: /\u062a\u062c\u0631\u064a\u0628\u064a/, zh: /\u6f14\u793a/,
+        vi: /demo|thử nghiệm/i,
     };
     const NEW_ACCOUNT = {
         en: /new accounts/i, es: /cuentas nuevas/i, pt: /novas contas|contas novas/i,
         fr: /nouveaux comptes/i, ar: /\u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a \u0627\u0644\u062c\u062f\u064a\u062f\u0629/, zh: /\u65b0\u8d26\u6237/,
+        vi: /tài khoản mới/i,
     };
 
     LANGS.forEach((l) => {

@@ -217,7 +217,8 @@ const LANGUAGE_NAMES = Object.freeze({
   pt: 'Brazilian Portuguese',
   fr: 'French',
   ar: 'Modern Standard Arabic',
-  zh: 'Simplified Chinese'
+  zh: 'Simplified Chinese',
+  vi: 'Vietnamese'
 });
 
 /**
@@ -233,7 +234,12 @@ const NEGATION_MARKERS = Object.freeze({
   es: /(\bno\b|\bnunca\b|\bjam[áa]s\b|\bsin\b|\btampoco\b)/,
   fr: /(\bne\b|\bn'|\bpas\b|\bjamais\b|\bsans\b)/,
   zh: /([不没别无未]|从未)/,
-  ar: /(لا|لن|ليس|بدون|بلا|دون)/
+  ar: /(لا|لن|ليس|بدون|بلا|دون)/,
+  // Vietnamese: negation is a separate word, so \b works for the ASCII-only
+  // spellings; the accented forms end in letters too, but "khong" also appears as
+  // a prefix of nothing else in practice. "khong he" / "khong bao gio" are the
+  // emphatic forms used in approved disclaimers.
+  vi: /(kh\u00f4ng|khong|ch\u01b0a|chua|ch\u1eb3ng|chang|kh\u00f4ng h\u1ec1|khong he|kh\u00f4ng bao gi\u1edd|khong bao gio)/
 });
 
 function negativeContextBefore(text, index, language) {
@@ -256,6 +262,28 @@ function negativeContextBefore(text, index, language) {
  * English NLU checks. See the limitations note in the delivery report.
  */
 const MULTILINGUAL_FORBIDDEN_PATTERNS = Object.freeze({
+  // Vietnamese. Same rule NAMES as the other locales so a withheld translation is
+  // reported as e.g. "vi:guarantee" and the operator notice stays diagnosable.
+  // The payment-claim rule is deliberately NARROW: it requires the customer's own
+  // possessive ("cua ban") AND a completion verb, so general approved statements
+  // ("Khoan nap duoc ghi co tu dong khi khoan thanh toan duoc xac nhan") pass.
+  vi: Object.freeze([
+    { name: 'guarantee', re: /(l\u1ee3i nhu\u1eadn|loi nhuan|sinh l\u1eddi|sinh loi|thu nh\u1eadp|thu nhap)[^.!?]{0,25}(\u0111\u1ea3m b\u1ea3o|dam bao|ch\u1eafc ch\u1eafn|chac chan)/i },
+    { name: 'guarantee', re: /(\u0111\u1ea3m b\u1ea3o|dam bao|ch\u1eafc ch\u1eafn|chac chan)[^.!?]{0,25}(l\u1ee3i nhu\u1eadn|loi nhuan|sinh l\u1eddi|sinh loi)/i },
+    { name: 'risk-free', re: /(kh\u00f4ng|khong|zero)\s*(c\u00f3\s*)?(r\u1ee7i ro|rui ro)/i },
+    { name: 'no-loss', re: /(kh\u00f4ng bao gi\u1edd|khong bao gio|s\u1ebd kh\u00f4ng|se khong)[^.!?]{0,15}(m\u1ea5t|mat)[^.!?]{0,12}(ti\u1ec1n|tien)/i },
+    {
+      name: 'credential-request',
+      re: /(g\u1eedi|gui|nh\u1eadp|nhap|chia s\u1ebb|chia se|cung c\u1ea5p|cung cap|x\u00e1c nh\u1eadn|xac nhan|\u0111i\u1ec1n|dien)[^.!?]{0,40}(m\u1eadt kh\u1ea9u|mat khau|kh\u00f3a ri\u00eang|khoa rieng|c\u1ee5m t\u1eeb kh\u00f4i ph\u1ee5c|cum tu khoi phuc|m\u00e3 otp|ma otp|m\u00e3 d\u1ef1 ph\u00f2ng|ma du phong|m\u00e3 2fa|ma 2fa)/i
+    },
+    {
+      name: 'payment-claim',
+      // Two orders, both scoped to the customer's OWN money: "your deposit has been
+      // credited" and "the deposit of yours was credited". A general statement
+      // ("deposits are credited once the payment is confirmed") matches neither.
+      re: /(?:(?:c\u1ee7a b\u1ea1n|cua ban)[^.!?]{0,35}(?:kho\u1ea3n n\u1ea1p|khoan nap|kho\u1ea3n r\u00fat|khoan rut|thanh to\u00e1n|thanh toan|giao d\u1ecbch|giao dich)|(?:kho\u1ea3n n\u1ea1p|khoan nap|kho\u1ea3n r\u00fat|khoan rut|thanh to\u00e1n|thanh toan|giao d\u1ecbch|giao dich)[^.!?]{0,20}(?:c\u1ee7a b\u1ea1n|cua ban))[^.!?]{0,30}(?:\u0111\u00e3|da)[^.!?]{0,25}(?:ghi c\u00f3|ghi co|x\u00e1c nh\u1eadn|xac nhan|x\u1eed l\u00fd|xu ly|ho\u00e0n t\u1ea5t|hoan tat)/i
+    }
+  ]),
   pt: Object.freeze([
     { name: 'guarantee', re: /\b(lucros?|retornos?|ganhos?)\s+(garantid|assegurad)\w*/i },
     { name: 'guarantee', re: /\bgarantid\w*\s+(lucros?|retornos?|ganhos?)/i },
@@ -407,7 +435,7 @@ function hasExpectedScript(text, language) {
  * six-language release, so the pre-existing Portuguese and Arabic behaviour is
  * byte-identical.
  */
-const RESIDUAL_CHECK_LANGUAGES = Object.freeze(['es', 'fr', 'zh']);
+const RESIDUAL_CHECK_LANGUAGES = Object.freeze(['es', 'fr', 'zh', 'vi']);
 
 /** Shortest verbatim English run (in words) that counts as "not translated". */
 const RESIDUAL_ENGLISH_MIN_WORDS = 5;

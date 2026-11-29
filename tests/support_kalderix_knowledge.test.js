@@ -198,7 +198,7 @@ test('the Telegram bot answers from the same shared knowledge provider', async (
 test('support-channel branding is Kalderix Support everywhere it is visible', () => {
     const start = INDEX.indexOf('const NS_TRANSLATIONS = ');
     const ns = JSON.parse(INDEX.slice(INDEX.indexOf('{', start), INDEX.indexOf('};', start) + 1));
-    ['en', 'es', 'pt', 'fr', 'ar', 'zh'].forEach((lang) => {
+    ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'].forEach((lang) => {
         assert.match(ns[lang]['ns.title'], /Kalderix/, lang + ' title must carry the brand');
         assert.match(ns[lang]['ns.welcome'], /Kalderix/, lang + ' welcome must carry the brand');
         assert.match(ns[lang]['admin.supp.inbox'], /Kalderix/, lang + ' admin inbox must carry the brand');
@@ -206,7 +206,7 @@ test('support-channel branding is Kalderix Support everywhere it is visible', ()
     assert.strictEqual(ns.en['ns.title'], 'Kalderix Support', 'exact in-app name');
     assert.doesNotMatch(INDEX, /Kalderix Support Assistant/, 'the old insecure label must be gone');
     const legacy = [...INDEX.matchAll(/support\.assistant\.name': '([^']*)'/g)].map((m) => m[1]);
-    assert.strictEqual(legacy.length, 6);
+    assert.strictEqual(legacy.length, 7);
     legacy.forEach((v) => assert.match(v, /Kalderix/));
     assert.match(DOC, /Kalderix Telegram Assistant/, 'the BotFather display name is documented');
 });
