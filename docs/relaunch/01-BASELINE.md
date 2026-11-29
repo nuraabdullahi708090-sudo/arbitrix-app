@@ -108,7 +108,7 @@ Reviewed and confirmed:
 |---|---|---|
 | Minimum deposit | **$100** | `server.js` `PLATFORM_MIN_DEPOSIT_USD` (+ new env knob) |
 | Minimum withdrawal | **$700** | `server.js` `MIN_WITHDRAWAL_USD`, `APP.MIN_WITHDRAWAL` |
-| Withdrawal verification | **not required** at present | `WITHDRAWAL_REQUIRES_VERIFICATION` (default false) |
+| Withdrawal verification | **required** (2026-11-29): the security check is the FIRST withdrawal prompt; the $700 minimum is shown only after the ID is approved | `WITHDRAWAL_REQUIRES_VERIFICATION` (default **true**; only an explicit `false` disables it) |
 | Promotional credit | $50 on signup | `wallets.live_balance` seed |
 | Promo trading cap | $20 realized profit | `PROMO_PROFIT_CAP_USD` |
 | Profit pause | $400 realized profit | `BOT_PROFIT_PAUSE_USD` (env-overridable) |

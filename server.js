@@ -1468,19 +1468,22 @@ const REFERRAL_EARNINGS_MIN_CONVERT_USD = 0;
 // (sandbox withdrawals are balance-only and never reach production validation).
 const MIN_WITHDRAWAL_USD = 700;
 
-// TEMPORARY (management decision): account verification is NOT required to
-// withdraw at this time, so an unverified account is no longer blocked and the
-// request proceeds to the next applicable withdrawal validation (first-deposit
-// / minimum amount / balance / completed trade / address).
-// TO RESTORE the previous KYC-first withdrawal gate, set the env var
-// `WITHDRAWAL_REQUIRES_VERIFICATION=true` (or edit this single constant). The
-// gate code below is unchanged and is merely skipped while the flag is off.
-// SCOPE: this flag affects ONLY the verification requirement. The $700 minimum,
-// the completed-trade rule, balance/address validation, the first-deposit rule,
-// duplicate/pending protections and authorization are all untouched, and the
-// verification system itself (collection, review, storage) is NOT removed.
+// TEMPORARY → FINAL (management decision, 2026-11-29): account verification IS
+// required to withdraw. A customer who has deposited and traded and presses
+// Withdraw must see the SECURITY VERIFICATION prompt first, and only once their
+// ID is approved (status `approved`) does the withdrawal flow continue to the
+// remaining checks — including the $700 minimum, which is therefore disclosed
+// only AFTER verification.
+//
+// The requirement is a single fail-safe flag: it is ON unless the environment
+// explicitly says `WITHDRAWAL_REQUIRES_VERIFICATION=false` (missing, empty or
+// any other value keeps it ON, so a typo can never silently disable identity
+// verification). The $700 minimum, the completed-trade rule, balance/address
+// validation, the first-deposit priority and duplicate/pending protections are
+// all untouched, and the verification system itself (collection, review,
+// storage) is unchanged.
 const WITHDRAWAL_REQUIRES_VERIFICATION =
-  String(process.env.WITHDRAWAL_REQUIRES_VERIFICATION || '').trim().toLowerCase() === 'true';
+  String(process.env.WITHDRAWAL_REQUIRES_VERIFICATION ?? '').trim().toLowerCase() !== 'false';
 
 // MINIMUM TRADING AMOUNT (MTA) — REMOVED FROM PRODUCTION (management decision).
 // There is no longer any minimum live balance required to START the bot: a user
@@ -7925,14 +7928,14 @@ app.post('/api/withdraw/request', authMiddleware, async (req, res) => {
     });
   }
 
-  // Gate 2 — Identity Verification (KYC). TEMPORARILY DISABLED by management
-  // decision: a withdrawal no longer requires an APPROVED verification status,
-  // so an unverified account falls through to the next applicable withdrawal
-  // validation (minimum amount / balance / completed trade / address) instead of
-  // being rejected here. The requirement is NOT removed: set the env var
-  // WITHDRAWAL_REQUIRES_VERIFICATION=true and this block enforces exactly the
-  // previous behavior (the verificationRequired:true response, returned FIRST,
-  // regardless of amount, balance, address or trade history).
+  // Gate 2 — Identity Verification (KYC). REQUIRED (management decision): a
+  // withdrawal needs an APPROVED verification status, so an account that has
+  // deposited and traded is asked for its ID FIRST — before the minimum amount,
+  // the balance, the completed-trade count or the address — and only after
+  // approval does the flow reach the $700 minimum. This is the same response
+  // shape the UI has always consumed (verificationRequired + redirectTo), so the
+  // frontend needs no change; the flag can still disable the requirement with
+  // WITHDRAWAL_REQUIRES_VERIFICATION=false.
   if (WITHDRAWAL_REQUIRES_VERIFICATION) {
     const verificationStatus = await kycService.getVerificationStatus(userId);
     if (verificationStatus !== VERIFICATION_STATUS.APPROVED) {
@@ -8278,12 +8281,11 @@ app.get('/api/kyc/can-withdraw', authMiddleware, async (req, res) => {
     const status = await kycService.getVerificationStatus(userId);
     const isVerified = status === VERIFICATION_STATUS.APPROVED;
     
-    // TEMPORARY: while WITHDRAWAL_REQUIRES_VERIFICATION is off an unverified
-    // account is allowed to withdraw, so the capability check reports true and
-    // the UI proceeds to the remaining gates (it is driven entirely by this
-    // response, so the frontend can never block a request the API accepts).
-    // The real verification status is still reported. Flip the flag to restore
-    // the previous gating.
+    // The capability response drives the whole frontend withdrawal flow, so the
+    // UI and the API can never disagree: an unverified account gets
+    // canWithdraw:false and is shown the security-verification screen instead of
+    // the $700 minimum. WITHDRAWAL_REQUIRES_VERIFICATION=false restores the
+    // pass-through behaviour for operators who need it.
     const requiresVerification = WITHDRAWAL_REQUIRES_VERIFICATION;
     res.json({
       canWithdraw: requiresVerification ? isVerified : true,
