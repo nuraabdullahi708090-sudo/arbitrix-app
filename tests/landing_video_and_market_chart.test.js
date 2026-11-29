@@ -108,7 +108,7 @@ test('the chart status copy exists in all six locales', () => {
   vm.createContext(ctx);
   vm.runInContext('var T = ' + INDEX.slice(INDEX.indexOf('{', start), end) + '; this.T = T;', ctx);
   const T = ctx.T;
-  assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   Object.keys(T).forEach((lang) => {
     ['markets.chartLoading', 'markets.chartUnavailable'].forEach((key) => {
       assert.ok(typeof T[lang][key] === 'string' && T[lang][key].trim().length >= 4, lang + ' ' + key + ' present');

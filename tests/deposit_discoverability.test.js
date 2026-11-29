@@ -29,7 +29,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-const LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LOCALES = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function extractFunction(name) {
     let start = INDEX.indexOf('function ' + name + '(');
@@ -277,6 +277,7 @@ test('an unfunded Live account is not described as a pending deposit', () => {
     const pendingWords = {
         en: /pending/i, es: /pendiente/i, pt: /pendente/i,
         fr: /en attente/i, ar: /\u0645\u0639\u0644\u0651\u0642/, zh: /\u5f85/,
+        vi: /đang chờ|chờ xử lý|đang xử lý/i,
     };
     for (const l of LOCALES) {
         const value = String(T[l]['status.livePending'] || '');

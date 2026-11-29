@@ -274,21 +274,21 @@ test('1. /language sends the language picker', async () => {
   assert.ok(h.toChat(CUSTOMER_CHAT_ID)[0].replyMarkup, 'the picker carries an inline keyboard');
 });
 
-test('2. the inline keyboard contains EXACTLY the six supported languages with lang: payloads', async () => {
-  // The builder itself. Six languages: en / es / pt / fr / ar / zh.
+test('2. the inline keyboard contains EXACTLY the seven supported languages with lang: payloads', async () => {
+  // The builder itself. Seven languages: en / es / pt / fr / ar / zh / vi.
   const keyboard = i18n.languageKeyboard();
   const buttons = keyboard.inline_keyboard.flat();
-  const expectedPayloads = ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh'];
+  const expectedPayloads = ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh', 'lang:vi'];
   assert.deepStrictEqual(buttons.map((b) => b.callback_data), expectedPayloads);
   assert.deepStrictEqual(buttons.map((b) => b.text),
-    ['English', 'Espa\u00f1ol', 'Portugu\u00eas', 'Fran\u00e7ais', '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', '\u7b80\u4f53\u4e2d\u6587']);
+    ['English', 'Espa\u00f1ol', 'Portugu\u00eas', 'Fran\u00e7ais', '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', '\u7b80\u4f53\u4e2d\u6587', 'Ti\u1ebfng Vi\u1ec7t']);
 
   // And what the customer actually receives.
   const h = createHarness();
   await h.bot.handleUpdate(customerMessage('/language'));
   const sent = h.toChat(CUSTOMER_CHAT_ID)[0].replyMarkup;
   assert.deepStrictEqual(sent.inline_keyboard.flat().map((b) => b.callback_data), expectedPayloads);
-  assert.deepStrictEqual(i18n.TELEGRAM_LANGUAGES, ['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+  assert.deepStrictEqual(i18n.TELEGRAM_LANGUAGES, ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
   // A bare code must never be a payload.
   sent.inline_keyboard.flat().forEach((b) => {
     assert.ok(b.callback_data.includes(':'), 'payload must be namespaced: ' + b.callback_data);
@@ -385,7 +385,7 @@ test('8. the language persists onto the conversation row', async () => {
 test('9. a new conversation is English via the column default (NOT NULL DEFAULT en)', async () => {
   const h = createHarness();
   assert.strictEqual(h.store.conversation.language, 'en', 'the column default is en');
-  assert.strictEqual(h.bot.status().languagesSupported.join(','), 'en,es,pt,fr,ar,zh');
+  assert.strictEqual(h.bot.status().languagesSupported.join(','), 'en,es,pt,fr,ar,zh,vi');
   await h.bot.handleUpdate(customerMessage('/start'));
   assert.strictEqual(h.toCustomer()[0], i18n.t('en', 'help'));
 });
@@ -409,7 +409,7 @@ test('9b. the INSERT omits `language` (NOT NULL takes the column DEFAULT) and an
 test('9c. the only language writer passes an explicitly validated code', () => {
   const src = fs.readFileSync(path.join(ROOT, 'services', 'TelegramSupportService.js'), 'utf8');
   assert.match(src, /const requested = parseLanguageCallback\(/);
-  const calls = src.match(/persistConversationLanguage\(conversation, requested\)/g) || [];
+  const calls = src.match(/persistConversationLanguage\(conversation, requested/g) || [];
   assert.strictEqual(calls.length, 1, 'exactly one write site');
   assert.match(src, /if \(!requested\) \{/, 'an unsupported payload returns before any write');
 });
@@ -890,7 +890,7 @@ test('27d. a storage failure while saving the language fails loudly and changes 
 
 test('28. the dictionary is small, complete in all six locales, and localized', () => {
   const locales = Object.keys(i18n.CUSTOMER_STRINGS);
-  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const keys = Object.keys(i18n.CUSTOMER_STRINGS.en).sort();
   // The conversational engine added a bounded set of dialogue strings (greetings,
   // clarifying questions, guided deposit/withdrawal steps) - still a small,

@@ -131,7 +131,7 @@ test('3. renaming is ONE line, and every localized string follows', () => {
 test('4. every locale renames together, and the key sets stay identical', () => {
   const ctx = loadPageI18n();
   const locales = Object.keys(ctx.T);
-  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'ar'.length ? 'ar' : 'ar', 'pt', 'zh'].filter((v, i, a) => a.indexOf(v) === i).sort());
+  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const source = ctx.BRAND.source;
 
   ctx.BRAND.name = SYNTHETIC;

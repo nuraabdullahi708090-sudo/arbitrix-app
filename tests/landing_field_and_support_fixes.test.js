@@ -32,7 +32,7 @@ const INDEX = read('public/index.html');
 const WIDGET = read('public/native-support.js');
 const SERVER = read('server.js');
 
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 /* ------------------------------------------------------------------ *
  * helpers

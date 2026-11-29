@@ -17,7 +17,7 @@ const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const MIG034 = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '034_referral_payouts.sql'), 'utf8');
 const MIG035 = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '035_referral_payout_amount_assets.sql'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 function sliceBetween(text, a, b) {
     const i = text.indexOf(a);
@@ -284,7 +284,7 @@ test('the referral UI no longer says "platform minimum applies"', () => {
 // ===========================================================================
 test('all 6 locales keep an identical, complete, non-empty payout key set', () => {
     const counts = LANGS.map((l) => Object.keys(T[l]).length);
-    assert.deepStrictEqual(counts, [1583, 1583, 1583, 1583, 1583, 1583]);
+    assert.deepStrictEqual(counts, [1583, 1583, 1583, 1583, 1583, 1583, 1583]);
     const base = Object.keys(T.en).sort().join('|');
     for (const l of LANGS) assert.strictEqual(Object.keys(T[l]).sort().join('|'), base, l + ' key set drift');
     for (const l of LANGS) for (const k of Object.keys(T[l])) {

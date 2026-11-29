@@ -37,7 +37,7 @@ const DOC_PATH = path.join(ROOT, 'public', DOC_REL);
 const DOC_URL = '/license/kalderix-operating-license.jpg';
 const DOC = fs.readFileSync(DOC_PATH);
 
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 /* ------------------------------------------------------------------ *
  * helpers
@@ -757,7 +757,7 @@ test('24. the single label is translated in all six locales', () => {
         else if (INDEX[i] === '}') { depth -= 1; if (depth === 0) { end = i; break; } }
     }
     const T = vm.runInNewContext('(' + INDEX.slice(INDEX.indexOf('{', start), end + 1) + ')');
-    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
     LANGS.forEach((lang) => {
         const value = T[lang]['license.title'];
         assert.strictEqual(typeof value, 'string', lang + ' license.title must exist');

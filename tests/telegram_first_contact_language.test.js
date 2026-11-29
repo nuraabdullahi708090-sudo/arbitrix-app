@@ -266,11 +266,11 @@ test('the picker reuses the ONE existing language keyboard (no second system)', 
   // The EXISTING labels, unchanged (native names, no flag emojis). Flags would
   // change the shared keyboard and therefore /language as well.
   assert.deepStrictEqual(buttonsOf(sent.replyMarkup).map((b) => b.text),
-    ['English', 'Español', 'Português', 'Français', 'العربية', '简体中文']);
+    ['English', 'Español', 'Português', 'Français', 'العربية', '简体中文', 'Tiếng Việt']);
   assert.deepStrictEqual(buttonsOf(sent.replyMarkup).map((b) => b.text),
     buttonsOf(i18n.languageKeyboard()).map((b) => b.text));
   assert.deepStrictEqual(buttonsOf(sent.replyMarkup).map((b) => b.callback_data),
-    ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh']);
+    ['lang:en', 'lang:es', 'lang:pt', 'lang:fr', 'lang:ar', 'lang:zh', 'lang:vi']);
 });
 
 test('new customer /start writes NO language (the choice belongs to the callback)', async () => {

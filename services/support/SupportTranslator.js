@@ -55,7 +55,7 @@ const TRANSLATION_BASE_URL_ENV = 'SUPPORT_TRANSLATION_BASE_URL';
 const DEFAULT_MAX_TRANSLATION_CHARS = 1500;
 
 /** Languages this layer will translate between (English is the pivot). */
-const TRANSLATABLE_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+const TRANSLATABLE_LANGUAGES = Object.freeze(['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
 
 /** Providers that can actually translate. `knowledge` is offline, so never. */
 const TRANSLATABLE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'deepseek']);
@@ -302,7 +302,7 @@ function createSupportTranslator(options = {}) {
       // PARTIALLY UNTRANSLATED OUTPUT. An echo check only catches a model that
       // returned EVERYTHING unchanged; a model that translates one sentence and
       // leaves the rest in English would otherwise be presented to the customer as
-      // fully translated. Applies to the es / fr / zh directions only, so the
+      // fully translated. Applies to the es / fr / zh / vi directions; the
       // pre-existing pt / ar behaviour is unchanged. Runs AFTER fidelity so that an
       // altered amount is reported as the (more specific) money problem.
       const residual = SupportGuidelines.findResidualEnglish(source, output, toCode);

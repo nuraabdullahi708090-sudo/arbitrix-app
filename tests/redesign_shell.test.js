@@ -83,7 +83,7 @@ test('the cockpit groups the chart with the trading statistics', () => {
 /* ------------------------------------------------------------------ *
  * 3. Grouped navigation
  * ------------------------------------------------------------------ */
-test('the sidebar is grouped and every label is localized in all 6 locales', () => {
+test('the sidebar is grouped and every label is localized in all 7 locales', () => {
   const groups = [...INDEX.matchAll(/data-i18n="nav\.([a-z]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(groups, ['overview', 'money', 'trading', 'grow', 'account']);
 
@@ -100,7 +100,7 @@ test('the sidebar is grouped and every label is localized in all 6 locales', () 
   vm.runInContext(INDEX.slice(start, i).replace('const TRANSLATIONS', 'var TRANSLATIONS'), ctx);
   const T = ctx.TRANSLATIONS;
   const langs = Object.keys(T);
-  assert.strictEqual(langs.length, 6);
+  assert.strictEqual(langs.length, 7);
   for (const lang of langs) {
     for (const g of groups) {
       const v = T[lang]['nav.' + g];

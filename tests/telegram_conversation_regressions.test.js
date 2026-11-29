@@ -378,7 +378,7 @@ test('H1: every key the dialogue engine renders exists in every locale', () => {
   assert.ok(keys.size > 20, 'the scan must find the engine strings');
 
   const locales = Object.keys(i18n.CUSTOMER_STRINGS);
-  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   keys.forEach((key) => {
     locales.forEach((locale) => {
       const value = i18n.CUSTOMER_STRINGS[locale][key];

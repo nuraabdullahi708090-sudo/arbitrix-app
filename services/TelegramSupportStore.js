@@ -152,16 +152,36 @@ function createTelegramSupportStore(supabaseClient) {
    * @returns {Promise<{id: number|string, language: string}>} the updated row.
    * @throws {Error} when the write errors OR matches no conversation row.
    */
-  async function setConversationLanguage({ conversationId, language }) {
+  /** True when the error is "no such column: language_source" (migration 064 absent). */
+  function isMissingLanguageSource(error) {
+    const text = String((error && (error.message || error.details || error.code)) || '');
+    return !!error && (error.code === '42703' || error.code === 'PGRST204'
+      || /language_source/i.test(text));
+  }
+
+  async function setConversationLanguage({ conversationId, language, source }) {
     if (conversationId === undefined || conversationId === null) {
       throw new Error('setConversationLanguage requires a conversationId');
     }
-    const { data, error } = await supabaseClient
+    // `source` (default | detected | manual) records HOW the language was chosen, so
+    // automatic detection can never overwrite an explicit /language choice. The column
+    // arrives with migration 064; on a database without it the write is retried
+    // WITHOUT the field, which keeps the pre-migration behaviour instead of failing.
+    const payload = { language, updated_at: new Date().toISOString() };
+    if (source) payload.language_source = source;
+    const runUpdate = async (body, columns) => supabaseClient
       .from(CONVERSATIONS)
-      .update({ language, updated_at: new Date().toISOString() })
+      .update(body)
       .eq('id', numeric(conversationId))
-      .select('id, language')
+      .select(columns)
       .limit(1);
+    let { data, error } = await runUpdate(payload, source ? 'id, language, language_source' : 'id, language');
+    if (error && source && isMissingLanguageSource(error)) {
+      delete payload.language_source;
+      const retried = await runUpdate(payload, 'id, language');
+      data = retried.data;
+      error = retried.error;
+    }
     if (error) throw storageError('conversation language update', error);
     const row = Array.isArray(data) ? data[0] : data;
     if (!row) {

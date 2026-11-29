@@ -63,7 +63,7 @@ function extractFunction(name) {
     return INDEX.slice(start, end + 1);
 }
 
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 const NEW_KEYS = [
     'auth.mobileTagline', 'auth.explainer.body', 'auth.explainer.demo', 'auth.explainer.live', 'auth.explainer.firstStep',
@@ -104,6 +104,7 @@ test('withdrawal copy: processing time clarified, requirements untouched', () =>
         en: /Requires 1 trade completed/, es: /Requiere 1 operación completada/,
         pt: /Exige 1 operação concluída/, fr: /1 transaction requise/,
         ar: /يتطلب إتمام صفقة واحدة/, zh: /需完成 1 笔交易/,
+        vi: /Cần hoàn thành 1 lệnh giao dịch/,
     };
     for (const lang of LANGS) {
         assert.ok(!/\$700/.test(T[lang]['withdraw.info']), `${lang} withdraw.info must not claim a $700 minimum`);

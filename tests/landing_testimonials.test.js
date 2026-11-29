@@ -20,7 +20,7 @@ const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 const DICT_SIZE = 1583; // demo mode removed: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1583 (deposit help card retired; arbOpp example tag + card footer retired)
 // +1 license.* key for the operating-license footer link (the four card-only
 // keys left with the card).
@@ -143,6 +143,8 @@ test('the German testimonial does not imply a waiting period before going Live',
         fr: /\b(mois|semaine|semaines|jours|jour)\b/i,
         ar: /(\u0634\u0647\u0631|\u0623\u0634\u0647\u0631|\u0623\u0633\u0628\u0648\u0639|\u0623\u0633\u0627\u0628\u064a\u0639|\u0623\u064a\u0627\u0645)/,
         zh: /(\u4e2a\u6708|\u6708|\u5468|\u5929)/,
+        // A WAITING construction ("cho 1 thang"), not the monthly price ("moi thang").
+        vi: /(chờ|\u0111ợi)[^.]{0,24}(tháng|tuần|ngày|năm)|sau (một|1) (tháng|tuần)/i,
     };
     LANGS.forEach((l) => {
         assert.strictEqual(DURATION[l].test(T[l]['landing.testimonials.1.text']), false,
@@ -240,6 +242,7 @@ test('quotes reuse the canonical product terminology of every locale', () => {
         // product copy, "al-bot" in customer quotes); either is canonical.
         ar: { deposit: ['\u0625\u064a\u062f\u0627\u0639'], withdraw: ['\u0633\u062d\u0628'], referral: ['\u0627\u0644\u0625\u062d\u0627\u0644\u0629'], bot: ['\u0627\u0644\u0631\u0648\u0628\u0648\u062a', '\u0627\u0644\u0628\u0648\u062a'] },
         zh: { deposit: ['\u5165\u91d1'], withdraw: ['\u63d0\u73b0'], referral: ['\u63a8\u8350'], bot: ['\u673a\u5668\u4eba'] },
+        vi: { deposit: ['nạp'], withdraw: ['rút'], referral: ['giới thiệu'], bot: ['bot'] },
     };
     LANGS.forEach((l) => {
         const texts = ['1', '2', '3', '4'].map((n) => T[l]['landing.testimonials.' + n + '.text']).join(' ');
@@ -304,7 +307,7 @@ test('this change only added landing.testimonials.* keys', () => {
             }
         }
     });
-    assert.strictEqual(INDEX.match(/'landing\.testimonials\.[1-4]\.(text|name|role|initials|location)'/g).length % 6, 0, 'every key is defined once per locale');
+    assert.strictEqual(INDEX.match(/'landing\.testimonials\.[1-4]\.(text|name|role|initials|location)'/g).length % 7, 0, 'every key is defined once per locale');
 });
 
 /* ------------------------------------------------------------------ *

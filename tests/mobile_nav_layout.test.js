@@ -218,7 +218,7 @@ test('desktop sidebar + main-content offsets are unchanged', () => {
 // ---------------------------------------------------------------------------
 test('i18n dictionaries: identical key sets, no empties, no duplicate keys', () => {
     const T = loadTranslations();
-    const langs = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+    const langs = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
     const enKeys = Object.keys(T.en).sort();
     for (const lang of langs) {
         const keys = Object.keys(T[lang]).sort();

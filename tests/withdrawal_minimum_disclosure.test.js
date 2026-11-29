@@ -35,7 +35,8 @@ const NO_MINIMUM = {
   pt: /sem saque m[ií]nimo|n[aã]o h[aá] saque m[ií]nimo/i,
   fr: /aucun retrait minimum|sans retrait minimum|pas de retrait minimum/i,
   ar: /لا يوجد حد أدنى للسحب|بدون حد أدنى للسحب/,
-  zh: /无最低提现|没有最低提现/
+  zh: /无最低提现|没有最低提现/,
+  vi: /không có mức rút tối thiểu|không áp dụng mức rút tối thiểu|không có mức tối thiểu/i
 };
 
 const MINIMUM_CONCEPT = {
@@ -44,7 +45,8 @@ const MINIMUM_CONCEPT = {
   pt: /saque m[ií]nimo|m[ií]nimo de saque/i,
   fr: /retrait minimum|minimum de retrait/i,
   ar: /الحد الأدنى للسحب|حد أدنى للسحب/,
-  zh: /最低提现|提现最低|最低取款/
+  zh: /最低提现|提现最低|最低取款/,
+  vi: /mức rút tối thiểu|rút tiền tối thiểu/i
 };
 
 function loadTranslations(html) {
@@ -287,7 +289,7 @@ test('the partners page does not imply a customer withdrawal minimum', () => {
     const note = String(partners[lang]['partners.payoutNote'] || '');
     assert.ok(!/customer withdrawal minimum|m[ií]nimo de retiro est|n[ií]vel m[ií]nimo de retirada|minimum de retrait standard|الحد الأدنى القياسي للسحب|标准客户提现最低额/i.test(note),
       `${lang} payout note still implies a customer withdrawal minimum`);
-    assert.match(note, /separat|por separado|separadamente|s[eé]par|منفصل|分开/i,
+    assert.match(note, /separat|por separado|separadamente|s[eé]par|منفصل|分开|riêng|tách biệt/i,
       `${lang} payout note must describe payouts as separate`);
   }
 });

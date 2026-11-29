@@ -177,7 +177,7 @@ test('i18n: sandbox info keys exist in all 6 locales (parity intact)', () => {
     vm.createContext(sandbox);
     vm.runInContext('this.T = ' + blk.slice(blk.indexOf('{', start), end + 1), sandbox);
     const T = sandbox.T;
-    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+    assert.deepStrictEqual(Object.keys(T).sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
     const enKeys = Object.keys(T.en);
     for (const lang of Object.keys(T)) {
         assert.deepStrictEqual(new Set(Object.keys(T[lang])), new Set(enKeys), `${lang} key set differs`);

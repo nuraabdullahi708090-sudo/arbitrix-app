@@ -88,6 +88,9 @@ const TUTORIALS = Object.freeze({
  * leaving a hard-coded host in a translated reply.
  */
 const BRAND = require('../brand').BRAND;
+// Vietnamese vocabulary (see the module header): ORed into analyze() below and
+// prefixed onto INTENT_RULES, so no other language's behaviour changes.
+const VI = require('./vietnameseKeywords');
 const BUSINESS_REGISTRATION_URL = BRAND.url('/business-registration');
 const HOW_IT_WORKS_URL = BRAND.url('/how-it-works');
 
@@ -491,6 +494,21 @@ const SOCIAL_ORDER = Object.freeze([
  * guard: a courtesy is short, so a sentence that happens to contain "good" is
  * never swallowed by this classifier.
  */
+/** First Vietnamese courtesy that matches, shaped like classifySocial's result. */
+function viSocialFlavour(normalized) {
+  const text = String(normalized || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!text || text.split(' ').length > 6) return null;
+  for (let i = 0; i < VI.SOCIAL.length; i++) {
+    if (!VI.SOCIAL[i][1].test(text)) continue;
+    const flavor = VI.SOCIAL[i][0];
+    return {
+      flavor,
+      thanks: flavor === SOCIAL_FLAVORS.THANKS || flavor === SOCIAL_FLAVORS.THANKS_BIG
+    };
+  }
+  return null;
+}
+
 function classifySocial(normalized) {
   const text = String(normalized || '')
     .toLowerCase()
@@ -624,6 +642,9 @@ const METHOD_RES = Object.freeze([
  * decide whether a short reply answers the pending question or changes subject.
  */
 const INTENT_RULES = Object.freeze([
+  // Vietnamese rules first: they match only Vietnamese wording, and the array is
+  // scanned in order, so a Vietnamese complaint can never be shadowed.
+  ...VI.intentRules,
   {
     intent: 'human',
     topic: 'human',
@@ -1139,34 +1160,37 @@ function analyze(raw) {
   const bare = normalized.replace(/[!?.,;:~*_"()[\]]/g, ' ').replace(/\s+/g, ' ').trim();
   const words = bare ? bare.split(' ').filter(Boolean) : [];
 
-  const affirm = AFFIRM_RE.test(normalized) && words.length <= 5;
-  const deny = DENY_RE.test(normalized) && words.length <= 8;
-  const thanks = THANKS_RE.test(normalized);
-  const ack = ACK_RE.test(normalized) && words.length <= 5;
+  // Vietnamese alternatives are consulted in addition to the existing matchers
+  // (never instead of them), so en/es/pt/fr/ar/zh behave exactly as before.
+  const affirm = (AFFIRM_RE.test(normalized) || VI.AFFIRM.test(normalized)) && words.length <= 5;
+  const deny = (DENY_RE.test(normalized) || VI.DENY.test(normalized)) && words.length <= 8;
+  const thanks = THANKS_RE.test(normalized) || VI.THANKS.test(normalized);
+  const ack = (ACK_RE.test(normalized) || VI.ACK.test(normalized)) && words.length <= 5;
   // Ordinary social conversation, matched over the WHOLE message (see
   // classifySocial). Kept apart from `ack`/`affirm`, which answer questions.
-  const social = classifySocial(normalized);
+  const social = classifySocial(normalized) || viSocialFlavour(normalized);
   // "yes" as opposed to "ok": only used where the two meanings differ.
   const explicitAffirm = EXPLICIT_AFFIRM_RE.test(normalized) && words.length <= 5;
-  const greeting = GREETING_RE.test(normalized);
-  const how = HOW_RE.test(bare);
+  const greeting = GREETING_RE.test(normalized) || VI.GREETING.test(normalized);
+  const how = HOW_RE.test(bare) || VI.HOW.test(bare);
   const really = REALLY_RE.test(bare);
-  const completed = COMPLETED_RE.test(normalized);
+  const completedEn = COMPLETED_RE.test(normalized);
   // Transaction follow-ups. These four are NOT yes/no answers: they are only
   // interpreted when the bot is waiting on a deposit/withdrawal follow-up, and
   // the guards in planTurn limit them to short messages.
   const shortReply = words.length > 0 && words.length <= 8;
-  const checked = shortReply && CHECKED_RE.test(normalized);
-  const pendingStill = shortReply && STILL_PENDING_RE.test(normalized);
-  const notReceived = shortReply && NOT_RECEIVED_RE.test(normalized);
+  const completed = completedEn || (shortReply && VI.COMPLETED.test(normalized));
+  const checked = shortReply && (CHECKED_RE.test(normalized) || VI.CHECKED.test(normalized));
+  const pendingStill = shortReply && (STILL_PENDING_RE.test(normalized) || VI.STILL_PENDING.test(normalized));
+  const notReceived = shortReply && (NOT_RECEIVED_RE.test(normalized) || VI.NOT_RECEIVED.test(normalized));
   // "not yet arrived" / "I haven't received it" CONTAIN the positive words, so a
   // positive match only counts when the message carries no negation at all.
-  const arrivals = shortReply && ARRIVED_RE.test(normalized);
+  const arrivals = shortReply && (ARRIVED_RE.test(normalized) || VI.ARRIVED.test(normalized));
   const arrived = arrivals && !notReceived && !NEGATION_RE.test(normalized);
   // "no problem" is a DENIAL, not a reported problem.
-  const problem = shortReply && PROBLEM_RE.test(normalized) && !DENY_RE.test(normalized);
-  const more = MORE_RE.test(bare);
-  const next = NEXT_RE.test(bare);
+  const problem = shortReply && (PROBLEM_RE.test(normalized) || VI.PROBLEM.test(normalized)) && !DENY_RE.test(normalized) && !VI.DENY.test(normalized);
+  const more = MORE_RE.test(bare) || VI.MORE.test(bare);
+  const next = NEXT_RE.test(bare) || VI.NEXT.test(bare);
 
   let method = null;
   for (const candidate of METHOD_RES) {
@@ -1369,8 +1393,11 @@ function planTurn({ text, state } = {}) {
   // --- 2. a greeting with no other subject -------------------------------
   // "hello", "hello?" and "hi there" are greetings; "hi, how do I deposit?" is a
   // greeting PLUS a question and must be answered as the question.
-  const greetingRemainder = a.greeting
-    ? a.normalized.slice(a.normalized.match(GREETING_RE)[0].length).replace(/^[\s,!.?;:\-]+/, '').trim()
+  // The matched greeting may come from either vocabulary, so strip whichever one
+  // actually matched instead of assuming the English pattern did.
+  const greetingMatch = a.greeting ? (a.normalized.match(GREETING_RE) || a.normalized.match(VI.GREETING)) : null;
+  const greetingRemainder = greetingMatch
+    ? a.normalized.slice(greetingMatch[0].length).replace(/^[\s,!.?;:\-]+/, '').trim()
     : '';
   const greetingFiller = /^(?:there|again|team|everyone|all|folks|guys)?$/;
   const greetingOnly = a.greeting && greetingFiller.test(greetingRemainder);

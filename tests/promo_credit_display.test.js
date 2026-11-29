@@ -275,7 +275,7 @@ test('10b. the dashboard keeps its deposit entry point', () => {
 test('14. the approved explanation is localized in all six locales with the amount placeholder', () => {
   const i18n = dictionary();
   const langs = Object.keys(i18n.T);
-  assert.deepStrictEqual(langs.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+  assert.deepStrictEqual(langs.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
   const en = i18n.T.en['promo.creditExplainTradable'];
   // Two short sentences: what the credit is for, and the exact way out.
   assert.strictEqual(en,
@@ -296,7 +296,7 @@ test('14. the approved explanation is localized in all six locales with the amou
     assert.ok(i18n.T[lang]['liveMode.depositNote'].includes('{{min}}'),
       lang + ' must keep the {{min}} placeholder in the deposit note');
   });
-  keys.forEach((key) => assert.strictEqual(countDefinitions(key), 6, key + ' must be defined once per locale'));
+  keys.forEach((key) => assert.strictEqual(countDefinitions(key), 7, key + ' must be defined once per locale'));
 });
 
 test('15. the card claims neither a guarantee nor a restriction the platform does not apply', () => {
@@ -314,7 +314,7 @@ test('15. the card claims neither a guarantee nor a restriction the platform doe
   // FINAL MODEL (2026-11): management removed the $30 profit-cap wording from
   // the yellow banner. The banner and the card now say the same thing (what the
   // credit is for + the exact way out), and no locale advertises the cap.
-  for (const l of ['en', 'es', 'pt', 'fr', 'ar', 'zh']) {
+  for (const l of ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']) {
     assert.ok(!/\$?30\b/.test(T[l]['promo.tradableNotice']),
       l + ' banner must not advertise the $30 cap');
     assert.ok(!/\$?30\b/.test(T[l]['promo.creditExplainTradable']),

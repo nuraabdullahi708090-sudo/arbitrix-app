@@ -509,7 +509,7 @@ test('22. saveProfile no longer persists the email from the readonly field', () 
 
 test('23. all six languages include the email-change translations', () => {
     const HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const langs = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+    const langs = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
     const required = ['emailChange.title', 'emailChange.changeButton', 'emailChange.success', 'emailChange.pendingNotice', 'common.back'];
     // Crude but sufficient: each lang block is between "    <lang>: {" markers.
     for (const lang of langs) {

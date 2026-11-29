@@ -39,7 +39,7 @@ const SERVER = read('server.js');
 const APPLY_URL = '/?action=create-account&src=partners';
 const APPLY_LABEL = 'Apply to Become a Partner';
 const RETIRED_COMMUNITY_URL = 'https://t.me/+CF9kWr61sqs1MTY0';
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 /** Every anchor that leaves the site. */
 function externalAnchors(html) {

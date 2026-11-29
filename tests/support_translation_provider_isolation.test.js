@@ -199,8 +199,8 @@ test('credentials are never sent to a different vendor', () => {
 
 test('the translator advertises exactly the six supported languages', () => {
     const { translator } = translatorFor(envWith());
-    assert.deepStrictEqual(translator.languages(), ['en', 'es', 'pt', 'fr', 'ar', 'zh']);
-    assert.deepStrictEqual(translator.describe().languages, ['en', 'es', 'pt', 'fr', 'ar', 'zh']);
+    assert.deepStrictEqual(translator.languages(), ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
+    assert.deepStrictEqual(translator.describe().languages, ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']);
     assert.strictEqual(translator.describe().provider, 'deepseek');
     assert.strictEqual(translator.describe().answerProvider, 'knowledge');
 });

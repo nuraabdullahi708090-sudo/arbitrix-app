@@ -346,9 +346,9 @@ test('14. the old fire-and-forget handlers are gone', () => {
 // ---------------------------------------------------------------------------
 
 test('every locale ships a copyFailed message and no locale lost a copy message', () => {
-  const locales = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+  const locales = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
   const failed = html.match(/'common\.copyFailed':\s*'([^']+)'/g) || [];
-  assert.strictEqual(failed.length, 6, 'one common.copyFailed per locale');
+  assert.strictEqual(failed.length, 7, 'one common.copyFailed per locale');
   for (const key of ['common.codeCopied', 'common.linkCopied', 'common.addressCopied',
     'deposit.copyAddressFailed', 'deposit.copyAmountFailed', 'deposit.copyInvoiceRefFailed']) {
     const hits = html.match(new RegExp("'" + key.replace('.', '\\.') + "':", 'g')) || [];
@@ -358,7 +358,7 @@ test('every locale ships a copyFailed message and no locale lost a copy message'
   const en = /'common\.copyFailed':\s*'([^']+)'/.exec(html);
   assert.match(en[1], /copy failed/i);
   assert.ok(!/✅|copied to clipboard/i.test(en[1]), 'the failure message must not claim success');
-  assert.strictEqual(locales.length, 6);
+  assert.strictEqual(locales.length, 7);
 });
 
 // small helper used above for a realistic rejection value

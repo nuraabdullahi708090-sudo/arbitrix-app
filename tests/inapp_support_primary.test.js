@@ -34,7 +34,7 @@ const PARTNERS = read('public/partners.html');
 const TERMS = read('public/terms-of-service.html');
 const PRIVACY = read('public/privacy-policy.html');
 
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -658,8 +658,23 @@ test('14. Telegram stays an INTERNAL agent channel and the bridge is untouched',
 
     // No new migration: 061 is the newest one.
     const migrations = fs.readdirSync(path.join(ROOT, 'supabase', 'migrations')).filter((f) => f.endsWith('.sql'));
-    assert.deepStrictEqual(migrations.filter((f) => /^062/.test(f)), [], 'no migration 062 exists');
+    // The only migrations after 061 are the multilingual account/support language
+    // work (062 account preference, 063 Vietnamese vocabulary, 064 language origin).
+    // None of them touches the support tables, so the human-only contract still has
+    // no schema of its own beyond 061.
+    const after061 = migrations.filter((f) => /^06[2-9]/.test(f)).sort();
+    assert.deepStrictEqual(after061, [
+        '062_users_preferred_language.sql',
+        '063_telegram_support_language_vietnamese.sql',
+        '064_telegram_support_language_source.sql'
+    ], 'only the multilingual language migrations follow 061');
     assert.ok(migrations.some((f) => /^061_human_only_support/.test(f)), 'migration 061 is the human-only contract');
+    // They may extend the Telegram conversation vocabulary (063) or record how the
+    // language was chosen (064), but the human-only message store stays untouched.
+    for (const f of after061) {
+        assert.ok(!/support_messages/.test(read('supabase/migrations/' + f)),
+            f + ' must not alter the human-only message store');
+    }
 });
 
 test('15. no customer message is created by any of this plumbing', () => {

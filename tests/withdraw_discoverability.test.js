@@ -205,7 +205,7 @@ test('every locale defines the shared Withdraw label', () => {
     const values = [];
     let m;
     while ((m = re.exec(INDEX)) !== null) values.push({ text: m[1], at: m.index });
-    assert.strictEqual(values.length, 6, 'all six locales define sidebar.withdraw');
+    assert.strictEqual(values.length, 7, 'every locale defines sidebar.withdraw');
     values.forEach((v) => {
         assert.ok(v.text.trim().length > 0, 'no empty label: ' + v.text);
         assert.ok(!/^sidebar\./.test(v.text), 'value is translated, not the key: ' + v.text);
@@ -214,7 +214,7 @@ test('every locale defines the shared Withdraw label', () => {
     const order = values.map((v) => v.at);
     assert.deepStrictEqual(order.slice().sort((a, b) => a - b), order, 'locales appear in dictionary order');
     const unique = new Set(values.map((v) => v.at));
-    assert.strictEqual(unique.size, 6, 'six distinct entries');
+    assert.strictEqual(unique.size, 7, 'one distinct entry per locale');
 });
 
 test('the action is keyboard reachable and announces as a button', () => {

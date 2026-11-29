@@ -150,7 +150,7 @@ test('operations sub-tabs wrap', () => {
 // ---------------------------------------------------------------------------
 // 7. i18n parity across all 6 locales
 // ---------------------------------------------------------------------------
-test('translation dictionaries have parity across all 6 locales', () => {
+test('translation dictionaries have parity across all 7 locales', () => {
     const src = extractTranslations();
     const sandbox = {};
     const vm = require('node:vm');
@@ -158,7 +158,7 @@ test('translation dictionaries have parity across all 6 locales', () => {
     vm.runInContext('this.T = ' + src, sandbox);
     const T = sandbox.T;
     const locales = Object.keys(T).sort();
-    assert.deepStrictEqual(locales, ['ar', 'en', 'es', 'fr', 'pt', 'zh'], 'expected exactly 6 locales');
+    assert.deepStrictEqual(locales, ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh'], 'expected exactly 7 locales');
     const base = new Set(Object.keys(T.en));
     assert.ok(base.size > 1000, 'en dictionary should be substantial');
     for (const l of locales) {

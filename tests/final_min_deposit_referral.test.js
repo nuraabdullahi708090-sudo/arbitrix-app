@@ -349,7 +349,7 @@ test('migrations: the legacy bootstrap seeds the final percent model', () => {
 test('i18n: parity preserved and referral copy states the 20% model', () => {
     const T = translations();
     const locales = Object.keys(T);
-    assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'zh']);
+    assert.deepStrictEqual(locales.sort(), ['ar', 'en', 'es', 'fr', 'pt', 'vi', 'zh']);
     const enKeys = new Set(Object.keys(T.en));
     for (const l of locales) {
         assert.deepStrictEqual(new Set(Object.keys(T[l])), enKeys, `${l}: key set drifted`);

@@ -23,7 +23,7 @@ const PAGE = fs.readFileSync(path.join(ROOT, 'public', 'deposit-tutorials.html')
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 
-const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 
 // The page documents WHY embedding is not used, so the raw text mentions the
 // embed URL. Structural assertions run against the markup with comments removed.
