@@ -11946,3 +11946,65 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   to HEAD (all edits ASCII), 0 U+FFFD.
 - Browser: 60/60 fields, 171/171 landing support + licence (en/es/ar x 320/390/1280),
   19/19 signed-in + handover, 128/128 dashboard unaffected (en/ar/es/zh x 320/390/430/1280).
+
+
+## Support widget removed from the public authentication screens (2026-11-29, public/index.html + tests)
+
+- The retired blue floating assistant (`.support-widget` / `.support-toggle-btn`, the
+  headset icon, plus `#supportPanel`) was still appearing on the Create Account and
+  Sign In screens - and again after logout, because the logout handler reveals the
+  auth page DIRECTLY (it does not go through `showAuth()`), so the surface was derived
+  from the session flag and fell back to `legacy`.
+- Frontend only. `server.js`, `services/NativeSupport.js`, the support API, migration
+  061 and every financial/auth path are untouched (pinned by test 12 in the new suite).
+- The support surface contract now treats the auth screens like the marketing landing
+  page: `body[data-support-surface="none"]` hides BOTH launchers (existing rule), and
+  three places state that decision:
+  * `showAuth()` (startup routing + entry intent) - `supportSurface('none')`.
+  * `openAuthScreen()` - re-states `none` instead of restoring `legacy`.
+  * the logout handler - `kxSupportSurfaceFor('none')` right after the credentials are
+    cleared and BEFORE the messenger re-syncs, so the `APP.nativeSupport = false` ->
+    `sync()` pass cannot derive `legacy` onto Create Account / Sign In.
+- The `legacy` value is still valid for the APP SHELL (the fallback when
+  `nativeSupport` is false), which is why the markup is not deleted. The removal is
+  screen-scoped, not a deletion of the feature.
+- Guest chat is now landing-only: `kxNativeSupportGuestReady()` additionally requires
+  `#landingPage` to be visible. Both the landing page and the auth screens are `none`,
+  but only the landing page's own Contact Support control may open the messenger for a
+  signed-out visitor. A cold `?support=1` request still waits for a session
+  (`kxNativeSupportReady()`), so it cannot open a guest panel on an auth screen either.
+- TRAP for the future: a new "show the auth page" path must state the surface itself.
+  `showAuth()` is not the only route to that screen (logout is not), and the surface
+  defaults to whatever the session flag derives - which is `legacy`.
+- Auth screens therefore have: no launcher, no floating UI, no replacement widget.
+  Landing: Contact Support still opens the NEW in-app messenger (guest mode, welcome +
+  sign-in action, no request, no thread). Authenticated platform: unchanged (the 56px
+  messenger launcher, the panel, the Support Center fallback, the sidebar entry).
+- Tests: NEW `tests/support_widget_auth_screens.test.js` (12) - it executes the real
+  `KxSupportSurface`, `kxOpenSupport` and `kxNativeSupportGuestReady` in a vm, pins the
+  three screen decisions, the CSS rule, the absence of any support markup inside
+  `#authPage`, the retained single app-shell fallback, and that no server file changed.
+  Updated for the intentional change: `support_surface_single_launcher` S10/S10b (both
+  anonymous screens now resolve to `none`; nothing restores `legacy`),
+  `native_support_widget` 3 (wording: the harness models the widget alone) and 7 (the
+  logout block is bounded by the next statement instead of a fixed 1500-character
+  window - the new block pushed `APP.nativeSupport = false` past it; it also asserts the
+  logout states `none`), `inapp_support_primary` (its sandbox now models a VISIBLE
+  landing page, which is what the guest helper requires).
+- Verification: `npm test` = 4592 tests, 4591 pass, 0 fail, 1 pre-existing skip
+  (`node_modules` had to be installed in this clone for the HTTP suites).
+  CI static checks reproduced locally: 82 files `node --check`, workflow validation,
+  8/8 inline `<script>` blocks parse, 11/11 script tags balanced, 0 U+FFFD, and the
+  non-ASCII code-point multiset is byte-identical to HEAD (all edits are ASCII).
+  `node scripts/verify-rebrand.js --expect Kalderix` = ALL CHECKS PASSED.
+- Browser verification (puppeteer-core + /usr/bin/chromium, the REAL `public/` served
+  over HTTP, only `/api/*` stubbed, so nothing was created server-side): 114/114 checks
+  across desktop 1280 and mobile 390/320, eight scenarios each - landing (no launcher;
+  Contact Support opens the new messenger in guest mode), Create Account via the landing
+  CTA (0 visible support nodes, form usable), Sign In (same), cold `?action=create-account`
+  load, guest chat -> sign-in (panel closes, auth screen clean), authenticated dashboard
+  (native launcher 56px opens with a composer), logout (auth screen, no launcher), and
+  the app shell with the flag OFF (legacy fallback still present). The SAME harness on
+  the pre-change `index.html` = 87/114: it reproduces the reported bug exactly - a
+  44-48px blue launcher visible on Create Account, Sign In, the cold auth load, after
+  logout and after the guest sign-in, at all three widths.

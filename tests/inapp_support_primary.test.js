@@ -107,7 +107,14 @@ function supportSandbox(opts) {
     // A surface 'none' screen (the landing page) has no session: the widget is
     // present without the flag, and the host exposes a body to read the surface from.
     if (o.surface === 'none') {
-        sandbox.document = { body: { dataset: { supportSurface: 'none' } } };
+        // A guest chat belongs to the marketing landing page, so the harness models
+        // a VISIBLE #landingPage (the auth screens also draw no launcher but are not
+        // a support entry point; that case has its own suite).
+        sandbox.document = {
+            body: { dataset: { supportSurface: 'none' } },
+            getElementById: (id) => (id === 'landingPage'
+                ? { style: { display: o.landingHidden ? 'none' : 'block' } } : null)
+        };
     }
     if (o.nativeSupport === true || o.hasNative === true || o.surface === 'none') {
         sandbox.NativeSupport = {

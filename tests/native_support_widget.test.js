@@ -227,7 +227,7 @@ test('2. repeated sync() does not duplicate nodes or listeners', () => {
     assert.strictEqual(launcherListeners, 1, 'one click handler, no duplicate');
 });
 
-test('3. logout deactivates the widget and keeps it re-activatable', () => {
+test('3. deactivation drops the launcher and keeps the widget re-activatable', () => {
     const h = boot();
     h.sandbox.APP.nativeSupport = true;
     h.widget().sync();
@@ -235,7 +235,11 @@ test('3. logout deactivates the widget and keeps it re-activatable', () => {
 
     h.sandbox.APP.nativeSupport = false;            // logout
     h.widget().sync();
-    assert.strictEqual(h.body.dataset.supportSurface, 'legacy', 'legacy widget returns after logout');
+    // This harness models the widget alone (no host screen decision). On the real
+    // logout the host states 'none' for the auth screen first, so this 'legacy'
+    // fallback is what the APP SHELL would derive - see
+    // tests/support_widget_auth_screens.test.js for the auth-screen contract.
+    assert.strictEqual(h.body.dataset.supportSurface, 'legacy', 'the app shell falls back to the legacy surface');
     assert.strictEqual(h.launchers().filter((l) => l.classList.contains('show')).length, 0);
     assert.strictEqual(h.launchers().length, 1, 'the DOM is reused, not rebuilt');
 
@@ -316,9 +320,16 @@ test('7. wiring: activation after /api/auth/me, deactivation on logout, legacy h
     assert.ok(logoutAt > 0, 'logout block located');
     // The teardown runs with the rest of the session reset (after the token is
     // cleared), so the auth page cannot keep a logged-in support surface open.
-    const after = INDEX.slice(logoutAt, logoutAt + 1500);
+    // Bounded by the next stable statement rather than a fixed character window.
+    const afterEnd = INDEX.indexOf('updateLandingAuthUI(false);', logoutAt);
+    assert.ok(afterEnd > logoutAt, 'logout block end located');
+    const after = INDEX.slice(logoutAt, afterEnd);
     assert.match(after, /APP\.nativeSupport = false;/);
     assert.match(after, /NativeSupport\.sync\(\)/);
+    // ...and the auth screen it just revealed is stated as having NO launcher, so
+    // the re-sync above cannot derive the retired assistant onto Create Account.
+    assert.match(after, /window\.kxSupportSurfaceFor\('none'\)/,
+        'logout states the no-launcher decision before the messenger re-syncs');
 
     assert.match(INDEX, /body\[data-support-surface="native"\] \.support-widget,\s*\nbody\[data-support-surface="pending"\] \.support-widget\{display:none\}/,
         'the legacy floating assistant is hidden while the native surface owns support');

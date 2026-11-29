@@ -7539,13 +7539,13 @@ function openAuthScreen(mode) {
         // scrolls on touch devices.
         closeMobileNav();
         if (authEl) authEl.style.display = 'flex';
-        // The landing page draws no support launcher; the auth screen does (it has
-        // always had the legacy surface). Only the landing decision is replaced,
-        // so a session's native surface is never touched here.
+        // Neither the landing page nor the authentication screens draw a support
+        // launcher (see supportSurface). Re-state the screen decision after the
+        // swap so a guest panel, a session read or a language switch cannot leave
+        // the retired floating assistant on the Create Account / Sign In screen.
         try {
-            if (window.KxSupportSurface && KxSupportSurface.current === 'none'
-                && typeof window.kxSupportSurfaceFor === 'function') {
-                window.kxSupportSurfaceFor('legacy');
+            if (typeof window.kxSupportSurfaceFor === 'function') {
+                window.kxSupportSurfaceFor('none');
             }
         } catch (e) {}
         if (mode === 'signin') {
@@ -26888,10 +26888,17 @@ function kxSupportContext(value) {
 // welcome plus a sign-in action. Nothing is sent and no thread is created.
 function kxNativeSupportGuestReady() {
     try {
-        return !!(typeof NativeSupport !== 'undefined' && NativeSupport
+        if (!(typeof NativeSupport !== 'undefined' && NativeSupport
             && typeof NativeSupport.open === 'function'
             && document.body && document.body.dataset
-            && document.body.dataset.supportSurface === 'none');
+            && document.body.dataset.supportSurface === 'none')) return false;
+        // The auth screens also draw no launcher, but they are not a support entry
+        // point: a guest chat belongs to the marketing landing page, so its own
+        // "Contact Support" control is the only place a signed-out visitor can
+        // open the messenger. Requiring the landing to be the visible screen keeps
+        // the guest path from landing on Create Account / Sign In.
+        var landingEl = document.getElementById('landingPage');
+        return !!(landingEl && landingEl.style.display !== 'none');
     } catch (e) { return false; }
 }
 
@@ -28087,6 +28094,12 @@ async function initApp() {
             try { Notifications.reset(); } catch (err) {}
             localStorage.removeItem('jwt_token');
             localStorage.removeItem('arbi_user');
+            // Logout reveals the auth screen directly (not through showAuth), and
+            // the public auth screens draw NO support launcher (see supportSurface).
+            // State that BEFORE the messenger re-syncs below, or the logged-out
+            // surface would derive from the session flag and the retired floating
+            // assistant would reappear on Create Account / Sign In.
+            try { if (typeof window.kxSupportSurfaceFor === 'function') window.kxSupportSurfaceFor('none'); } catch (err) {}
             localStorage.removeItem('arbi_demo');
             localStorage.removeItem('arbi_live');
             localStorage.removeItem('arbi_bonus');
@@ -31267,8 +31280,12 @@ function validateStartupSession(token) {
         if (authEl) authEl.style.display = 'flex';
         if (mainEl) mainEl.style.display = 'none';
         updateLandingAuthUI(false);
-        // The auth screen keeps the support surface it has always had.
-        supportSurface('legacy');
+        // Authentication screens draw NO support launcher: the retired floating
+        // assistant was never a support channel a signed-out visitor could use
+        // (a thread belongs to an account), and it duplicated the landing page's
+        // own Contact Support control. Same decision as the landing page, so the
+        // attribute - not a guess - is what keeps both launchers off this screen.
+        supportSurface('none');
     }
 
     // THE SUPPORT SURFACE IS DECIDED ONCE - here and in NativeSupport.sync().
@@ -31277,8 +31294,9 @@ function validateStartupSession(token) {
     //     until /api/auth/me answers (or the watchdog fires), so the wrong
     //     launcher can never be tapped during initialization and the two can
     //     never be visible together;
-    //   * every anonymous path resolves to `legacy` immediately, which is the
-    //     behaviour those screens have always had.
+    //   * every anonymous path resolves immediately: the marketing landing page
+    //     and the authentication screens draw no launcher at all (`none`), so the
+    //     retired floating assistant cannot appear where a visitor cannot use it.
     function supportSurface(state) {
         try {
             if (typeof APP !== 'undefined' && APP) {
