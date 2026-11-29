@@ -402,8 +402,8 @@ function isCjkScript(text) {
  * Languages whose OUTPUT script can be verified deterministically.
  *   ar - Arabic script
  *   zh - Han characters
- * es / fr / pt share the Latin alphabet with English, so no script check can
- * distinguish them; they are covered by the residual-English check below.
+ * es / fr / pt / vi share the Latin alphabet with English, so no script check
+ * can distinguish them; they are covered by the residual-English check below.
  */
 const SCRIPT_CHECKED_LANGUAGES = Object.freeze(['ar', 'zh']);
 
@@ -412,9 +412,10 @@ const SCRIPT_CHECKED_LANGUAGES = Object.freeze(['ar', 'zh']);
  *
  * For Arabic and Simplified Chinese this is a HARD, deterministic check (the
  * script is unambiguous), so a model that ignores the language directive is
- * caught instead of being sent to the customer. Portuguese/Spanish/French cannot
- * be distinguished from English reliably without a dependency, so they are NOT
- * guessed here - `findResidualEnglish` covers the "not translated at all" case.
+ * caught instead of being sent to the customer. Portuguese/Spanish/French/
+ * Vietnamese cannot be distinguished from English reliably without a dependency,
+ * so they are NOT guessed here - `findResidualEnglish` covers the "not translated
+ * at all" and "half translated" cases.
  */
 function hasExpectedScript(text, language) {
   const value = String(text === null || text === undefined ? '' : text);
@@ -431,9 +432,8 @@ function hasExpectedScript(text, language) {
 
 /**
  * Languages for which a partially untranslated output is detected by comparing
- * it with the English source. Deliberately limited to the languages added in the
- * six-language release, so the pre-existing Portuguese and Arabic behaviour is
- * byte-identical.
+ * it with the English source: every Latin-script target (es, fr, vi) plus zh. The
+ * pre-existing Portuguese and Arabic behaviour stays byte-identical.
  */
 const RESIDUAL_CHECK_LANGUAGES = Object.freeze(['es', 'fr', 'zh', 'vi']);
 
@@ -494,8 +494,8 @@ function longestCommonRun(sourceWords, outputWords) {
  *
  * Returns the offending phrase (a verbatim run of >= RESIDUAL_ENGLISH_MIN_WORDS
  * untranslated words) or '' when nothing is wrong. Only applies when translating
- * INTO es / fr / zh; any other target language returns '' so existing behaviour is
- * unchanged.
+ * INTO es / fr / zh / vi; any other target language returns '' so existing
+ * behaviour is unchanged.
  *
  * WHY THIS EXISTS: an echo check only catches a model that returned EVERYTHING
  * unchanged. A model that translates the first sentence and leaves the rest in

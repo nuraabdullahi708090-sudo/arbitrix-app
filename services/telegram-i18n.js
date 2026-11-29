@@ -27,10 +27,12 @@
  *
  * LANGUAGE SOURCE OF TRUTH
  *   `telegram_support_conversations.language` (one row per Telegram chat), which
- *   the database pins to TEXT NOT NULL DEFAULT 'en' with
- *   CHECK (language IN ('en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi')) - migration 032
- *   established the column, migration 060 widened it to six and migration 063 added
- *   Vietnamese. The column
+ *   the database pins to TEXT NOT NULL DEFAULT 'en'. The CHECK history:
+ *   migration 032 introduced the column with (en, pt, ar); migration 060 widened it
+ *   to (en, es, pt, fr, ar, zh); migration 063 added vi, so the current vocabulary
+ *   is (en, es, pt, fr, ar, zh, vi). Apply these in numeric order only - running 060
+ *   after 063 narrows the CHECK back to six and makes storing 'vi' fail
+ *   (see docs/sql/MIGRATION_ORDER.md). The column
  *   default is what an INSERT that omits the column gets, and an invalid /
  *   unsupported stored value is additionally resolved to DEFAULT_LANGUAGE ('en')
  *   here, in application code, so a value written by an older build (or by hand)

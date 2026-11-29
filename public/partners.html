@@ -266,6 +266,7 @@
                         <button type="button" class="language-option" data-lang="fr" role="menuitem" onclick="setLanguage('fr')"><span class="flag">🇫🇷</span><span>Français</span><i class="fas fa-check check" aria-hidden="true"></i></button>
                         <button type="button" class="language-option" data-lang="ar" role="menuitem" onclick="setLanguage('ar')"><span class="flag">🇸🇦</span><span>العربية</span><i class="fas fa-check check" aria-hidden="true"></i></button>
                         <button type="button" class="language-option" data-lang="zh" role="menuitem" onclick="setLanguage('zh')"><span class="flag">🇨🇳</span><span>中文</span><i class="fas fa-check check" aria-hidden="true"></i></button>
+                        <button type="button" class="language-option" data-lang="vi" role="menuitem" onclick="setLanguage('vi')"><span class="flag">🇻🇳</span><span>Tiếng Việt</span><i class="fas fa-check check" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </div>
@@ -1036,7 +1037,7 @@
             "partners.footerTerms": "\u0110i\u1ec1u kho\u1ea3n d\u1ecbch v\u1ee5"
         }};
 
-        var SUPPORTED_LANGS = ['es', 'pt', 'fr', 'ar', 'zh', 'en'];
+        var SUPPORTED_LANGS = ['es', 'pt', 'fr', 'ar', 'zh', 'vi', 'en'];
 
         function detectBrowserLanguage() {
             var candidates = [];
@@ -1157,7 +1158,7 @@
         }
 
         // ============ Language selector (reuses the shared arbi_lang key) ============
-        var PARTNER_LANG_ENGLISH_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', ar: 'Arabic', zh: 'Chinese' };
+        var PARTNER_LANG_ENGLISH_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', ar: 'Arabic', zh: 'Chinese', vi: 'Vietnamese' };
 
         function updatePartnerLangUI() {
             try {
