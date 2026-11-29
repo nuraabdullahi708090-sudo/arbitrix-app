@@ -1,29 +1,30 @@
 'use strict';
 
 /**
- * TEMPORARY withdrawal verification gate (Stage 19C).
+ * Withdrawal verification requirement (management decision 2026-11-29).
  *
- * Management decision: account verification is NOT required to withdraw right
- * now. The requirement is DISABLED behind a single server-side flag
- * (WITHDRAWAL_REQUIRES_VERIFICATION, default false) so it can be restored by
- * setting the env var to true - the gate code itself is untouched.
+ * A customer who has deposited and traded and presses Withdraw must see the
+ * SECURITY VERIFICATION prompt first (government ID + selfie). Only once that ID
+ * is approved does the flow continue to the remaining checks — including the
+ * $700 minimum, which is therefore disclosed AFTER verification, never before.
+ *
+ * The requirement is one fail-safe server flag: ON by default, and only an
+ * explicit `WITHDRAWAL_REQUIRES_VERIFICATION=false` disables it. Missing, empty,
+ * misspelled or unexpected values keep it ON, so a typo can never silently turn
+ * identity verification off.
  *
  * These tests prove:
- *   1. an unverified user is not rejected solely because of missing verification;
- *   2. the request proceeds to the NEXT applicable validation;
- *   3. minimum withdrawal amount enforcement remains active;
- *   4. completed-trade enforcement remains active;
- *   5. balance and wallet validation remain active;
- *   6. pending/duplicate + authorization protections remain active;
- *   7. the verification-required modal is not shown for the removed condition;
- *   8. verified-user behavior is unchanged;
- *   9. flipping the flag restores the previous gate exactly;
- *  10. no unrelated withdrawal / financial logic changed.
+ *   1. the flag is single-sourced and fails safe (default ON);
+ *   2. the gate runs BEFORE the minimum amount, the balance, the trade count and
+ *      the address — i.e. verification is the FIRST prompt after depositing;
+ *   3. the response shape the UI consumes is unchanged;
+ *   4. the capability endpoint agrees with the gate (UI and API cannot disagree);
+ *   5. every other withdrawal rule keeps its exact meaning;
+ *   6. the verification system itself is untouched;
+ *   7. an operator can still disable the requirement explicitly.
  *
- * server.js binds a port on require, so it is inspected at the source level
- * (same approach as tests/withdraw_gating.test.js and tests/sandbox_no_kyc.test.js).
- *
- * Run: npm test
+ * server.js binds a port on require, so the route is inspected at source level
+ * (same approach as tests/withdraw_gating.test.js).
  */
 
 const test = require('node:test');
@@ -50,49 +51,71 @@ test('the verification requirement is controlled by ONE env-driven flag', () => 
         'exactly one definition (single source of truth)');
 });
 
-test('the flag defaults to FALSE (verification not required) for missing/invalid values', () => {
-    const expr = "String(process.env.WITHDRAWAL_REQUIRES_VERIFICATION || '').trim().toLowerCase() === 'true'";
+test('the flag FAILS SAFE: verification is required unless explicitly disabled', () => {
+    const expr = "String(process.env.WITHDRAWAL_REQUIRES_VERIFICATION ?? '').trim().toLowerCase() !== 'false'";
     const run = (env) => vm.runInNewContext(expr, { process: { env } });
-    assert.strictEqual(run({}), false, 'unset -> not required');
-    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: '' }), false, 'empty -> not required');
-    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'false' }), false, 'false -> not required');
-    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'yes' }), false, 'anything but true -> not required');
-    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'true' }), true, 'true -> required (restore)');
-    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: ' TRUE ' }), true, 'normalised');
+    assert.strictEqual(run({}), true, 'unset -> REQUIRED');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: '' }), true, 'empty -> REQUIRED');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: '   ' }), true, 'blank -> REQUIRED');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'yes' }), true, 'a typo cannot disable it');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: '0' }), true, 'only the literal word false disables it');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'true' }), true, 'true -> REQUIRED');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: 'false' }), false, 'explicit false -> optional (operator escape hatch)');
+    assert.strictEqual(run({ WITHDRAWAL_REQUIRES_VERIFICATION: ' FALSE ' }), false, 'normalised');
 });
 
-test('1/2. the withdraw KYC gate is skipped unless the flag is on (unverified -> next validation)', () => {
-    assert.ok(WITHDRAW_ROUTE.includes('if (WITHDRAWAL_REQUIRES_VERIFICATION) {'),
-        'the verification block must be wrapped in the flag');
-    const flagIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
-    const kycIdx = WITHDRAW_ROUTE.indexOf('kycService.getVerificationStatus(userId)', flagIdx);
-    const minIdx = WITHDRAW_ROUTE.indexOf("amount < MIN_WITHDRAWAL_USD");
-    assert.ok(kycIdx > flagIdx, 'the KYC lookup lives inside the flag branch');
-    assert.ok(minIdx > kycIdx, 'the next applicable validation (minimum) follows the gate');
-    const between = WITHDRAW_ROUTE.slice(flagIdx, WITHDRAW_ROUTE.indexOf('\n  }', flagIdx));
-    assert.ok(!/\bthrow\b/.test(between), 'the disabled branch cannot throw');
+test('the definition shipped in server.js is the fail-safe expression', () => {
+    assert.match(SERVER, /WITHDRAWAL_REQUIRES_VERIFICATION =\s*\n\s*String\(process\.env\.WITHDRAWAL_REQUIRES_VERIFICATION \?\? ''\)\.trim\(\)\.toLowerCase\(\) !== 'false';/,
+        'the constant must default to required and only accept an explicit false');
 });
 
-test('9. the previous behavior is fully preserved behind the flag (restore path)', () => {
+// --------------------------------------------------- the gate and its position
+test('2. the verification gate runs BEFORE the minimum amount', () => {
+    const kycIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
+    const statusIdx = WITHDRAW_ROUTE.indexOf('kycService.getVerificationStatus(userId)', kycIdx);
+    const minIdx = WITHDRAW_ROUTE.indexOf('amount < MIN_WITHDRAWAL_USD');
+    assert.ok(kycIdx > 0, 'the gate exists');
+    assert.ok(statusIdx > kycIdx, 'the verification lookup lives inside the gate');
+    assert.ok(minIdx > statusIdx,
+        'the $700 minimum must come AFTER verification, so it can never be the first prompt');
+});
+
+test('2b. the verification gate runs before the trade count and the address check', () => {
+    const kycIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
+    const tradeIdx = WITHDRAW_ROUTE.indexOf("'Complete at least 1 trade first'");
+    const addrIdx = WITHDRAW_ROUTE.indexOf("'Valid address required'");
+    assert.ok(tradeIdx > kycIdx, 'the trade rule follows verification');
+    assert.ok(addrIdx > kycIdx, 'the address rule follows verification');
+});
+
+test('2c. the first-deposit priority still runs before verification', () => {
+    const depIdx = WITHDRAW_ROUTE.indexOf('depositRequired: true');
+    const kycIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
+    assert.ok(depIdx > 0 && depIdx < kycIdx,
+        'an account that never deposited is still asked to deposit first (existing priority)');
+});
+
+test('3. the existing response shape is preserved (the UI needs no change)', () => {
     const flagIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
     const block = WITHDRAW_ROUTE.slice(flagIdx, WITHDRAW_ROUTE.indexOf('\n  }', flagIdx));
-    assert.ok(block.includes('kycService.getVerificationStatus'), 'verification status still read');
-    assert.ok(block.includes('VERIFICATION_STATUS.APPROVED'), 'approval still required when enabled');
-    assert.ok(block.includes("error: 'Identity verification required'"), 'existing error preserved');
-    assert.ok(block.includes('verificationRequired: true'), 'existing machine-readable flag preserved');
-    assert.ok(block.includes("redirectTo: '/#/verification'"), 'existing redirect preserved');
+    assert.ok(block.includes('VERIFICATION_STATUS.APPROVED'), 'approval is required');
+    assert.ok(block.includes("error: 'Identity verification required'"), 'existing error text preserved');
+    assert.ok(block.includes('verificationRequired: true'), 'machine-readable flag preserved');
+    assert.ok(block.includes("redirectTo: '/#/verification'"), 'redirect preserved');
+    assert.ok(block.includes('status: verificationStatus'), 'raw status is reported for the progress UI');
 });
 
 // --------------------------------------------------- the capability endpoint
-test('capability check reports canWithdraw=true while verification is not required', () => {
+test('4. the capability endpoint agrees with the gate (UI and API cannot disagree)', () => {
     assert.ok(/const requiresVerification = WITHDRAWAL_REQUIRES_VERIFICATION;/.test(CAN_WITHDRAW),
         'reads the single flag');
     assert.ok(/canWithdraw: requiresVerification \? isVerified : true,/.test(CAN_WITHDRAW),
-        'canWithdraw follows the flag');
+        'canWithdraw is false for an unverified account while verification is required');
     assert.ok(/verificationRequired: requiresVerification && !isVerified,/.test(CAN_WITHDRAW),
-        'verificationRequired is only reported when the flag is on');
-    assert.ok(CAN_WITHDRAW.includes("'Verification not required for withdrawals'"), 'honest message');
+        'the UI-facing requirement flag matches');
     assert.ok(CAN_WITHDRAW.includes("'Identity verified'"), 'verified message unchanged');
+    assert.ok(CAN_WITHDRAW.includes("'Identity verification required'"), 'unverified message present');
+    assert.ok(CAN_WITHDRAW.includes("'Verification pending review'"), 'pending review is distinguished');
 });
 
 test('the sandbox capability short-circuit is untouched (before the production branch)', () => {
@@ -100,91 +123,66 @@ test('the sandbox capability short-circuit is untouched (before the production b
     const prod = CAN_WITHDRAW.indexOf('const status = await kycService.getVerificationStatus(userId)');
     assert.ok(sbx > 0 && prod > sbx, 'sandbox branch still precedes production');
     assert.ok(CAN_WITHDRAW.includes("verificationStatus: 'sandbox'"), 'sandbox response unchanged');
-});
-
-test('8. verified users are unaffected by the change', () => {
-    assert.ok(/message: isVerified\s*\n\s*\? 'Identity verified'/.test(CAN_WITHDRAW),
-        'verified accounts still report the verified message');
-    assert.ok(/canWithdraw: requiresVerification \? isVerified : true,/.test(CAN_WITHDRAW),
-        'verified accounts are true in both modes');
+    assert.ok(CAN_WITHDRAW.includes('canWithdraw: true, verificationStatus'), 'sandbox withdrawals unaffected');
 });
 
 // ------------------------------------------------------- preserved protections
-test('3. minimum withdrawal amount enforcement remains active', () => {
-    assert.ok(WITHDRAW_ROUTE.includes('if (!amount || amount < MIN_WITHDRAWAL_USD) return res.status(400).json({ error: '), 'minimum guard present');
-    assert.ok(WITHDRAW_ROUTE.includes("'Min $' + MIN_WITHDRAWAL_USD"), 'existing message form unchanged (now $700)');
-});
-
-test('4. completed-trade enforcement remains active', () => {
+test('5. every other withdrawal rule keeps its exact meaning', () => {
+    assert.ok(WITHDRAW_ROUTE.includes("if (!amount || amount < MIN_WITHDRAWAL_USD) return res.status(400).json({ error: '"),
+        'minimum guard present');
+    assert.ok(WITHDRAW_ROUTE.includes("'Min $' + MIN_WITHDRAWAL_USD"), 'existing message form unchanged');
     assert.ok(WITHDRAW_ROUTE.includes("'Complete at least 1 trade first'"), 'trade gate present');
-    assert.ok(WITHDRAW_ROUTE.includes('hasTrade'), 'trade check present');
-});
-
-test('5. balance and wallet validation remain active', () => {
     assert.ok(WITHDRAW_ROUTE.includes("'Insufficient balance'"), 'balance guard present');
-    assert.ok(WITHDRAW_ROUTE.includes('liveBalance'), 'wallet balance is read');
-    assert.ok(WITHDRAW_ROUTE.includes("updateWallet(userId, 'live_balance'"), 'wallet debit unchanged');
-});
-
-test('5b. wallet address validation remains active', () => {
-    assert.ok(WITHDRAW_ROUTE.includes("if (!address || address.length < 10) return res.status(400).json({ error: 'Valid address required' })"),
-        'address guard unchanged');
-});
-
-test('6/7. authorization and the pending-withdrawal record remain active', () => {
-    assert.ok(/app\.post\('\/api\/withdraw\/request', authMiddleware,/.test(SERVER), 'route stays authenticated');
-    assert.ok(WITHDRAW_ROUTE.includes("from('withdrawals').insert("), 'withdrawal is still recorded');
-    assert.ok(WITHDRAW_ROUTE.includes("status: 'pending'"), 'recorded as pending exactly as before');
-    assert.ok(!/WITHDRAWAL_REQUIRES_VERIFICATION/.test(WITHDRAW_ROUTE.split("from('withdrawals')")[1] || ''),
-        'the flag never affects the persistence path');
-});
-
-test('the first-deposit and referral-earnings rules are untouched', () => {
-    const depIdx = WITHDRAW_ROUTE.indexOf('depositRequired: true');
-    const flagIdx = WITHDRAW_ROUTE.indexOf('if (WITHDRAWAL_REQUIRES_VERIFICATION) {');
-    assert.ok(depIdx > 0, 'first-deposit gate present');
-    assert.ok(depIdx < flagIdx, 'first-deposit priority still precedes the verification gate');
+    assert.ok(WITHDRAW_ROUTE.includes("error: 'Valid address required'"), 'address guard present');
     assert.ok(WITHDRAW_ROUTE.includes('getGenuinelyEarnedReferralEarnings'), 'referral rules present');
+    assert.ok(WITHDRAW_ROUTE.includes('depositRequired: true'), 'first-deposit rule present');
+    assert.ok(WITHDRAW_ROUTE.includes("updateWallet(userId, 'live_balance'"), 'wallet debit unchanged');
+    assert.ok(WITHDRAW_ROUTE.includes("status: 'pending'"), 'withdrawal still recorded as pending');
+    assert.ok(/app\.post\('\/api\/withdraw\/request', authMiddleware,/.test(SERVER), 'route stays authenticated');
+});
+
+test('6. the verification system itself is untouched', () => {
+    assert.ok(SERVER.includes('kycService.getVerificationStatus'), 'KYC service still used');
+    assert.ok(SERVER.includes('VERIFICATION_STATUS.APPROVED'), 'statuses still referenced');
+    assert.ok(/app\.get\('\/api\/kyc\/status'/.test(SERVER), 'KYC status endpoint present');
+    assert.ok(SERVER.includes('blockSandboxKyc'), 'sandbox KYC guard untouched');
 });
 
 // --------------------------------------------------------------- the frontend
-test('7. the withdrawal modal only shows the verification state when the API says so', () => {
+test('the modal shows the verification screen when the API says so (no client-side override)', () => {
     const fnStart = HTML.indexOf('async function openWithdrawModal()');
     const fn = HTML.slice(fnStart, HTML.indexOf('function closeWithdrawModal()', fnStart));
     assert.ok(fn.includes("fetch('/api/kyc/can-withdraw'"), 'capability call present');
     assert.ok(/if \(!kycData\.canWithdraw\) \{/.test(fn), 'verification state is API-driven');
+    const kycIdx = fn.indexOf('!kycData.canWithdraw');
     const showIdx = fn.indexOf("getEl('withdrawKycRequired').style.display = 'block'");
-    assert.ok(showIdx > fn.indexOf('!kycData.canWithdraw'), 'only shown inside the canWithdraw=false branch');
+    const minIdx = fn.indexOf('if(totalWithdrawable < APP.MIN_WITHDRAWAL)');
+    assert.ok(showIdx > kycIdx, 'the verification screen is only shown inside the canWithdraw=false branch');
+    assert.ok(minIdx > showIdx, 'the minimum-withdrawal prompt is evaluated AFTER the verification gate');
+    assert.ok(!/APP\.kycVerified|kycData\.canWithdraw\s*=\s*false\s*;/.test(HTML), 'no client-side override');
+    assert.ok(HTML.includes('if (data.verificationRequired) {'), 'the submit path still handles a server rejection');
 });
 
-test('the API accepts the request, so the frontend can no longer block on verification alone', () => {
-    // The frontend has no independent verification gate: every appearance of the
-    // verification-required block is either sandbox-hidden or response-driven.
-    const sites = HTML.split("getEl('withdrawKycRequired').style.display").length - 1;
-    assert.ok(sites >= 3, 'expected the known show/hide sites, got ' + sites);
-    assert.ok(!/APP\.kycVerified|kycData\.canWithdraw\s*=\s*false\s*;/.test(HTML),
-        'no client-side verification override exists');
-    assert.ok(HTML.includes('if (data.verificationRequired) {'),
-        'the response path is kept so the flag can be restored without frontend work');
+test('the $700 amount cannot render before verification (info box lives in the hidden form)', () => {
+    const formIdx = HTML.indexOf('<div id="withdrawForm">');
+    const infoIdx = HTML.indexOf('id="withdrawInfoText"');
+    const kycBlockIdx = HTML.indexOf('<div id="withdrawKycRequired"');
+    assert.ok(formIdx > 0 && infoIdx > formIdx, 'the info box is inside #withdrawForm');
+    assert.ok(kycBlockIdx > infoIdx, '#withdrawKycRequired is a sibling block');
+    assert.ok(/getEl\('withdrawForm'\)\.style\.display = 'none';\s*\n\s*getEl\('withdrawKycRequired'\)\.style\.display = 'block';/.test(HTML),
+        'showing verification hides the form (and the minimum it contains)');
 });
 
-test('the verification system itself is not removed', () => {
-    assert.ok(SERVER.includes('kycService.getVerificationStatus'), 'KYC service still used');
-    assert.ok(SERVER.includes('VERIFICATION_STATUS.APPROVED'), 'verification statuses still referenced');
-    assert.ok(/app\.get\('\/api\/kyc\/status'/.test(SERVER), 'KYC status endpoint still present');
-    assert.ok(/app\.post\('\/api\/kyc\/submit'/.test(SERVER) || SERVER.includes('/api/kyc/'), 'KYC collection endpoints still present');
-    assert.ok(SERVER.includes('blockSandboxKyc'), 'sandbox KYC guard untouched');
-});
-
-test('.env.example documents the temporary flag with its default', () => {
-    assert.ok(ENV_EXAMPLE.includes('WITHDRAWAL_REQUIRES_VERIFICATION=false'),
-        'the flag is documented as false (verification not required)');
-    assert.ok(/restore/i.test(ENV_EXAMPLE), 'the restore instruction is documented');
+// --------------------------------------------------------------- documentation
+test('7. .env.example documents the requirement and the explicit opt-out', () => {
+    assert.ok(ENV_EXAMPLE.includes('WITHDRAWAL_REQUIRES_VERIFICATION=true'),
+        'the flag is documented as ON');
+    assert.match(ENV_EXAMPLE, /approved/i, 'the doc explains the approve -> minimum order');
+    assert.match(ENV_EXAMPLE, /only an explicit `false`/i, 'the fail-safe rule is documented');
+    assert.match(ENV_EXAMPLE, /disables it/i, 'the outcome of that opt-out is documented');
 });
 
 test('the change is confined to the flag, the gate and the capability response', () => {
-    // Only non-comment code reads the flag: the 2-line definition, the withdraw
-    // gate, and the capability response. Nothing else in the server uses it.
     const code = SERVER.split('\n')
         .filter((l) => /WITHDRAWAL_REQUIRES_VERIFICATION/.test(l) && !l.trim().startsWith('//'));
     assert.strictEqual(code.length, 4, 'unexpected flag usage: ' + JSON.stringify(code.map((l) => l.trim())));

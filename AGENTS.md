@@ -12206,3 +12206,64 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   1280/390/320 against a local server: 54/54 (website line reads kalderix.co, is not a
   link, no arbitrix.pro in the visible text, support line still linked, operator and
   date intact, no overflow, no page errors, and no other page mentions the new domain).
+
+
+## Legal website reference (kalderix.co) DEPLOYED TO PRODUCTION (2026-11-29)
+- PR #236 ("fix: present kalderix.co as the website on the legal pages"), head 1204f53,
+  base 09b6bf2 (the branding/legal audit). CI on the head: "npm test" + "static checks"
+  both success. The PR tool creates drafts, so it was marked ready (`gh pr ready`) and
+  merged with the head SHA pinned: merge commit 0a06541. No force/rebase/squash.
+- Render auto-deployed in ~40 s. Served /privacy-policy.html (db46311b...402) and
+  /terms-of-service.html (da460e7d...702) are BYTE-IDENTICAL to the repo.
+- LIVE: both contact blocks read "Website: kalderix.co" as plain text; the visible text
+  of neither page contains arbitrix.pro; the "Customer support:" links still resolve to
+  https://arbitrix.pro/?support=1; and across eight public pages there is ZERO
+  (href|src|content) reference to kalderix.co - the domain is displayed, never linked.
+- Runtime untouched: BRAND.origin/BRAND.domain are still https://arbitrix.pro, the
+  landing canonical is relative and /partners canonical is https://arbitrix.pro/partners.
+  Routes 200 (/ , /api/health, both legal pages, /partners, /operating-license) and the
+  guards still answer 401 (/api/support/conversations, /api/notifications, Telegram webhook).
+- Production browser check (headless Chromium, 1280/390) = 54/54: the website line reads
+  exactly "Website: kalderix.co", is not a hyperlink, no arbitrix.pro in the visible text,
+  operator + 29 November 2026 intact, support line linked, no overflow, no page errors,
+  and no other page mentions the new domain.
+- STILL REQUIRED before kalderix.co can be hyperlinked: DNS -> TLS -> host mapping ->
+  PUBLIC_ORIGIN/BASE_URL -> link the line. See docs/branding/DOMAIN-CUTOVER.md.
+- This deployment note is intentionally LEFT UNCOMMITTED so recording it does not
+  trigger a second Render rebuild (AGENTS.md therefore shows as modified).
+
+
+## Withdrawal now asks for ID verification BEFORE the $700 minimum (2026-11-29, NOT committed)
+- Management requirement: a customer who has deposited and traded and presses Withdraw
+  must see the SECURITY VERIFICATION prompt (government ID + selfie) first; the $700
+  minimum prompt appears only after that ID is approved, when they return and press
+  Withdraw again.
+- ROOT CAUSE of the reported behaviour: the gate code already ran verification before
+  the minimum (frontend Gate 2, server Gate 2), but the requirement had been switched
+  OFF by the 2026 `WITHDRAWAL_REQUIRES_VERIFICATION` decision. With the flag off,
+  /api/kyc/can-withdraw returned canWithdraw:true for everyone, so the verification
+  screen never appeared and the customer fell straight through to the $700 toast.
+- FIX: the flag is now fail-safe ON. `WITHDRAWAL_REQUIRES_VERIFICATION` is required
+  unless the env var is EXACTLY `false` (unset / empty / misspelled / `0` all keep it
+  ON, so a typo can never silently disable identity verification). No ordering change
+  was needed - the existing order is first-deposit -> verification -> deposit -> trade
+  -> minimum on both sides, which is exactly the requested sequence.
+- `.env.example` documents `=true` and the approve-then-minimum order;
+  `docs/relaunch/01-BASELINE.md` no longer claims verification is not required.
+- Verified behaviour (real page, stubbed API, 1280 + 390): unverified account with a
+  deposit + trade and $300 -> the modal opens on "Withdrawal Security Verification",
+  the withdrawal form stays hidden, and NO $700 string exists anywhere visible (toast,
+  info box, sidebar). Same account after approval -> the $700 toast
+  ("Minimum withdrawal is $700. Current: $300.00") and no verification screen. Approved
+  + $900 -> the form opens with no prompt. "Start Security Check" opens the real KYC
+  form (not the demo/sandbox info modal) and asks for a government ID + selfie.
+- Sandbox unaffected (no verification exists there; the sandbox branch returns before
+  every production gate). First-deposit priority still outranks verification.
+- Tests: `tests/withdraw_verification_flag.test.js` rewritten for the new default;
+  `tests/withdraw_gating.test.js` section E inverted (verification-first) with the
+  operator escape hatch still pinned; NEW `tests/withdraw_verification_first.test.js`
+  (11) executes the REAL openWithdrawModal for both states. npm test = 4635 tests,
+  4634 pass, 0 fail, 1 pre-existing skip.
+- DEPLOY NOTE: nothing is committed or deployed. On deploy, every unverified production
+  account must complete the security check before its next withdrawal - that is the
+  intended change; announce it if any customer is mid-flow.

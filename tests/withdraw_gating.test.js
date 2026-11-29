@@ -14,13 +14,13 @@
  *     or completed-trade count. This covers a user who only holds the $50
  *     promotional credit and one who traded it for a profit.
  *
- *   Gate 2 (KYC) — TEMPORARILY DISABLED by management decision. With
- *     WITHDRAWAL_REQUIRES_VERIFICATION off (the current production setting) an
- *     unverified account is NOT rejected here; it falls through to the next
- *     applicable validation (minimum amount -> balance -> address -> trade).
- *     Setting the flag to true restores the previous behavior exactly: the
- *     existing verificationRequired:true object is returned REGARDLESS of the
- *     requested amount (below $700), balance, address, or completed-trade count.
+ *   Gate 2 (KYC) — REQUIRED (management decision 2026-11-29). An account that
+ *     has deposited and traded is asked to verify its identity FIRST: the
+ *     verificationRequired:true object is returned REGARDLESS of the requested
+ *     amount (including below $700), balance, address or completed-trade count.
+ *     Only after approval does the flow reach the minimum amount, so the $700
+ *     prompt can never be the first thing a customer sees. Setting
+ *     WITHDRAWAL_REQUIRES_VERIFICATION=false restores the pass-through mode.
  *
  *   Gate 3+ — after KYC approval the existing requirements keep their exact
  *     meaning and order: $700 minimum -> balance -> address -> at-least-1-trade.
@@ -51,11 +51,11 @@ const DEPOSIT_MSG = 'A qualifying first deposit is required before you can withd
 // Faithful mirror of the /api/withdraw/request gate order (server.js).
 // hasDeposit: true iff at least one confirmed real deposit exists.
 // referralAvailable: genuinely earned referral earnings (server-derived).
-// requireVerification: mirrors WITHDRAWAL_REQUIRES_VERIFICATION (currently OFF
-// in production, so the default here is false = verification not required).
+// requireVerification: mirrors WITHDRAWAL_REQUIRES_VERIFICATION (ON by default
+// since 2026-11-29; only an explicit env `false` turns it off).
 function evaluateWithdrawGate({
     verificationStatus, amount, address, liveBalance, tradeCount,
-    hasDeposit, referralAvailable = 0, requireVerification = false
+    hasDeposit, referralAvailable = 0, requireVerification = true
 }) {
     const requestedAmount = Number(amount) || 0;
     const referralFunded = requestedAmount > 0 && requestedAmount <= referralAvailable;
@@ -174,13 +174,15 @@ test('a request fully covered by genuine referral earnings skips the deposit gat
     assert.strictEqual(r.body.verificationRequired, true);
 });
 
-test('TEMPORARY: referral-earnings request by an unverified account succeeds while verification is not required', () => {
-    const r = evaluateWithdrawGate({
-        verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890',
+test('a referral-earnings request still requires verification, and passes once approved', () => {
+    const base = {
+        amount: 800, address: 'TRX1234567890',
         liveBalance: 0, tradeCount: 0, hasDeposit: false, referralAvailable: 800
-    });
-    assert.strictEqual(r.status, 200);
-    assert.strictEqual(r.body.verificationRequired, undefined);
+    };
+    const unverified = evaluateWithdrawGate({ ...base, verificationStatus: 'not_started' });
+    assert.strictEqual(unverified.body.verificationRequired, true,
+        'the referral exemption is about the deposit/trade rules, not identity');
+    assert.strictEqual(evaluateWithdrawGate({ ...base, verificationStatus: APPROVED }).status, 200);
 });
 
 test('a partial referral-earnings request (above available) still hits the first-deposit gate', () => {
@@ -283,64 +285,99 @@ test('the verification-required response shape is reused exactly (no new fields)
 });
 
 // ---------------------------------------------------------------------------
-// E. TEMPORARY behavior: verification is not required for withdrawals
-//    (WITHDRAWAL_REQUIRES_VERIFICATION off). Every OTHER rule must still apply.
+// E. REQUIRED behavior: verification is the FIRST prompt for a depositor.
+//    The $700 minimum is only reachable once the ID is approved.
 // ---------------------------------------------------------------------------
 
-test('unverified user is not rejected solely for missing verification', () => {
+test('E1. verification is the default (the mirror matches the server default)', () => {
+    const r = evaluateWithdrawGate({
+        verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890',
+        liveBalance: 5000, tradeCount: 3, hasDeposit: true
+    });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.verificationRequired, true);
+});
+
+test('E2. unverified user is blocked for EVERY non-approved status', () => {
     for (const s of NON_APPROVED_STATUSES) {
         const r = evaluateWithdrawGate({
             verificationStatus: s, amount: 800, address: 'TRX1234567890',
             liveBalance: 5000, tradeCount: 3, hasDeposit: true
         });
-        assert.strictEqual(r.status, 200, `status ${s} must not be blocked by verification`);
-        assert.strictEqual(r.body.verificationRequired, undefined);
+        assert.strictEqual(r.status, 400, `status ${s} must be blocked`);
+        assert.strictEqual(r.body.verificationRequired, true);
+        assert.strictEqual(r.body.status, s, 'the raw status is reported for the progress UI');
     }
 });
 
-test('an unverified request proceeds to the NEXT applicable validation', () => {
+test('E3. unverified + BELOW the minimum -> verification prompt, never "Min $700"', () => {
+    // The exact scenario management reported: deposited, traded, clicks Withdraw.
+    for (const amount of [50, 300, 699.99]) {
+        const r = evaluateWithdrawGate({
+            verificationStatus: 'not_started', amount, address: 'TRX1234567890',
+            liveBalance: 5000, tradeCount: 3, hasDeposit: true
+        });
+        assert.strictEqual(r.body.verificationRequired, true,
+            'verification must come before the minimum (amount ' + amount + ')');
+        assert.notStrictEqual(r.body.error, 'Min $700',
+            'the $700 prompt must NOT be the first thing a customer sees');
+    }
+});
+
+test('E4. unverified + no completed trade -> still verification first', () => {
+    const r = evaluateWithdrawGate({
+        verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890',
+        liveBalance: 5000, tradeCount: 0, hasDeposit: true
+    });
+    assert.strictEqual(r.body.verificationRequired, true);
+});
+
+test('E5. unverified + insufficient balance / bad address -> still verification first', () => {
+    const lowBalance = evaluateWithdrawGate({
+        verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890',
+        liveBalance: 100, tradeCount: 3, hasDeposit: true
+    });
+    assert.strictEqual(lowBalance.body.verificationRequired, true);
+    const badAddress = evaluateWithdrawGate({
+        verificationStatus: 'not_started', amount: 800, address: 'short',
+        liveBalance: 5000, tradeCount: 3, hasDeposit: true
+    });
+    assert.strictEqual(badAddress.body.verificationRequired, true);
+});
+
+test('E6. an unverified request never reaches a later validation', () => {
     const base = { verificationStatus: 'not_started', address: 'TRX1234567890', liveBalance: 5000, tradeCount: 3, hasDeposit: true };
-    assert.strictEqual(evaluateWithdrawGate({ ...base, amount: 600 }).body.error, 'Min $700', 'minimum amount is the next gate');
-});
-
-test('minimum withdrawal amount is still enforced for unverified users', () => {
-    const r = evaluateWithdrawGate({ verificationStatus: 'not_started', amount: 699.99, address: 'TRX1234567890', liveBalance: 5000, tradeCount: 3, hasDeposit: true });
+    const r = evaluateWithdrawGate({ ...base, amount: 600 });
     assert.strictEqual(r.status, 400);
-    assert.strictEqual(r.body.error, 'Min $700');
+    assert.strictEqual(r.body.verificationRequired, true);
+    assert.strictEqual(r.body.error, 'Identity verification required');
 });
 
-test('the completed-trade requirement is still enforced for unverified users', () => {
-    const r = evaluateWithdrawGate({ verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890', liveBalance: 5000, tradeCount: 0, hasDeposit: true });
-    assert.strictEqual(r.status, 400);
-    assert.strictEqual(r.body.error, 'Complete at least 1 trade first');
-});
-
-test('balance and wallet validation are still enforced for unverified users', () => {
-    const r = evaluateWithdrawGate({ verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890', liveBalance: 700, tradeCount: 3, hasDeposit: true });
-    assert.strictEqual(r.status, 400);
-    assert.strictEqual(r.body.error, 'Insufficient balance');
-});
-
-test('address validation is still enforced for unverified users', () => {
-    const r = evaluateWithdrawGate({ verificationStatus: 'not_started', amount: 800, address: 'short', liveBalance: 5000, tradeCount: 3, hasDeposit: true });
-    assert.strictEqual(r.status, 400);
-    assert.strictEqual(r.body.error, 'Valid address required');
-});
-
-test('the first-deposit rule is still enforced for unverified users', () => {
-    const r = evaluateWithdrawGate({ verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890', liveBalance: 5000, tradeCount: 3, hasDeposit: false });
+test('E7. the first-deposit rule still outranks verification for a non-depositor', () => {
+    const r = evaluateWithdrawGate({
+        verificationStatus: 'not_started', amount: 800, address: 'TRX1234567890',
+        liveBalance: 5000, tradeCount: 3, hasDeposit: false
+    });
     assert.strictEqual(r.status, 400);
     assert.strictEqual(r.body.depositRequired, true);
+    assert.strictEqual(r.body.verificationRequired, undefined);
 });
 
-test('with the flag ON every non-approved status is gated again (restore path)', () => {
+test('E8. after approval every remaining rule applies, including the $700 minimum', () => {
+    const base = { verificationStatus: APPROVED, address: 'TRX1234567890', liveBalance: 5000, tradeCount: 3, hasDeposit: true };
+    assert.strictEqual(evaluateWithdrawGate({ ...base, amount: 699.99 }).body.error, 'Min $700',
+        'the approved, below-minimum account is finally shown the minimum');
+    assert.strictEqual(evaluateWithdrawGate({ ...base, amount: 800 }).status, 200);
+});
+
+test('E9. the operator escape hatch (flag false) restores pass-through', () => {
     for (const s of NON_APPROVED_STATUSES) {
         const r = evaluateWithdrawGate({
             verificationStatus: s, amount: 800, address: 'TRX1234567890',
-            liveBalance: 5000, tradeCount: 3, hasDeposit: true, requireVerification: true
+            liveBalance: 5000, tradeCount: 3, hasDeposit: true, requireVerification: false
         });
-        assert.strictEqual(r.body.verificationRequired, true);
-        assert.strictEqual(r.body.status, s);
+        assert.strictEqual(r.status, 200, `status ${s} must not be blocked when the operator disables the requirement`);
+        assert.strictEqual(r.body.verificationRequired, undefined);
     }
 });
 
