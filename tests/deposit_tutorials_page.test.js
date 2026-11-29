@@ -35,11 +35,11 @@ const PAGE_NO_COMMENTS = PAGE
 const URLS = {
     paybis: 'https://t.me/ArbitrixAnnouncements/17',
     transak: 'https://t.me/ArbitrixAnnouncements/16',
-    trustwallet: 'https://t.me/ArbitrixAnnouncements/18',
-    withdrawal: 'https://t.me/ArbitrixAnnouncements/19'
+    trustwallet: 'https://t.me/ArbitrixAnnouncements/18'
 };
 
-const NEW_APP_KEYS = [
+// Retired with the broken withdrawal tutorial: these keys must never exist again.
+const RETIRED_APP_KEYS = [
     'withdraw.tutorial.title', 'withdraw.tutorial.body', 'withdraw.tutorial.cta', 'withdraw.tutorial.note'
 ];
 
@@ -334,37 +334,48 @@ test('13. the deposit dialog no longer carries a funding-help or tutorial card',
     assert.strictEqual(tail.trim(), '', 'Recent Deposits is the last content block of the dialog');
 });
 
-test('14. the withdrawal modal shows the withdrawal tutorial (post 19)', () => {
-    const boxStart = INDEX.indexOf('id="withdrawTutorialBox"');
-    assert.ok(boxStart > 0, 'the withdrawal modal must contain the tutorial box');
+test('14. the withdrawal modal carries NO tutorial promotion (it was removed)', () => {
     const form = INDEX.indexOf('id="withdrawForm"');
     const kycRequired = INDEX.indexOf('id="withdrawKycRequired"');
-    assert.ok(form < boxStart && boxStart < kycRequired, 'the box belongs to the withdrawal form');
+    assert.ok(form > 0 && kycRequired > form, 'the withdrawal form must still exist');
 
-    const boxEnd = INDEX.indexOf('<div style="text-align:center;margin-bottom:12px;">', boxStart);
-    assert.ok(boxEnd > boxStart, 'the tutorial box must be its own block');
-    const block = INDEX.slice(boxStart, boxEnd);
-    assert.match(block, /href="https:\/\/t\.me\/ArbitrixAnnouncements\/19"/);
-    assert.match(block, /target="_blank"/);
-    assert.match(block, /rel="noopener noreferrer"/);
-    assert.match(block, /data-i18n="withdraw\.tutorial\.title"/);
-    assert.match(block, /data-i18n="withdraw\.tutorial\.body"/);
-    assert.match(block, /data-i18n="withdraw\.tutorial\.cta"/);
-    assert.match(block, /data-i18n="withdraw\.tutorial\.note"/);
-    assert.ok(!/onclick=/.test(block));
-    assert.ok(!/<input/i.test(block));
+    const formMarkup = INDEX.slice(form, kycRequired);
+    // Container, heading, body, button, Telegram icon and note are all gone.
+    assert.strictEqual(formMarkup.indexOf('withdrawTutorialBox'), -1, 'the tutorial container is gone');
+    assert.strictEqual(formMarkup.indexOf('withdrawTutorialCta'), -1, 'the tutorial button is gone');
+    assert.ok(!/data-i18n="withdraw\.tutorial\./.test(formMarkup), 'no tutorial translation is referenced');
+    assert.ok(!/fa-telegram/.test(formMarkup), 'the Telegram icon is gone');
+    assert.strictEqual(formMarkup.indexOf('Announcements/19'), -1, 'the broken tutorial URL is gone');
+    assert.ok(!/Watch our step-by-step/.test(formMarkup), 'the explanatory line is gone');
+    assert.ok(!/opens in Telegram/.test(formMarkup), 'the "opens in Telegram" note is gone');
+
+    // The in-app support route is a different feature and is preserved.
+    assert.match(formMarkup, /onclick="kxOpenSupport\('withdrawal'\)"/);
+    assert.match(formMarkup, /data-i18n="support\.needHelpWithdraw"/);
+
+    // ... and the withdrawal form itself is untouched.
+    ['withdrawAmountInput', 'withdrawAddressInput', 'withdrawInfoText', 'withdrawHistoryList']
+        .forEach((id) => assert.ok(formMarkup.includes(id), 'withdrawal field missing: ' + id));
+    assert.match(formMarkup, /onclick="submitWithdraw\(\)"/);
 });
 
-test('15. the withdrawal-tutorial keys exist in all six locales', () => {
+test('15. the retired tutorial keys are absent in all six locales', () => {
     const T = loadAppTranslations();
     LANGS.forEach((lang) => {
-        NEW_APP_KEYS.forEach((key) => {
-            assert.ok(Object.prototype.hasOwnProperty.call(T[lang], key), lang + ' missing ' + key);
-            assert.ok(String(T[lang][key]).trim().length > 0, lang + '.' + key + ' is empty');
+        RETIRED_APP_KEYS.forEach((key) => {
+            assert.ok(!Object.prototype.hasOwnProperty.call(T[lang], key),
+                lang + ' still defines the retired key ' + key);
         });
     });
-    assert.strictEqual(Object.keys(T.en).length, 1587, 'dictionary size pinned at 1587 keys/locale');
-    LANGS.forEach((lang) => assert.strictEqual(Object.keys(T[lang]).length, 1587));
+    // Every withdraw.* key the markup still references must be non-empty.
+    const used = new Set([...INDEX.matchAll(/data-i18n="(withdraw\.[^"]+)"/g)].map((m) => m[1]));
+    LANGS.forEach((lang) => {
+        used.forEach((key) => {
+            assert.ok(String(T[lang][key] || '').trim().length > 0, lang + '.' + key + ' is empty');
+        });
+    });
+    assert.strictEqual(Object.keys(T.en).length, 1583, 'dictionary size pinned at 1583 keys/locale');
+    LANGS.forEach((lang) => assert.strictEqual(Object.keys(T[lang]).length, 1583));
 });
 
 test('16. every data-i18n reference on the page and in the app is defined', () => {
@@ -441,5 +452,7 @@ test('20. the page is mobile-first and cannot overflow', () => {
     assert.match(PAGE, /prefers-reduced-motion: reduce/);
     assert.ok(!INDEX.includes('id="depositTutorialsCard"'), 'the removed card cannot overflow');
     assert.match(INDEX, /class="deposit-history" style="margin-top:20px;padding-top:16px/);
-    assert.match(INDEX, /id="withdrawTutorialBox"[\s\S]{0,800}overflow-wrap:anywhere/);
+    assert.match(INDEX, /id="withdrawAmountInput"[^>]*class="input-field"/,
+        'the withdrawal amount field keeps its own layout');
+    assert.ok(!/id="withdrawTutorialBox"/.test(INDEX), 'the removed promotion cannot overflow');
 });

@@ -107,11 +107,10 @@ test('the footer support link is a same-app link, so it needs no new-tab attribu
 test('no customer-facing Telegram support destination is configured anywhere', () => {
     assert.ok(!/arbitrix-support-telegram/.test(INDEX), 'the support-bot meta config is retired');
     assert.ok(!/ArbitrixSupportBot/.test(INDEX), 'the support handle is not published in the app');
-    // The withdrawal tutorial (announcement channel) is content, not support, and
-    // is deliberately preserved.
+    // The withdrawal tutorial was the last t.me link and is now removed with the
+    // broken promotion, so the app publishes no Telegram destination at all.
     const links = (INDEX.match(/https?:\/\/t\.me\/[A-Za-z0-9_\/]+/g) || []);
-    assert.deepStrictEqual(links, ['https://t.me/ArbitrixAnnouncements/19'],
-        'the only t.me link left is the withdrawal tutorial');
+    assert.deepStrictEqual(links, [], 'no t.me destination remains in the app');
 });
 
 test('the footer link opens the messenger instead of loading a new page', () => {

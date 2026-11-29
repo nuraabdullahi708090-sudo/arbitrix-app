@@ -529,7 +529,8 @@ test('C1. the screenshot sequence: withdrawing -> "Checked" is understood, not i
   await h.say('What about withdrawing funds');
   assert.ok(h.last().includes(t('withdrawIntro')));
   assert.ok(h.last().includes(t('withdrawHelpPrompt')));
-  assert.ok(h.last().includes('https://t.me/ArbitrixAnnouncements/19'), 'the withdrawal tutorial is shared');
+  assert.ok(!/t\.me\//.test(h.last()), 'no tutorial link: the withdrawal walkthrough was removed');
+  assert.ok(!h.last().includes('withdrawTutorialLink'), 'no raw i18n key leaks');
 
   await h.say('Checked');
   const reply = h.last();
@@ -914,11 +915,13 @@ test('G4. deposit and subscription questions keep their own answers', async () =
 
 // ================================================== H. existing functionality
 
-test('H1. /tutorial still lists every approved tutorial', async () => {
+test('H1. /tutorial still lists every approved DEPOSIT tutorial', async () => {
   const h = createHarness();
   await h.say('/tutorial');
   const reply = h.last();
-  ['17', '16', '18', '19'].forEach((id) => assert.ok(reply.includes('/ArbitrixAnnouncements/' + id), 'tutorial ' + id));
+  ['17', '16', '18'].forEach((id) => assert.ok(reply.includes('/ArbitrixAnnouncements/' + id), 'tutorial ' + id));
+  // The withdrawal walkthrough (post 19) was removed with the broken tutorial.
+  assert.ok(!reply.includes('/ArbitrixAnnouncements/19'), 'the retired withdrawal tutorial is not listed');
 });
 
 test('H2. /progress and /next still read the stored state', async () => {

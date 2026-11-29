@@ -17,12 +17,14 @@ const i18n = require('../services/telegram-i18n');
 const silent = { log() {}, warn() {}, error() {}, info() {} };
 const CUSTOMER = '6201';
 const OPERATOR = '9201';
+// The withdrawal walkthrough (ArbitrixAnnouncements/19) was REMOVED with the
+// broken withdrawal tutorial; only the three deposit tutorials remain.
 const TUTORIAL_URLS = [
   'https://t.me/ArbitrixAnnouncements/17',
   'https://t.me/ArbitrixAnnouncements/16',
-  'https://t.me/ArbitrixAnnouncements/18',
-  'https://t.me/ArbitrixAnnouncements/19'
+  'https://t.me/ArbitrixAnnouncements/18'
 ];
+const RETIRED_TUTORIAL_URL = 'https://t.me/ArbitrixAnnouncements/19';
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
@@ -147,7 +149,7 @@ const update = (chatId, text) => {
 // /tutorial
 // ===========================================================================
 
-test('/tutorial lists the four approved tutorials exactly once each', async () => {
+test('/tutorial lists the three approved deposit tutorials exactly once each', async () => {
   const world = createWorld();
   const bot = world.bot();
   await bot.handleUpdate(update(CUSTOMER, '/tutorial'));
@@ -156,6 +158,7 @@ test('/tutorial lists the four approved tutorials exactly once each', async () =
   for (const url of TUTORIAL_URLS) {
     assert.strictEqual(reply.split(url).length - 1, 1, url + ' appears exactly once');
   }
+  assert.ok(!reply.includes(RETIRED_TUTORIAL_URL), 'the retired withdrawal tutorial is never offered');
   assert.match(reply, /approved tutorials/i, 'intro line is present');
   assert.ok(bot.getStats().tutorialLinksSent >= 1, 'the tutorial counter is updated');
 });

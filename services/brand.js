@@ -201,6 +201,51 @@ function emailSender() {
 }
 
 /**
+ * Product names that must never appear as an email DISPLAY name again.
+ *
+ * "Arbitrix AI" was the pre-rename product name; it survived in the host's
+ * EMAIL_FROM value long after the code started deriving the sender from BRAND,
+ * so Gmail kept showing it in the inbox. Matching is case-insensitive and also
+ * catches the bare "Arbitrix" product token, EXCEPT the LEGAL entity ("Arbitrix
+ * Trading"), which is a legitimate legal reference and is left alone. The mail
+ * DOMAIN (arbitrix.ai) is never touched either: the address is preserved.
+ */
+const RETIRED_SENDER_NAME_RE = /\bArbitrix(?:\s+AI\b|\b(?!\s+Trading\b))/i;
+
+/** Split "Name <addr>" (or a bare address) without touching the address. */
+function splitSender(raw) {
+  const value = String(raw == null ? '' : raw).trim();
+  if (!value) return { name: '', address: '' };
+  const angled = value.match(/^([^<>]*)<([^<>]+)>\s*$/);
+  if (angled) {
+    return { name: angled[1].trim().replace(/^["']|["']$/g, '').trim(), address: angled[2].trim() };
+  }
+  return /@/.test(value) ? { name: '', address: value } : { name: value, address: '' };
+}
+
+/**
+ * Resolve the transactional From header.
+ *
+ * ONE place decides the display name, so every email type (password reset,
+ * email-change, KYC review outcomes, 2FA codes) agrees:
+ *   - an empty/missing value -> `<brand> <noreply@mailDomain>`;
+ *   - `Name <addr>` -> the configured ADDRESS is always preserved and the NAME
+ *     is branded (an operator's custom name such as "Kalderix Billing" is kept,
+ *     but a retired product name is replaced with the current brand);
+ *   - a bare address -> the brand becomes the display name.
+ * A stale EMAIL_FROM can therefore no longer reintroduce "Arbitrix AI".
+ */
+function resolveEmailSender(raw, brandName) {
+  const brand = brandName || BRAND.name;
+  const fallbackAddress = 'noreply@' + BRAND.mailDomain;
+  const parsed = splitSender(raw);
+  if (!parsed.address) return brand + ' <' + fallbackAddress + '>';
+  const retired = RETIRED_SENDER_NAME_RE.test(parsed.name);
+  const name = (!parsed.name || retired) ? brand : parsed.name;
+  return name + ' <' + parsed.address + '>';
+}
+
+/**
  * The identity in force. The candidate palette/typography are returned ONLY when
  * the candidate name has actually been applied, so a half-finished rename cannot
  * ship a new colour with an old name.
@@ -219,4 +264,4 @@ function activeIdentity() {
   };
 }
 
-module.exports = { BRAND, brandize, emailSender, activeIdentity };
+module.exports = { BRAND, brandize, emailSender, resolveEmailSender, activeIdentity };

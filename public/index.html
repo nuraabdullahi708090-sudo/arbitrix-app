@@ -10369,17 +10369,6 @@ function toggleFaq(btn) {
         <div id="withdrawForm">
             <div class="wallet-box" style="display:flex;justify-content:space-between;margin-bottom:12px;"><span data-i18n="withdraw.available">Available</span><span id="withdrawBalanceDisplay">$0.00</span></div>
             <div id="withdrawInfoBox" style="background:var(--warning-dim);border:1px solid rgba(245,158,11,0.2);border-radius:10px;padding:12px;margin-bottom:12px;font-size:11px;"><i class="fas fa-info-circle"></i> <span id="withdrawInfoText" data-i18n="withdraw.info">Requires 1 trade completed | Withdrawal processing usually takes 15–30 minutes.</span></div>
-            <!-- WITHDRAWAL TUTORIAL: the same tutorial published in the
-                 official Telegram channel. Opens in a new tab. Display-only and
-                 never part of the withdrawal request path. -->
-            <div id="withdrawTutorialBox" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.25);border-radius:10px;padding:12px;margin-bottom:12px;">
-                <strong style="display:block;font-size:11px;color:var(--kx-text);overflow-wrap:anywhere;" data-i18n="withdraw.tutorial.title">Need help withdrawing your funds?</strong>
-                <p style="font-size:11px;color:var(--text-secondary);line-height:1.6;margin:4px 0 8px;overflow-wrap:anywhere;" data-i18n="withdraw.tutorial.body">Watch our step-by-step Kalderix withdrawal tutorial.</p>
-                <a id="withdrawTutorialCta" class="btn btn-secondary" href="https://t.me/ArbitrixAnnouncements/19" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;padding:10px 12px;font-size:12px;font-weight:700;text-decoration:none;border-radius:10px;">
-                    <i class="fab fa-telegram" aria-hidden="true"></i> <span data-i18n="withdraw.tutorial.cta">Watch Withdrawal Tutorial</span>
-                </a>
-                <p style="font-size:10px;color:var(--text-muted);line-height:1.5;margin:6px 0 0;overflow-wrap:anywhere;" data-i18n="withdraw.tutorial.note">The tutorial opens in Telegram in a new tab.</p>
-            </div>
             <div style="text-align:center;margin-bottom:12px;">
                 <button type="button" onclick="kxOpenSupport('withdrawal')" class="kx-support-link muted">
                     <i class="fas fa-headset"></i> <span data-i18n="support.needHelpWithdraw">Need help with a withdrawal?</span>
@@ -11847,10 +11836,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': 'No deposits yet',
         'deposit.liveNotice.title': 'Depositing to your LIVE balance',
         'deposit.liveNotice.body': 'This deposit is added to your Live balance and is separate from your promotional credit.',
-        'withdraw.tutorial.title': 'Need help withdrawing your funds?',
-        'withdraw.tutorial.body': 'Watch our step-by-step Kalderix withdrawal tutorial.',
-        'withdraw.tutorial.cta': 'Watch Withdrawal Tutorial',
-        'withdraw.tutorial.note': 'The tutorial opens in Telegram in a new tab.',
         'onboarding.title': 'Welcome to Kalderix',
         'onboarding.subtitle': 'Here\'s how to get started.',
         'onboarding.primary': 'Start with my $50 credit',
@@ -13454,10 +13439,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': 'Aún no hay depósitos',
         'deposit.liveNotice.title': 'Depositando en tu saldo LIVE',
         'deposit.liveNotice.body': 'Este depósito se suma a tu saldo Live y es independiente de tu crédito promocional.',
-        'withdraw.tutorial.title': '\u00bfNecesitas ayuda para retirar tus fondos?',
-        'withdraw.tutorial.body': 'Mira nuestro tutorial paso a paso para retirar en Kalderix.',
-        'withdraw.tutorial.cta': 'Ver tutorial de retiro',
-        'withdraw.tutorial.note': 'El tutorial se abre en Telegram en una nueva pesta\u00f1a.',
         'onboarding.title': 'Bienvenido a Kalderix',
         'onboarding.subtitle': 'Así empiezas.',
         'onboarding.primary': 'Empezar con mi crédito de $50',
@@ -15062,10 +15043,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': 'Ainda não há depósitos',
         'deposit.liveNotice.title': 'Depositando no seu saldo LIVE',
         'deposit.liveNotice.body': 'Este depósito entra no seu saldo Live e é separado do seu crédito promocional.',
-        'withdraw.tutorial.title': 'Precisa de ajuda para sacar seus fundos?',
-        'withdraw.tutorial.body': 'Assista ao nosso tutorial passo a passo de saque da Kalderix.',
-        'withdraw.tutorial.cta': 'Ver tutorial de saque',
-        'withdraw.tutorial.note': 'O tutorial abre no Telegram em uma nova aba.',
         'onboarding.title': 'Bem-vindo à Kalderix',
         'onboarding.subtitle': 'Veja como começar.',
         'onboarding.primary': 'Começar com meu crédito de $50',
@@ -16670,10 +16647,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': 'Aucun dépôt pour l’instant',
         'deposit.liveNotice.title': 'D\u00e9p\u00f4t sur votre solde LIVE',
         'deposit.liveNotice.body': 'Ce dépôt est ajouté à votre solde Live et distinct de votre crédit promotionnel.',
-        'withdraw.tutorial.title': 'Besoin d\'aide pour retirer vos fonds ?',
-        'withdraw.tutorial.body': 'Regardez notre tutoriel pas \u00e0 pas pour retirer sur Kalderix.',
-        'withdraw.tutorial.cta': 'Voir le tutoriel de retrait',
-        'withdraw.tutorial.note': 'Le tutoriel s\'ouvre dans Telegram dans un nouvel onglet.',
         'onboarding.title': 'Bienvenue sur Kalderix',
         'onboarding.subtitle': 'Voici comment démarrer.',
         'onboarding.primary': 'Démarrer avec mon crédit de 50 $',
@@ -18278,10 +18251,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': 'لا توجد إيداعات بعد',
         'deposit.liveNotice.title': '\u0627\u0644\u0625\u064a\u062f\u0627\u0639 \u0641\u064a \u0631\u0635\u064a\u062f\u0643 LIVE',
         'deposit.liveNotice.body': 'يُضاف هذا الإيداع إلى رصيد Live وهو منفصل عن رصيدك الترويجي.',
-        'withdraw.tutorial.title': '\u0647\u0644 \u062a\u062d\u062a\u0627\u062c \u0645\u0633\u0627\u0639\u062f\u0629 \u0641\u064a \u0633\u062d\u0628 \u0623\u0645\u0648\u0627\u0644\u0643\u061f',
-        'withdraw.tutorial.body': '\u0634\u0627\u0647\u062f \u062f\u0631\u0633\u0646\u0627 \u062e\u0637\u0648\u0629 \u0628\u062e\u0637\u0648\u0629 \u0644\u0633\u062d\u0628 \u0627\u0644\u0623\u0645\u0648\u0627\u0644 \u0645\u0646 Kalderix.',
-        'withdraw.tutorial.cta': '\u0645\u0634\u0627\u0647\u062f\u0629 \u062f\u0631\u0633 \u0627\u0644\u0633\u062d\u0628',
-        'withdraw.tutorial.note': '\u064a\u0641\u062a\u062d \u0627\u0644\u062f\u0631\u0633 \u0641\u064a Telegram \u0641\u064a \u0639\u0644\u0627\u0645\u0629 \u062a\u0628\u0648\u064a\u0628 \u062c\u062f\u064a\u062f\u0629.',
         'onboarding.title': 'مرحبًا بك في Kalderix',
         'onboarding.subtitle': 'إليك كيف تبدأ.',
         'onboarding.primary': 'ابدأ برصيدي الترويجي 50$',
@@ -19886,10 +19855,6 @@ const TRANSLATIONS = {
         'deposit.noDeposits': '暂无入金记录',
         'deposit.liveNotice.title': '\u5165\u91d1\u81f3\u60a8\u7684 LIVE \u4f59\u989d',
         'deposit.liveNotice.body': '此入金将计入您的 Live 余额，与促销信用分开。',
-        'withdraw.tutorial.title': '\u9700\u8981\u63d0\u73b0\u5e2e\u52a9\u5417\uff1f',
-        'withdraw.tutorial.body': '\u89c2\u770b\u6211\u4eec\u7684 Kalderix \u63d0\u73b0\u5206\u6b65\u6559\u7a0b\u3002',
-        'withdraw.tutorial.cta': '\u89c2\u770b\u63d0\u73b0\u6559\u7a0b',
-        'withdraw.tutorial.note': '\u6559\u7a0b\u5c06\u5728\u65b0\u6807\u7b7e\u9875\u4e2d\u6253\u5f00 Telegram\u3002',
         'onboarding.title': '欢迎来到 Kalderix',
         'onboarding.subtitle': '您可以这样开始。',
         'onboarding.primary': '用我的 50 美元信用开始',

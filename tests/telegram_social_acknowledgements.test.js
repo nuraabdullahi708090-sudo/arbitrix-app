@@ -616,7 +616,9 @@ test('I1. /tutorial, /progress, /next and /help still answer', async () => {
   await h.say('Checked');
 
   await h.say('/tutorial');
-  assert.ok(h.last().includes('https://t.me/ArbitrixAnnouncements/19'), 'the withdrawal tutorial');
+  assert.ok(h.last().includes('https://t.me/ArbitrixAnnouncements/17'), 'the deposit tutorials are listed');
+  assert.ok(!h.last().includes('https://t.me/ArbitrixAnnouncements/19'),
+    'the retired withdrawal tutorial is not offered');
 
   await h.say('/progress');
   assert.ok(h.last().includes(t('progressTitle')));

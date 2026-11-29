@@ -83,7 +83,7 @@ const { checkContent } = require('./services/ContentGuard');
 const { resolveStaleHeartbeatMs } = require('./services/WorkerConfig');
 // BRAND: single source of the customer-visible product name (see services/brand.js
 // for the deny-list of identifiers that must never follow a rename).
-const { BRAND, emailSender } = require('./services/brand');
+const { BRAND, emailSender, resolveEmailSender } = require('./services/brand');
 // Payhip one-time Live Mode activation (Option A). Records verified sales and
 // lets an account claim exactly one entitlement. Moves NO money: funding stays a
 // separate Q8Pay deposit.
@@ -198,11 +198,17 @@ const RESET_TOKEN_EXPIRY = 3600000; // 1 hour in milliseconds
 const BASE_URL = process.env.BASE_URL || 'http://localhost:8080';
 
 // Email configuration (use environment variables in production)
+//
+// ONE place decides the From header for EVERY transactional email (password
+// reset, email change, KYC review outcomes, 2FA codes). EMAIL_FROM is still the
+// operator override for the ADDRESS, but its DISPLAY NAME is normalised: a stale
+// value such as "Arbitrix AI <noreply@arbitrix.ai>" (the pre-rename product
+// name that Gmail kept showing) is replaced with BRAND.name, while a deliberate
+// custom name ("Kalderix Billing") and the LEGAL entity ("Arbitrix Trading") are
+// preserved. The sending address itself is never rewritten.
 const EMAIL_CONFIG = {
   apiKey: process.env.RESEND_API_KEY || '',
-  // Display name follows BRAND; the ADDRESS stays on the verified mail domain
-  // until its SPF/DKIM records are in place (a separate, approved change).
-  from: process.env.EMAIL_FROM || emailSender()
+  from: resolveEmailSender(process.env.EMAIL_FROM)
 };
 
 // ---------- PRODUCTION STARTUP GUARD ----------
@@ -216,6 +222,10 @@ if (!_prodConfig.ok) {
   _prodConfig.errors.forEach(function (msg) { console.error('  - ' + msg); });
   process.exit(1);
 }
+// Secret-free: the operator can confirm which From header every email uses.
+console.log('[Email] Transactional sender: ' + EMAIL_CONFIG.from +
+  (process.env.EMAIL_FROM ? ' (from EMAIL_FROM, display name branded)' : ' (default)'));
+
 if (_prodConfig.warnings && _prodConfig.warnings.length > 0) {
   // Advisory: a short signing secret still works, so this must not stop the boot.
   console.warn('⚠️  Production secret strength:');
@@ -3735,7 +3745,7 @@ async function sendResetEmail(email, token) {
     console.log('📧 PASSWORD RESET EMAIL (Development Mode - No API Key Configured)');
     console.log('═══════════════════════════════════════════════════════════');
     console.log(`To: ${email}`);
-    console.log(`Subject: Password Reset Request - Kalderix`);
+    console.log(`Subject: Password Reset Request - ${BRAND.name}`);
     console.log(`Reset Link: ${resetLink}`);
     console.log(`Token (for debugging): ${token}`);
     console.log(`Expires in: 1 hour`);
@@ -3771,7 +3781,7 @@ async function sendResetEmail(email, token) {
               <td style="background-color: #ffffff; padding: 40px 30px;">
                 <h2 style="margin: 0 0 20px; color: #1f2937; font-size: 24px;">Password Reset Request</h2>
                 <p style="margin: 0 0 20px; color: #4b5563; font-size: 16px; line-height: 1.6;">
-                  You requested a password reset for your Kalderix account. Click the button below to reset your password:
+                  You requested a password reset for your ${BRAND.name} account. Click the button below to reset your password:
                 </p>
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                   <tr>
@@ -3800,7 +3810,7 @@ async function sendResetEmail(email, token) {
             <tr>
               <td style="background-color: #f9fafb; border-radius: 0 0 16px 16px; padding: 30px; text-align: center; border-top: 1px solid #e5e7eb;">
                 <p style="margin: 0; color: #6b7280; font-size: 12px;">
-                  This is an automated message from Kalderix.<br>
+                  This is an automated message from ${BRAND.name}.<br>
                   Please do not reply to this email.
                 </p>
               </td>
@@ -3809,9 +3819,9 @@ async function sendResetEmail(email, token) {
         </body>
         </html>
       `,
-      text: `Password Reset Request - Kalderix
+      text: `Password Reset Request - ${BRAND.name}
 
-You requested a password reset for your Kalderix account.
+You requested a password reset for your ${BRAND.name} account.
 
 Click the link below to reset your password:
 ${resetLink}
@@ -3821,7 +3831,7 @@ This link will expire in 1 hour.
 If you didn't request this password reset, please ignore this email.
 
 ---
-This is an automated message from Kalderix.`
+This is an automated message from ${BRAND.name}.`
     });
     
     if (error) {
@@ -4556,7 +4566,7 @@ function generateEmailChangeTemplate(code) {
     </td></tr>
     <tr><td style="background-color:#ffffff;padding:40px 30px;">
       <h2 style="margin:0 0 20px;color:#1f2937;font-size:24px;">Confirm Your New Email</h2>
-      <p style="margin:0 0 20px;color:#4b5563;font-size:16px;line-height:1.6;">You requested an email change for your Kalderix account. Use the verification code below to confirm your new email address. This code expires in 10 minutes.</p>
+      <p style="margin:0 0 20px;color:#4b5563;font-size:16px;line-height:1.6;">You requested an email change for your ${BRAND.name} account. Use the verification code below to confirm your new email address. This code expires in 10 minutes.</p>
       <div style="text-align:center;margin:30px 0;">
         <div style="display:inline-block;background:#101A26;color:#5EA0FF;font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 32px;border-radius:8px;">${code}</div>
       </div>
@@ -8222,7 +8232,7 @@ app.post('/api/kyc/submit', authMiddleware, async (req, res) => {
             <p>Dear ${user.name || 'User'},</p>
             <p>Your identity verification has been submitted and is now pending review.</p>
             <p>Our team will review your documents within 24-48 hours. You'll receive an email notification once the review is complete.</p>
-            <p>Best regards,<br>Kalderix Team</p>
+            <p>Best regards,<br>${BRAND.name} Team</p>
           `
         });
       } catch (emailError) {
@@ -8443,7 +8453,7 @@ app.post('/api/admin/kyc/verification/:id/approve', authMiddleware, adminMiddlew
             <p>Great news! Your identity verification has been approved.</p>
             <p>You can now proceed with your withdrawals and access all platform features.</p>
             <p>Thank you for completing the verification process.</p>
-            <p>Best regards,<br>Kalderix Team</p>
+            <p>Best regards,<br>${BRAND.name} Team</p>
           `
         });
       } catch (emailError) {
@@ -8493,7 +8503,7 @@ app.post('/api/admin/kyc/verification/:id/reject', authMiddleware, adminMiddlewa
               <li>All information matches your submitted details</li>
               <li>Selfie clearly shows your face holding the ID</li>
             </ul>
-            <p>Best regards,<br>Kalderix Team</p>
+            <p>Best regards,<br>${BRAND.name} Team</p>
           `
         });
       } catch (emailError) {
@@ -8538,7 +8548,7 @@ app.post('/api/admin/kyc/verification/:id/resubmission', authMiddleware, adminMi
             <p>We need additional information to complete your identity verification.</p>
             <p><strong>Details:</strong> ${reason}</p>
             <p>Please log in to the Verification Center to submit the requested documents.</p>
-            <p>Best regards,<br>Kalderix Team</p>
+            <p>Best regards,<br>${BRAND.name} Team</p>
           `
         });
       } catch (emailError) {
@@ -10756,7 +10766,7 @@ function generateEmailVerificationTemplate(code) {
     <tr>
       <td style="background-color: #f9fafb; border-radius: 0 0 16px 16px; padding: 20px 30px; text-align: center;">
         <p style="margin: 0; color: #6b7280; font-size: 12px;">
-          © ${new Date().getFullYear()} Kalderix. All rights reserved.
+          © ${new Date().getFullYear()} ${BRAND.name}. All rights reserved.
         </p>
       </td>
     </tr>

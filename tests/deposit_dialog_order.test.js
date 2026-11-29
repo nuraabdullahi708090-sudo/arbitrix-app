@@ -131,10 +131,15 @@ test('5. the deposit mechanics the dialog owns are untouched', () => {
         'the history block triggers no deposit');
 });
 
-test('6. only the withdrawal tutorial keys remain, in all six locales', () => {
+test('6. the retirement is COMPLETE: no tutorial key or link survives in any locale', () => {
+    // The four `withdraw.tutorial.*` keys were the only content of the retired
+    // card. Leaving a dead key would let a future edit re-render the promotion.
     ['withdraw.tutorial.title', 'withdraw.tutorial.body', 'withdraw.tutorial.cta', 'withdraw.tutorial.note']
         .forEach((key) => {
             const occurrences = (INDEX.match(new RegExp("'" + key.replace(/\./g, '\\.') + "'", 'g')) || []).length;
-            assert.ok(occurrences >= 6, key + ' must be defined for all 6 locales (found ' + occurrences + ')');
+            assert.strictEqual(occurrences, 0, key + ' must be absent (found ' + occurrences + ')');
         });
+    assert.strictEqual(INDEX.indexOf('withdrawTutorialBox'), -1, 'the card container is gone');
+    assert.strictEqual(INDEX.indexOf('withdrawTutorialCta'), -1, 'the button is gone');
+    assert.strictEqual(INDEX.indexOf('Announcements/19'), -1, 'the broken tutorial URL is gone');
 });

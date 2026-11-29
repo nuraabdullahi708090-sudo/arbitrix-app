@@ -542,10 +542,10 @@ test('9. the app publishes no support destination at all', () => {
     assert.ok(!/arbitrix-support-telegram/.test(INDEX), 'and no Telegram support meta is configured');
     assert.ok(!/getOfficialSupportTelegramUrl/.test(INDEX), 'the link builder is gone');
 
-    // The only t.me links left are the withdrawal walkthrough (announcement content).
+    // The withdrawal walkthrough (the last t.me link in the app) was removed with
+    // the broken withdrawal tutorial, so the app publishes NO Telegram link at all.
     const links = INDEX.match(/https?:\/\/t\.me\/[A-Za-z0-9_\/]+/g) || [];
-    assert.deepStrictEqual(links, ['https://t.me/ArbitrixAnnouncements/19'],
-        'tutorial content is not a support destination');
+    assert.deepStrictEqual(links, [], 'the app publishes no t.me destination of any kind');
 });
 
 test('10. the Support Center can no longer fall back to Telegram', () => {
