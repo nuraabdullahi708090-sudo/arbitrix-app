@@ -302,7 +302,7 @@ function createSupportTranslator(options = {}) {
       // PARTIALLY UNTRANSLATED OUTPUT. An echo check only catches a model that
       // returned EVERYTHING unchanged; a model that translates one sentence and
       // leaves the rest in English would otherwise be presented to the customer as
-      // fully translated. Applies to the es / fr / zh directions only, so the
+      // fully translated. Applies to the es / fr / zh / vi directions; the
       // pre-existing pt / ar behaviour is unchanged. Runs AFTER fidelity so that an
       // altered amount is reported as the (more specific) money problem.
       const residual = SupportGuidelines.findResidualEnglish(source, output, toCode);

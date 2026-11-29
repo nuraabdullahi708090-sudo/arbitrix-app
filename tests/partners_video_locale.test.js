@@ -35,7 +35,11 @@ const PAGE_PATH = path.join(ROOT, 'public', 'partners.html');
 const PAGE = fs.readFileSync(PAGE_PATH, 'utf8');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 
+// Locales with a video/poster mapping (the English recording + future assets).
 const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
+// Locales the page can SWITCH to. Vietnamese has no localized recording yet, so it
+// falls back to the English one (the documented behaviour), but it is selectable.
+const UI_LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 // 84: the Telegram contact model was retired with the in-app-support
 // consolidation (-3 keys per locale).
 const EXPECTED_KEYS = 84;
@@ -309,12 +313,12 @@ test('5. every locale resolves to a valid, non-empty video source', () => {
 /* ------------------------------------------------------------------ *
  * 6. Language selection reuses the existing mechanism
  * ------------------------------------------------------------------ */
-test('6. the page exposes a language selector with all six locales', () => {
+test('6. the page exposes a language selector with all seven locales', () => {
     assert.match(PAGE, /class="language-selector"/, 'a .language-selector must exist');
     assert.match(PAGE, /class="lang-trigger"/, 'the selector must reuse the app .lang-trigger convention');
-    assert.strictEqual((PAGE.match(/class="language-option"/g) || []).length, 6,
-        'exactly six locale options must be exposed');
-    LANGS.forEach((l) => {
+    assert.strictEqual((PAGE.match(/class="language-option"/g) || []).length, UI_LANGS.length,
+        'exactly the supported locale options must be exposed');
+    UI_LANGS.forEach((l) => {
         assert.ok(PAGE.includes('data-lang="' + l + '"'), 'the ' + l + ' option must be present');
         assert.ok(PAGE.includes("setLanguage('" + l + "')"), 'the ' + l + ' option must switch via setLanguage');
     });
