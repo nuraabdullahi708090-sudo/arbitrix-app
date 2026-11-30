@@ -12834,3 +12834,43 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
 - `npm test` = 4758 tests, 4757 pass, 0 fail, 1 pre-existing skip.
 - Untouched: financial/trading/payment/KYC code, environment variables, database state,
   migration 065, the privacy policy and every earlier uncommitted file.
+
+## English -> Vietnamese outbound translation: NO_ANSWER root cause fixed (2026-11-30, NOT deployed)
+
+- SYMPTOM (production, after #241): vi -> en worked, but an operator `/kxreply` reached the
+  customer in ENGLISH with "translation was unavailable (no-answer)".
+- ROOT CAUSE: `translate()` reports `no-answer` only when the provider yields no text. The
+  translation SYSTEM prompt (`SupportGuidelines.TRANSLATION_INSTRUCTIONS`) still told the
+  model it translates "between English, Spanish, Brazilian Portuguese, French, Modern
+  Standard Arabic and Simplified Chinese" - Vietnamese was never added when the seventh
+  language shipped, while the USER prompt (`buildTranslationPrompt`, derived from
+  `LANGUAGE_NAMES`) does ask for Vietnamese. With rule 6 giving the model a documented way
+  to refuse ("reply with exactly NO_ANSWER if you cannot translate it faithfully"), a target
+  that the system prompt never listed is refused. vi -> en was unaffected because ENGLISH
+  was in the list - the exact asymmetry production reported.
+- FIX 1 (root cause): the language sentence is now built from `LANGUAGE_NAMES` via a new
+  `listPhrase()`, so the prompt can never lag the table again. Result: "... Simplified
+  Chinese and Vietnamese."
+- FIX 2 (response shapes): `parseOpenAICompatibleAnswer` now accepts the documented
+  `message.content` string, a PART ARRAY (`[{type:'text',text}]`, some OpenAI-compatible
+  gateways) and the legacy `choices[0].text`. `reasoning_content` is NEVER read out - chain
+  of thought must not reach a customer.
+- FIX 3 (diagnosability, no behaviour change): the provider now reports WHY it produced no
+  text (`declined` | `empty` | `reasoning-only`) and the translator logs a fixed code
+  `translation produced no usable answer (<code>)`. The caller-facing reason stays
+  `no-answer`, so every existing operator message is unchanged; the next production
+  occurrence will say which of the three it was.
+- UNCHANGED: the English fallback, secret screening, fidelity/script/safety checks, the
+  provider configuration and every other direction.
+- TESTS: NEW `tests/support_translation_outbound_vi.test.js` (14) drives the REAL translator,
+  the REAL DeepSeek adapter and the REAL NativeSupport + inbox bridge with only `fetch`
+  faked: prompt names every language; valid en->vi delivered; NO_ANSWER / empty / odd shape /
+  reasoning-only each reported with the right sub-code and no leaked text or key; part-array
+  and legacy shapes accepted; wrong-language, unsafe and fidelity refusals still fire;
+  provider error scrubbed; `/kxreply` delivers Vietnamese end to end; vi -> en unchanged.
+- Focused translation suites 140/140; dependent support suites 189/189; `npm test` = 4772
+  tests, 4771 pass, 0 fail, 1 pre-existing skip.
+- STILL REQUIRED: one live DeepSeek call from production (`/kxreply` to a Vietnamese thread)
+  to confirm the model now translates instead of declining; if it reports
+  `(reasoning-only)`, the configured model is a reasoning variant and
+  `SUPPORT_TRANSLATION_MODEL` should point at a chat model.

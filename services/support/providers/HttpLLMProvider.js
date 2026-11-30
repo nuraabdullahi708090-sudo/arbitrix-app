@@ -46,6 +46,24 @@ function buildKnowledgePrompt(question, hits) {
   return lines.join('\n');
 }
 
+/**
+ * WHY a provider produced no usable text. Observability only - it never changes
+ * what is returned to the caller - but it separates "the model declined"
+ * (NO_ANSWER) from "the response carried no visible content" and, for reasoning
+ * models, "only the reasoning channel had text". Those three look identical from
+ * the outside and they need different fixes.
+ *
+ * The reasoning text itself is NEVER read out, copied or logged: only its presence.
+ */
+function emptyAnswerReason(body) {
+  const choice = body && body.choices && body.choices[0];
+  const message = choice && choice.message;
+  if (message && typeof message.reasoning_content === 'string' && message.reasoning_content.trim()) {
+    return 'reasoning-only';
+  }
+  return 'empty';
+}
+
 function createHttpLLMProvider(options = {}) {
   const name = options.name || 'http';
   const apiKey = options.apiKey || null;
@@ -108,11 +126,11 @@ function createHttpLLMProvider(options = {}) {
     }
 
     if (typeof text !== 'string' || text.trim().length === 0) {
-      return { text: null, noAnswer: true, provider: name, model };
+      return { text: null, noAnswer: true, noAnswerReason: emptyAnswerReason(body), provider: name, model };
     }
     const trimmed = text.trim();
     if (trimmed === NO_ANSWER_SENTINEL || trimmed.toUpperCase() === NO_ANSWER_SENTINEL) {
-      return { text: null, noAnswer: true, provider: name, model };
+      return { text: null, noAnswer: true, noAnswerReason: 'declined', provider: name, model };
     }
     return { text: trimmed, noAnswer: false, provider: name, model };
   }

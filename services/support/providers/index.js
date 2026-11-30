@@ -20,11 +20,28 @@ const DEFAULT_TIMEOUT_MS = 8000;
 
 const SUPPORTED_PROVIDERS = Object.freeze(['knowledge', 'openai', 'anthropic', 'deepseek']);
 
-/** Parse an OpenAI-compatible chat-completions response. */
+/**
+ * Parse an OpenAI-compatible chat-completions response.
+ *
+ * `message.content` is a string on the documented shape, but gateways in front of
+ * the same API also return a PART ARRAY (`[{ type: 'text', text: '...' }]`) or the
+ * legacy `choices[0].text`. All three are "the model's answer"; none of them is
+ * `reasoning_content`, which is chain of thought and must never reach a customer.
+ */
 function parseOpenAICompatibleAnswer(body) {
-  return body && body.choices && body.choices[0] && body.choices[0].message
-    ? body.choices[0].message.content
-    : null;
+  const choice = body && body.choices && body.choices[0];
+  if (!choice) return null;
+  const message = choice.message;
+  const content = message && message.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    const parts = content
+      .map((part) => (part && typeof part.text === 'string' ? part.text : ''))
+      .filter((part) => part !== '');
+    return parts.length ? parts.join('') : null;
+  }
+  if (typeof choice.text === 'string') return choice.text;
+  return null;
 }
 
 /**
