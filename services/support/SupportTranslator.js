@@ -177,14 +177,90 @@ function describeTranslationConfig(config) {
   };
 }
 
+// Provider errors are UNTRUSTED. A provider may echo the request - or part of it -
+// in its error message, which would put the customer's text, and possibly a
+// credential, into the application log. Nothing below logs a raw provider message:
+// the name is reduced to a safe identifier and the message is passed through the
+// EXISTING redactSecrets() and capped. Reused rather than reimplemented, so one
+// rule set decides what counts as a secret everywhere.
+const MAX_ERROR_DETAIL = 200;
+const SAFE_ERROR_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,40}$/;
+// A provider that echoes the request usually echoes a whole phrase, not one word.
+// Any run of this length that also appears in the request is removed, so an echoed
+// message cannot survive in the log even when it contains no credential shape.
+const MIN_ECHO_RUN = 16;
+
+/** Remove any run of `detail` that also occurs in the request we sent. */
+function scrubEcho(detail, sourceText) {
+  const source = String(sourceText === null || sourceText === undefined ? '' : sourceText)
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!source || detail.length < MIN_ECHO_RUN) return detail;
+  let out = '';
+  let index = 0;
+  while (index < detail.length) {
+    let run = 0;
+    if (source.indexOf(detail.substr(index, MIN_ECHO_RUN)) !== -1) {
+      run = MIN_ECHO_RUN;
+      while (index + run < detail.length && source.indexOf(detail.substr(index, run + 1)) !== -1) {
+        run += 1;
+      }
+    }
+    if (run >= MIN_ECHO_RUN) {
+      out += '[redacted]';
+      index += run;
+    } else {
+      out += detail[index];
+      index += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Log-safe description of an error. Total: it can never throw.
+ * `sourceText` is the text we sent, so an echoed request is removed as well.
+ */
+function describeError(error, sourceText) {
+  try {
+    const rawName = error && typeof error.name === 'string' ? error.name : '';
+    const name = SAFE_ERROR_NAME.test(rawName) ? rawName : 'Error';
+    const rawMessage = error && error.message !== undefined && error.message !== null
+      ? error.message
+      : (typeof error === 'string' ? error : '');
+    let detail = '';
+    try {
+      detail = String(SupportGuidelines.redactSecrets(String(rawMessage)) || '');
+    } catch (redactionError) {
+      detail = '';
+    }
+    detail = detail.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_DETAIL);
+    try {
+      detail = scrubEcho(detail, sourceText);
+    } catch (echoFailure) {
+      detail = '[unavailable]';
+    }
+    return detail ? name + ': ' + detail : name;
+  } catch (describeFailure) {
+    return 'Error';
+  }
+}
+
 function createSupportTranslator(options = {}) {
   const config = options.config || resolveTranslationConfig(options.env || process.env || {});
   const logger = options.logger || null;
+  // Logging must never change translation behaviour: a logger that throws must not
+  // turn a soft fallback ("provider-error") into an exception the caller has to
+  // handle, so every call is contained here rather than at each call site.
   const warn = (message) => {
-    if (!logger) return;
-    const text = '[SupportTranslator] ' + String(message);
-    if (typeof logger.warn === 'function') logger.warn(text);
-    else if (typeof logger.log === 'function') logger.log(text);
+    try {
+      if (!logger) return;
+      const text = '[SupportTranslator] ' + String(message);
+      if (typeof logger.warn === 'function') logger.warn(text);
+      else if (typeof logger.log === 'function') logger.log(text);
+    } catch (logFailure) {
+      // A broken logger is not a translation failure.
+    }
   };
 
   // One transport per direction, built lazily. `buildPrompt` is what makes this
@@ -219,7 +295,7 @@ function createSupportTranslator(options = {}) {
       const provider = providerFor('en', 'pt');
       return Boolean(provider && provider.kind === 'http' && provider.available === true);
     } catch (error) {
-      warn('provider could not be constructed: ' + (error && error.message ? error.message : error));
+      warn('provider could not be constructed: ' + describeError(error, ''));
       return false;
     }
   }
@@ -258,8 +334,10 @@ function createSupportTranslator(options = {}) {
       });
       output = generated && typeof generated.text === 'string' ? generated.text.trim() : null;
     } catch (error) {
-      // Never surfaced to a customer; the message itself is not logged.
-      warn('translation failed: ' + (error && error.message ? error.message : error));
+      // Never surfaced to a customer. The provider's message is UNTRUSTED (it can
+      // echo the request), so only a sanitised name and a redacted, length-capped
+      // detail are logged - never the raw text.
+      warn('translation failed: ' + describeError(error, source));
       return { ok: false, text: '', reason: 'provider-error' };
     }
 

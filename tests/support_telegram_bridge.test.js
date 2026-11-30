@@ -22,6 +22,7 @@ const { routeUpdate } = require('../services/TelegramSupportService');
 const ROOT = path.join(__dirname, '..');
 const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 const BOT = fs.readFileSync(path.join(ROOT, 'services/TelegramSupportService.js'), 'utf8');
+const BRIDGE_SRC = fs.readFileSync(path.join(ROOT, 'services/SupportInboxBridge.js'), 'utf8');
 
 // The REAL transport (createTelegramTransport) resolves with the Bot API's
 // `result` object - `{ message_id, date, chat, text }` - and throws on failure.
@@ -98,8 +99,34 @@ test('2. the notification identifies the customer and the conversation, and noth
     assert.match(text, /account #7/);
     assert.match(text, /still not credited/);
     assert.match(text, /\/kxreply 12 <your reply>/);
+    // An ENGLISH conversation carries no translation scaffolding at all.
+    assert.doesNotMatch(text, /Original message|English translation/);
     // Nothing financial or secret may travel: no balances, addresses, tokens.
     assert.doesNotMatch(text, /jwt|bearer|password|secret|private key|live_balance|wallet address|0x[0-9a-f]{20}/i);
+});
+
+test('2b. a non-English notification shows the ORIGINAL and the labelled English translation', () => {
+    const text = formatCustomerNotification({
+        conversation: Object.assign({}, conversation, { language: 'vi' }),
+        message: { body: 'Toi da gui 50 USDT nhung so du chua duoc cong', created_at: '2026-11-26T09:59:00Z' },
+        customer: { name: 'Nguyen Van A', email: 'a@example.com' },
+        translation: { ok: true, text: 'I sent 50 USDT but my balance has not been credited' }
+    });
+    assert.match(text, /Language: vi/);
+    assert.match(text, /Original message \(Vietnamese\):/);
+    assert.match(text, /Toi da gui 50 USDT nhung so du chua duoc cong/);
+    assert.match(text, /English translation:/);
+    assert.match(text, /I sent 50 USDT but my balance has not been credited/);
+    assert.ok(text.indexOf('Toi da gui') < text.indexOf('I sent 50 USDT'), 'original comes first');
+    // Without a translation the same notice still names the original and says so.
+    const untranslated = formatCustomerNotification({
+        conversation: Object.assign({}, conversation, { language: 'vi' }),
+        message: { body: 'Toi da gui 50 USDT nhung so du chua duoc cong', created_at: '2026-11-26T09:59:00Z' },
+        customer: { name: 'Nguyen Van A', email: 'a@example.com' },
+        translation: { ok: false, reason: 'provider-error' }
+    });
+    assert.match(untranslated, /Original message \(Vietnamese\):/);
+    assert.match(untranslated, /English translation: unavailable/);
 });
 
 test('3. a very long message is clipped, never forwarded whole', () => {
@@ -296,13 +323,30 @@ test('18. server.js notifies Telegram on every customer message and hands the se
     assert.match(SERVER, /supportInboxBridge\.notifyConversation\(conversation, message\)/);
     assert.match(SERVER, /inbox: supportInboxBridge/);
     assert.match(SERVER, /getService: \(\) => nativeSupport/);
+    // The translator is injected into the bridge, so an in-app customer's message is
+    // rendered in English for the operator (the gap that shipped untranslated).
+    assert.match(SERVER, /translate: supportTranslator,/);
     // The customer's message is stored first; the alert is wrapped so it cannot fail the send.
     const hook = SERVER.slice(SERVER.indexOf('notifyAdmins: async'), SERVER.indexOf('notifyAdmins: async') + 1200);
     assert.match(hook, /try \{/);
     assert.match(hook, /catch/);
 });
 
-test('19. no AI is involved in the bridge or the notification path', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'services/SupportInboxBridge.js'), 'utf8');
-    assert.doesNotMatch(src, /composeAiReply|SupportAIService|supportAI|openai|anthropic|deepseek|fetch\(/i);
+test('19. no ANSWERING model is involved in the bridge; translation is injected and optional', () => {
+    // The bridge must never own an AI answerer, a provider or a credential: it
+    // localizes text through the injected `translate` collaborator, nothing else.
+    assert.doesNotMatch(BRIDGE_SRC, /composeAiReply|SupportAIService|supportAI/);
+    assert.doesNotMatch(BRIDGE_SRC, /openai|anthropic|deepseek|SUPPORT_TRANSLATION_/i);
+    assert.doesNotMatch(BRIDGE_SRC, /fetch\(|createProvider\(/);
+    assert.match(BRIDGE_SRC, /const translate = opts\.translate/);
+    assert.match(BRIDGE_SRC, /translate\.toEnglish\(text, lang\)/);
+    // No translator wired -> the pre-translation behaviour, and a notice is still sent.
+    const bridge = createSupportInboxBridge({
+        getService: () => null,
+        transport: makeTransport(),
+        config: { adminIds: ['42'], supportChatId: null },
+        lookupCustomer: async () => ({ id: 7, name: 'Jane Doe', email: 'jane@example.com' }),
+        logger: { warn() {}, info() {} }
+    });
+    assert.strictEqual(bridge.describe().translation.wired, false);
 });

@@ -90,7 +90,20 @@ const SECRET_VALUE_PATTERNS = Object.freeze([
   { name: 'raw_private_key', re: /\b[a-f0-9]{64}\b/i },
   { name: 'telegram_bot_token', re: /\b\d{6,12}:[A-Za-z0-9_-]{30,}\b/ },
   { name: 'seed_phrase', re: /\b(?:[a-z]{3,}\s+){11,}[a-z]{3,}\b/ },
-  { name: 'api_key_value', re: /\b(?:sk|pk|rk|api|key)[-_][A-Za-z0-9]{16,}\b/i },
+  // Vendor-style key prefixes. The value class allows '-' and '_' so a
+  // segmented key (sk_live_..., sk-proj-..., api_key_...) is caught as one
+  // token; without them only the first segment matched and a Stripe/OpenAI
+  // style key slipped through.
+  { name: 'api_key_value', re: /\b(?:sk|pk|rk|api|key)[-_][A-Za-z0-9_-]{16,}\b/i },
+  // The same "label: value" rule in the platform's other support languages
+  // (vi / pt / es / fr / ar / zh, written as \u escapes so this file stays
+  // ASCII). Punctuation-anchored on purpose: no copula guessing, because
+  // "minha senha esta bloqueada" / "no consigo cambiar mi contrasena" are
+  // ordinary sentences. Only a pasted "label : value" pair matches.
+  {
+    name: 'assigned_secret_multilingual',
+    re: /(?:m\u1eadt kh\u1ea9u|mat khau|kh\u00f3a ri\u00eang t\u01b0|khoa rieng tu|c\u1ee5m t\u1eeb kh\u00f4i ph\u1ee5c|cum tu khoi phuc|senha|chave privada|contrase\u00f1a|contrasena|clave privada|mot de passe|cl\u00e9 priv\u00e9e|cle privee|phrase secr\u00e8te|phrase secrete|\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631|\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631|\u0627\u0644\u0639\u0628\u0627\u0631\u0629 \u0627\u0644\u0633\u0631\u064a\u0629|\u0627\u0644\u0645\u0641\u062a\u0627\u062d \u0627\u0644\u062e\u0627\u0635|\u5bc6\u7801|\u5bc6\u78bc|\u79c1\u94a5|\u79c1\u9470|\u52a9\u8bb0\u8bcd|\u52a9\u8a18\u8bcd)\s*[:\uff1a=]\s*\S{4,}/i
+  },
   { name: 'assigned_secret', re: /\b(password|passphrase|private key|secret key|seed phrase|mnemonic|api key|otp|one[- ]time code|2fa code|recovery code|recovery phrase)\b\s*(?:is|=|:)\s*\S{4,}/i }
 ]);
 

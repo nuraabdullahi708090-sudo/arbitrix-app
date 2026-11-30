@@ -30,9 +30,31 @@
  *    customer's message is already committed, and notifyConversation never throws.
  */
 
+// Operator-facing labels, reused verbatim from the Telegram dictionary so an
+// in-app notification reads exactly like a Telegram-customer one. This module
+// still owns no copy of its own and calls no model: the translation itself is
+// injected (see `translate` in createSupportInboxBridge).
+const { tOperator, languageName } = require('./telegram-i18n');
+// The SAME detector the AI answer layer already applies before it sends anything
+// to a model (its classify() guard -> containsLikelySecret). Reused rather than
+// reimplemented so one rule set decides what counts as a credential everywhere.
+const SupportGuidelines = require('./support/SupportGuidelines');
+
 const COMMAND_PATTERN = /^\/(kxreply|kxresolve|kxassign)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i;
 const MAX_NOTIFICATION_BODY = 300;
+const MAX_NOTIFICATION_TRANSLATION = 600;
 const MAX_TRACKED = 500;
+
+// A translator that throws is a programming error and its message is UNTRUSTED:
+// a provider-backed implementation could echo the request, so the raw text must
+// never reach the log. Only a fixed reason code and a whitelisted error NAME are
+// logged - no message, no request text, no credential.
+const SAFE_LOG_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,40}$/;
+
+function safeErrorName(error) {
+    const name = error && typeof error.name === 'string' ? error.name : '';
+    return SAFE_LOG_NAME.test(name) ? name : 'Error';
+}
 
 function toId(value) {
     const n = Number(String(value === undefined || value === null ? '' : value).replace(/^#/, ''));
@@ -114,6 +136,13 @@ function stamp(date) {
  * The ONE place that decides what a notification may contain. Keep it free of
  * anything financial or secret: name, e-mail and account id are what an agent
  * needs to identify the customer, and nothing more.
+ *
+ * TRANSLATION (`o.translation`, optional `{ ok, text, reason }`): the agent reads
+ * English, so a non-English message is shown TWICE - the ORIGINAL verbatim first,
+ * then the English rendering. Both are labelled with the same operator strings the
+ * Telegram-customer notice uses, so the two channels are indistinguishable to an
+ * agent. An English conversation is rendered exactly as before this feature: no
+ * extra lines, no "translation" noise.
  */
 function formatCustomerNotification(input) {
     const o = input || {};
@@ -123,16 +152,39 @@ function formatCustomerNotification(input) {
     const who = customer.name || '(no name)';
     const email = customer.email || '(no email)';
     const accountId = conversation.user_id || customer.id || '?';
+    const language = String(conversation.language || 'en').trim().toLowerCase() || 'en';
+    const translation = o.translation || null;
     const lines = [
         '\uD83D\uDCE8 New support message #' + (conversation.id || '?'),
         'From: ' + who + ' \u00B7 ' + email + ' \u00B7 account #' + accountId,
         'Category: ' + (conversation.category || 'general')
-            + ' \u00B7 Language: ' + (conversation.language || 'en')
+            + ' \u00B7 Language: ' + language
             + ' \u00B7 Time: ' + stamp(message.created_at || o.now)
     ];
     if (conversation.status) lines.push('Status: ' + conversation.status);
     lines.push('');
-    lines.push('"' + clip(message.body) + '"');
+    if (language === 'en') {
+        // Nothing to translate: byte-identical to the pre-translation notice.
+        lines.push('"' + clip(message.body) + '"');
+    } else {
+        // Original FIRST and always, so the agent can compare the two texts. The
+        // translation is additive: when it is missing the agent is told so rather
+        // than being shown the original as if it were English.
+        lines.push(tOperator('notifyOriginal', { language: languageName(language) }));
+        lines.push('"' + clip(message.body) + '"');
+        lines.push('');
+        if (translation && translation.ok && translation.text) {
+            lines.push(tOperator('notifyTranslation'));
+            lines.push(clip(translation.text, MAX_NOTIFICATION_TRANSLATION));
+        } else if (translation && translation.reason === 'withheld-secret') {
+            // The message looked like it carried a credential, so it was NEVER sent
+            // to the provider. Say that explicitly: "unavailable" would read like a
+            // provider outage and invite the agent to retry.
+            lines.push(tOperator('notifyTranslationWithheld'));
+        } else {
+            lines.push(tOperator('notifyNoTranslation'));
+        }
+    }
     lines.push('');
     lines.push('Reply to this message, or use:');
     lines.push('/kxreply ' + (conversation.id || '<id>') + ' <your reply>');
@@ -150,6 +202,23 @@ function createSupportInboxBridge(options) {
     const lookupCustomer = typeof opts.lookupCustomer === 'function' ? opts.lookupCustomer : null;
     const logger = opts.logger || { warn() {}, info() {} };
     const now = typeof opts.now === 'function' ? opts.now : () => new Date();
+    // The SAME SupportTranslator the Telegram bot uses (injected once in server.js).
+    // Optional: without it every notice falls back to the original message, which is
+    // exactly the pre-translation behaviour.
+    const translate = opts.translate && typeof opts.translate.toEnglish === 'function'
+        ? opts.translate
+        : null;
+
+    // Counts only - never a message body and never a credential. Exposed through
+    // describe() so "did translation run?" is answerable from the admin status
+    // route instead of being invisible (the gap that made this defect hard to see).
+    const stats = {
+        notifications: 0,
+        translated: 0,
+        translationFailed: 0,
+        translationWithheld: 0,
+        lastTranslationReason: null
+    };
 
     // Telegram message id -> conversation id, so an agent can simply REPLY to a
     // notification. Bounded: a long-running process must not grow without limit.
@@ -180,14 +249,64 @@ function createSupportInboxBridge(options) {
         try {
             return (await lookupCustomer(userId)) || null;
         } catch (error) {
-            logger.warn('[SupportBridge] customer lookup failed: ' + (error && error.message));
+            // The lookup error is UNTRUSTED: a PostgREST/DB error can echo a row, a
+            // query value or a credential. Log a fixed reason code plus a whitelisted
+            // name only - never the message - and keep the fallback EXACTLY as it was:
+            // a failed lookup still returns null, and the notice still goes out without
+            // the customer's name/e-mail.
+            logger.warn('[SupportBridge] customer lookup failed (reason=error, name=' + safeErrorName(error) + ')');
             return null;
+        }
+    }
+
+    /**
+     * Customer message -> English, for the operator notice only.
+     *
+     * NEVER throws and never blocks the notification: a missing translator, an
+     * unreachable provider, an over-long message or a rejected translation all
+     * return `{ ok: false, reason }` and the notice shows the ORIGINAL, labelled
+     * as untranslated. The message text is never logged.
+     */
+    async function translateForOperator(text, language) {
+        const lang = String(language || 'en').trim().toLowerCase() || 'en';
+        if (lang === 'en') return { ok: false, text: null, reason: 'not-needed' };
+        if (!translate) return { ok: false, text: null, reason: 'unavailable' };
+        // PRIVACY GATE: never hand a credential to the translation provider. This is
+        // the SAME detector the AI layer uses before it sends anything to a model
+        // (the AI answer layer's classify() guard -> containsLikelySecret), so
+        // one rule set decides what counts as a secret everywhere. It runs BEFORE
+        // the network call, the message itself is left untouched (the operator still
+        // receives it verbatim) and NOTHING about it is logged - not the match, not
+        // the text, only a counter and the reason code.
+        if (SupportGuidelines.containsLikelySecret(text)) {
+            stats.translationWithheld += 1;
+            stats.lastTranslationReason = 'withheld-secret';
+            return { ok: false, text: null, reason: 'withheld-secret' };
+        }
+        try {
+            const result = await translate.toEnglish(text, lang);
+            if (result && result.ok && typeof result.text === 'string' && result.text.trim()) {
+                stats.translated += 1;
+                return { ok: true, text: result.text.trim(), reason: null };
+            }
+            stats.translationFailed += 1;
+            stats.lastTranslationReason = (result && result.reason) || 'unavailable';
+            return { ok: false, text: null, reason: (result && result.reason) || 'unavailable' };
+        } catch (error) {
+            stats.translationFailed += 1;
+            stats.lastTranslationReason = 'error';
+            logger.warn('[SupportBridge] translation failed (reason=error, name=' + safeErrorName(error) + ')');
+            return { ok: false, text: null, reason: 'error' };
         }
     }
 
     /**
      * Tell the agents. Never throws: the customer's message is already stored, and
      * losing a notification must not turn into a failed customer request.
+     *
+     * Translation happens HERE, before the send, so the agent receives the original
+     * AND the English rendering in one message. A translation failure only changes
+     * the content of the notice - never whether it is delivered.
      */
     async function notifyConversation(conversation, message) {
         try {
@@ -197,7 +316,14 @@ function createSupportInboxBridge(options) {
             const to = recipients();
             if (!to.length) return { sent: false, reason: 'no-recipients' };
             const customer = await customerFor(conversation && conversation.user_id);
-            const text = formatCustomerNotification({ conversation, message, customer, now: now() });
+            const translation = await translateForOperator(
+                message && message.body,
+                conversation && conversation.language
+            );
+            const text = formatCustomerNotification({
+                conversation, message, customer, now: now(), translation
+            });
+            stats.notifications += 1;
             let sentCount = 0;
             const messageIds = [];
             for (const chatId of to) {
@@ -281,8 +407,28 @@ function createSupportInboxBridge(options) {
                     await advise(route, 'Already delivered to conversation #' + conversationId + '.');
                     return { handled: true, action: 'kxreply', ok: true, duplicate: true };
                 }
-                await advise(route, '\u2705 Reply delivered to conversation #' + conversationId + '.');
-                return { handled: true, action: 'kxreply', ok: true, conversationId };
+                // Tell the agent WHICH text the customer received. A silent fallback
+                // (English delivered to a Vietnamese customer) is the failure mode
+                // this wording exists to prevent.
+                if (result.translated === true) {
+                    await advise(route, '\u2705 Reply delivered to conversation #' + conversationId
+                        + ' (translated to ' + languageName(result.language) + ').');
+                } else if (result.translationReason && result.translationReason !== 'not-needed') {
+                    await advise(route, '\u26A0\uFE0F Reply delivered to conversation #' + conversationId
+                        + ' in ENGLISH - translation was unavailable (' + result.translationReason
+                        + '). The customer may not understand it.');
+                } else {
+                    await advise(route, '\u2705 Reply delivered to conversation #' + conversationId + '.');
+                }
+                return {
+                    handled: true,
+                    action: 'kxreply',
+                    ok: true,
+                    conversationId,
+                    translated: result.translated === true,
+                    language: result.language || null,
+                    translationReason: result.translationReason || null
+                };
             }
 
             if (action === 'resolve') {
@@ -326,6 +472,15 @@ function createSupportInboxBridge(options) {
                 destination: supportChatId ? 'support-chat' : (adminIds.length ? 'admins' : 'none'),
                 transport: !!(transport && typeof transport.sendMessage === 'function'),
                 trackedNotifications: tracked.size,
+                // Counts and reason codes only: no message text, no chat id, no key.
+                translation: {
+                    wired: Boolean(translate),
+                    notifications: stats.notifications,
+                    translated: stats.translated,
+                    failed: stats.translationFailed,
+                    withheld: stats.translationWithheld,
+                    lastTranslationReason: stats.lastTranslationReason
+                }
             };
         },
     };

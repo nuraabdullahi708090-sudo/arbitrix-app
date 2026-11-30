@@ -6528,6 +6528,10 @@ const supportInboxBridge = createSupportInboxBridge({
   transport: createTelegramTransport({ token: telegramConfig.token }),
   config: telegramConfig,
   lookupCustomer: lookupSupportCustomer,
+  // The SAME translator the bot uses: an in-app customer's message is rendered in
+  // English for the operator notice (original always shown too). Without it the
+  // notice keeps the original only - the pre-translation behaviour.
+  translate: supportTranslator,
   logger: { warn: (m) => console.warn(m), info: () => {} }
 });
 
@@ -6579,6 +6583,15 @@ async function nativeSupportAdminIds() {
 nativeSupport = nativeSupportEnabled
   ? createNativeSupportService({
       supabase: supabaseAdmin,
+      // Agent replies are rendered in the customer's language. This is the SAME
+      // SupportTranslator the Telegram bot uses (no second provider, no duplicated
+      // rules); it only ever translates the agent's own words, it never writes
+      // support content. A failure delivers the operator's English text unchanged.
+      translateReply: (text, language) => (
+        supportTranslator && typeof supportTranslator.fromEnglish === 'function'
+          ? supportTranslator.fromEnglish(text, language)
+          : Promise.resolve({ ok: false, text: '', reason: 'unavailable' })
+      ),
       // Customer notification: one per agent reply, deduped by message id.
       notify: async (userId, conversation, message) => {
         if (!userId || !message) return;

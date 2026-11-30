@@ -1060,6 +1060,10 @@ const OPERATOR_STRINGS = Object.freeze({
   notifyMessage: 'Message:',
   notifyTranslation: 'English translation:',
   notifyNoTranslation: 'English translation: unavailable - the original message is shown above.',
+  // Used when the message itself looks like it contains a password, key or seed
+  // phrase. The message is NEVER sent to the translation provider, so the agent
+  // is told WHY there is no English text instead of seeing "unavailable".
+  notifyTranslationWithheld: 'English translation: withheld for security - the message appears to contain a password, key or seed phrase. The original is shown above.',
   // Bot-response status shown on a private-admin notification, so an operator can
   // tell at a glance whether the bot already answered or a human is needed.
   // These describe what ACTUALLY happened (a Telegram send that succeeded, a
