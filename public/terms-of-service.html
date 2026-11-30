@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Terms of Service - Kalderix</title>
+    <link rel="canonical" href="{{CANONICAL_ORIGIN}}/terms-of-service.html">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Kalderix">
+    <meta property="og:title" content="Terms of Service - Kalderix">
+    <meta property="og:description" content="The terms that govern use of the Kalderix trading platform, including eligibility, risk disclosure and withdrawal rules.">
+    <meta property="og:url" content="{{CANONICAL_ORIGIN}}/terms-of-service.html">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
                 :root {
@@ -389,11 +395,11 @@
             
             <div class="contact-box">
                 <h3>Legal Inquiries</h3>
-                <p><strong>Customer support:</strong> <a href="https://arbitrix.pro/?support=1">in-app chat inside your Kalderix account</a></p>
-                <!-- Displayed website address. Deliberately plain text, not a link:
-                     kalderix.co does not serve this application until the domain cutover
-                     completes (docs/branding/DOMAIN-CUTOVER.md). The support link above
-                     stays on the working origin so it keeps working. -->
+                <p><strong>Customer support:</strong> <a href="{{CANONICAL_ORIGIN}}/?support=1">in-app chat inside your Kalderix account</a></p>
+                <!-- Displayed website address. Deliberately plain text, not a link: the
+                     canonical web origin is owned by services/OriginPolicy.js and the
+                     support link above is rendered from it, so this line never has to
+                     track the deployment. See docs/branding/PRIMARY-DOMAIN-MIGRATION.md. -->
                 <p><strong>Website:</strong> <span class="legal-website">kalderix.co</span></p>
             </div>
         </div>

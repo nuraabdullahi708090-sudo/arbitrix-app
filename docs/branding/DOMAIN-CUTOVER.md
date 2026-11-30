@@ -1,5 +1,16 @@
 # Domain cutover to kalderix.co
 
+> **2026-11-30: the migration is IMPLEMENTED in code.** `kalderix.co` is the
+> shipped canonical origin; canonical/Open Graph/support links, `robots.txt`,
+> `sitemap.xml`, password-reset links, payment callbacks and the Telegram webhook
+> all derive from one validated origin (`services/OriginPolicy.js`).
+> `arbitrix.pro` remains a working LEGACY host with no redirect.
+> The operator steps live in
+> [PRIMARY-DOMAIN-MIGRATION.md](PRIMARY-DOMAIN-MIGRATION.md) - that document, not
+> this historical gate, is now the checklist. The measurements below are kept as
+> the record of why the switch was not made on 2026-11-29; the owner subsequently
+> reported DNS verification and TLS provisioning on the host.
+
 Status as measured on **2026-11-29** (this is the gate, not an opinion):
 
 | Check | Result |
@@ -36,13 +47,16 @@ Open Graph URLs must be absolute.
 
 | File | Lines | What |
 | --- | --- | --- |
-| `public/partners.html` | 10, 17 | `<link rel="canonical">`, `og:url` |
-| `public/deposit-tutorials.html` | 9, 15 | canonical, `og:url` |
-| `public/operating-license.html` | 12 | canonical |
-| `public/terms-of-service.html` | 392, 393 | support link (`/?support=1`), "Website" link + label |
-| `public/privacy-policy.html` | 301, 302 | support link, "Website" link + label |
+| `public/partners.html` | canonical, `og:url` | now `{{CANONICAL_ORIGIN}}` tokens |
+| `public/deposit-tutorials.html` | canonical, `og:url` | now tokens |
+| `public/operating-license.html` | canonical (+ `og:url` added) | now tokens |
+| `public/how-it-works.html` | none existed | canonical + `og:url` added as tokens |
+| `public/terms-of-service.html` | support link, "Website" label | support link is now a token; the "Website:" text stays plain text |
+| `public/privacy-policy.html` | support link, "Website" label | same |
+| `public/index.html` | relative canonical | absolute canonical + `og:url` as tokens |
 
-`public/index.html` already uses a relative canonical (`/`), so it needs nothing.
+All of the above are resolved at serve time by `services/OriginTemplate.js`, so a
+future origin change needs no edit to these files.
 
 Order of operations at cutover (each step is separately approved; none was performed):
 

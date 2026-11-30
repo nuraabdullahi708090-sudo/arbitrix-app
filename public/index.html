@@ -20,6 +20,7 @@
     <!-- Open Graph / social sharing -->
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Kalderix">
+    <meta property="og:url" content="{{CANONICAL_ORIGIN}}/">
     <meta property="og:title" content="Kalderix — Automated Arbitrage. Made Simple.">
     <meta property="og:description" content="Kalderix is an automated multi-asset arbitrage trading platform that monitors supported markets for price discrepancies and automates eligible arbitrage trades. New accounts start with $50 in promotional trading credit. Fund Live when you're ready.">
     <meta property="og:image" content="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 630'%3E%3Crect width='1200' height='630' fill='%230E141C'/%3E%3Ctext x='600' y='340' font-family='Arial' font-size='120' font-weight='900' text-anchor='middle' fill='%235EA0FF'%3EKalderix%3C/text%3E%3Ctext x='600' y='430' font-family='Arial' font-size='42' font-weight='400' text-anchor='middle' fill='%23A9B7C7'%3EAutomated Arbitrage. Made Simple.%3C/text%3E%3C/svg%3E">
@@ -27,7 +28,7 @@
     <meta name="twitter:title" content="Kalderix — Automated Arbitrage. Made Simple.">
     <meta name="twitter:description" content="An automated multi-asset arbitrage trading platform. New accounts start with $50 in promotional trading credit. Fund Live when you're ready.">
     <meta name="twitter:image" content="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 630'%3E%3Crect width='1200' height='630' fill='%230E141C'/%3E%3Ctext x='600' y='340' font-family='Arial' font-size='120' font-weight='900' text-anchor='middle' fill='%235EA0FF'%3EKalderix%3C/text%3E%3Ctext x='600' y='430' font-family='Arial' font-size='42' font-weight='400' text-anchor='middle' fill='%23A9B7C7'%3EAutomated Arbitrage. Made Simple.%3C/text%3E%3C/svg%3E">
-    <link rel="canonical" href="/">
+    <link rel="canonical" href="{{CANONICAL_ORIGIN}}/">
     <!-- PWA install metadata. ONE manifest reference, served as a real file so
          the browser can fetch it reliably at install time (a runtime Blob URL
          cannot be re-fetched by the platform, which is what made installation
@@ -11297,7 +11298,9 @@ try { Sound.init(); } catch(e) { console.warn('Sound init error:', e); }
 // constant) instead of a hunt through 479 occurrences across six locales.
 //
 // DENY-LIST - these are identifiers, not branding, and must NOT be tokenized:
-//   arbitrix.pro / arbitrix.ai  (the public domain and the mail domain)
+//   arbitrix.pro                (LEGACY host, still served and still listed in
+//                                OriginPolicy for link compatibility)
+//   arbitrix.ai                 (the mail domain; not migrated)
 //   the support bot handle, the partner-support handle, the announcements channel
 //   "Arbitrix Trading"          (the legal entity registered at KVK 72923513)
 // A new name is a TRADING NAME of that entity; it does not change the operator.

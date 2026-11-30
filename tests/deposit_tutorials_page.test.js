@@ -177,9 +177,12 @@ function createDom() {
 test('1. /deposit-tutorials is served by a dedicated route, before the SPA fallback', () => {
     const route = SERVER.indexOf("app.get('/deposit-tutorials'");
     assert.ok(route > 0, 'the route must exist');
-    assert.ok(SERVER.slice(route, route + 220).includes("path.join(__dirname, 'public', 'deposit-tutorials.html')"));
+    // Rendered through the origin-template layer, never as a raw file: the page
+    // carries a {{CANONICAL_ORIGIN}} token that must be resolved per request.
+    assert.ok(SERVER.slice(route, route + 220).includes("sendTemplatedPage(req, res, 'deposit-tutorials.html')"),
+        'the route serves the page through the templating layer');
 
-    const fallback = SERVER.indexOf("app.use((req, res) => {\n  res.sendFile(path.join(__dirname, 'public', 'index.html'));");
+    const fallback = SERVER.indexOf("app.use((req, res) => {\n  sendTemplatedPage(req, res, 'index.html');");
     assert.ok(fallback > 0, 'the SPA fallback must exist');
     assert.ok(route < fallback, 'the tutorial route must be registered before the SPA fallback');
 

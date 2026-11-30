@@ -13,7 +13,7 @@
  *   - In production (NODE_ENV === 'production'), the following MUST be set to a
  *     non-empty value that is not a known development default, otherwise
  *     startup must fail: JWT_SECRET, TOTP_ENCRYPTION_KEY, SUPABASE_SERVICE_KEY,
- *     BASE_URL.
+ *     and a public origin (PUBLIC_ORIGIN or BASE_URL - see below).
  *   - In non-production environments, validation always passes so local
  *     development keeps using the existing fallbacks unchanged.
  *   - Known development defaults are matched exactly (never logged).
@@ -75,13 +75,27 @@ function validateProductionConfig(env) {
     if (!isProduction(env)) {
         return { ok: true, errors: errors, warnings: warnings };
     }
-    const required = ['JWT_SECRET', 'TOTP_ENCRYPTION_KEY', 'SUPABASE_SERVICE_KEY', 'BASE_URL'];
+    const required = ['JWT_SECRET', 'TOTP_ENCRYPTION_KEY', 'SUPABASE_SERVICE_KEY'];
     for (const key of required) {
         const status = classify(env, key);
         if (status === 'missing') {
             errors.push(key + ' is required in production but was not set.');
         } else if (status === 'default') {
             errors.push(key + ' is set to a known development default and cannot be used in production.');
+        }
+    }
+
+    // Public origin: services/OriginPolicy.js resolves PUBLIC_ORIGIN first, then
+    // BASE_URL, so EITHER is a valid way to configure it. Requiring BASE_URL by
+    // name would refuse to boot a deployment that correctly set only the
+    // preferred PUBLIC_ORIGIN; requiring neither would ship localhost links to
+    // customers, which is what this check exists to prevent.
+    const originStatuses = ['PUBLIC_ORIGIN', 'BASE_URL'].map((key) => classify(env, key));
+    if (originStatuses.indexOf('ok') === -1) {
+        if (originStatuses.indexOf('default') !== -1) {
+            errors.push('PUBLIC_ORIGIN/BASE_URL is set to a known development default and cannot be used in production.');
+        } else {
+            errors.push('PUBLIC_ORIGIN (preferred) or BASE_URL is required in production but neither was set.');
         }
     }
     for (const item of findWeakSecrets(env)) {

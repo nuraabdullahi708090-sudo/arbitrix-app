@@ -3,17 +3,18 @@
 /**
  * Legal pages: the website we DISPLAY vs the origin we OPERATE.
  *
- * The brand is Kalderix and its website is kalderix.co, but that domain does not
- * serve this application yet (registrar parking page, no TLS - see
- * docs/branding/DOMAIN-CUTOVER.md). The legal pages must therefore:
+ * The brand is Kalderix and its website is kalderix.co, which is now BOTH the
+ * displayed website and the origin the application is served from. The legal
+ * pages must therefore:
  *
  *   - name kalderix.co as the website (what the customer reads);
- *   - point every FUNCTIONAL link at the origin that actually works today;
+ *   - point every FUNCTIONAL link at the canonical origin, rendered from the
+ *     {{CANONICAL_ORIGIN}} token so it follows the deployment;
  *   - keep the legal entity, the KVK number and the contact channel intact;
- *   - never make the application depend on the new domain.
+ *   - never hard-code the host: one module owns it (services/OriginPolicy.js).
  *
- * These tests are content and wiring pins. They deliberately do not require the
- * domain to be live, and they do not change any runtime configuration.
+ * These tests are content and wiring pins. They do not change any runtime
+ * configuration.
  */
 
 const test = require('node:test');
@@ -85,19 +86,23 @@ test('4. the website line is printed, not linked, while the domain is not operat
     }
 });
 
-test('5. the contact channel still works today (the correction broke nothing)', () => {
-    // The support deep link is a FUNCTIONAL absolute URL, so it stays on the origin
-    // the application is actually served from until the cutover.
+test('5. the contact channel is rendered from the canonical origin', () => {
+    // The support deep link is a FUNCTIONAL absolute URL: it is written as the
+    // origin token so it must resolve to whatever origin serves the deployment,
+    // and it can never be left pointing at the retired host.
     for (const [name, html] of Object.entries({ 'terms-of-service.html': TOS, 'privacy-policy.html': PRIVACY })) {
-        assert.match(html, new RegExp('<a href="' + BRAND.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/\\?support=1">'),
-            name + ' must keep a support link on the working origin');
+        assert.match(html, /<a href="\{\{CANONICAL_ORIGIN\}\}\/\?support=1">/,
+            name + ' must build the support link from the canonical origin token');
         assert.match(html, /in-app chat inside your Kalderix account/,
             name + ' must describe the support channel that actually exists');
     }
-    // And no legal page may send the customer to a dead host anywhere.
+    // No legal page may point a functional link at the legacy host any more: the
+    // token guarantees the link follows the origin, and a literal cannot.
     for (const [name, html] of Object.entries(LEGAL_PAGES)) {
-        assert.ok(!/href\s*=\s*"[^"]*kalderix\.co/i.test(html),
-            name + ' links a domain that does not serve the application yet');
+        assert.ok(!/href\s*=\s*"https?:\/\/(www\.)?arbitrix\.pro/i.test(html),
+            name + ' must not hard-link the legacy host');
+        assert.ok(!/href\s*=\s*"https?:\/\/kalderix\.co/i.test(html),
+            name + ' must not hard-link the canonical host either - it uses the token');
     }
 });
 
@@ -116,40 +121,47 @@ test('6. the legal entity and registration details are untouched', () => {
     }
 });
 
-test('7. the application keeps operating on its existing origin', () => {
-    // Nothing in this correction may make the app depend on kalderix.co.
-    assert.strictEqual(BRAND.origin, 'https://' + BRAND.domain);
-    assert.strictEqual(BRAND.domain, 'arbitrix.pro', 'the platform domain is unchanged in code');
+test('7. the application operates on the canonical origin and keeps the legacy one compatible', () => {
+    assert.strictEqual(BRAND.origin, 'https://' + BRAND.domain, 'origin is the canonical domain');
+    assert.strictEqual(BRAND.domain, 'kalderix.co', 'the platform domain is kalderix.co');
+    assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'),
+        'the legacy host stays listed: already-sent links must keep working');
     assert.strictEqual(BRAND.url('/?support=1'), BRAND.origin + '/?support=1');
-    // Canonical / og:url describe where a page is SERVED, so they stay on the origin.
+    // Canonical / og:url describe where a page is SERVED. They are written as the
+    // origin token (resolved per request) or, where a page is static, relative.
     for (const page of PAGES) {
         const html = read('public/' + page);
         for (const m of html.matchAll(/<link rel="canonical" href="([^"]+)"/g)) {
-            assert.ok(m[1].startsWith(BRAND.origin) || m[1].startsWith('/'),
-                page + ' canonical must describe the origin that serves it');
+            assert.ok(m[1].startsWith('{{CANONICAL_ORIGIN}}') || m[1].startsWith('/') || m[1].startsWith(BRAND.origin),
+                page + ' canonical must follow the served origin (token, relative or canonical)');
+            assert.ok(!/arbitrix\.pro/i.test(m[1]), page + ' canonical must not name the legacy host');
         }
         for (const m of html.matchAll(/<meta property="og:url" content="([^"]+)"/g)) {
-            assert.ok(m[1].startsWith(BRAND.origin), page + ' og:url must describe the served origin');
+            assert.ok(m[1].startsWith('{{CANONICAL_ORIGIN}}') || m[1].startsWith(BRAND.origin),
+                page + ' og:url must follow the served origin');
+            assert.ok(!/arbitrix\.pro/i.test(m[1]), page + ' og:url must not name the legacy host');
         }
     }
 });
 
-test('8. no runtime module depends on the new domain', () => {
+test('8. exactly one module owns the domain; no other runtime file hard-codes it', () => {
     const runtime = ['server.js'].concat(
         fs.readdirSync(path.join(ROOT, 'services'), { recursive: true })
             .filter((f) => typeof f === 'string' && f.endsWith('.js'))
             .map((f) => 'services/' + f)
     );
+    // services/OriginPolicy.js is the one place a host literal may live (it holds
+    // the canonical and legacy host names). Every other runtime module must derive
+    // URLs from BRAND/PUBLIC_ORIGIN, or a future domain change would need a sweep.
+    const OWNER = 'services/OriginPolicy.js';
     const offenders = runtime.filter((f) => {
+        if (f === OWNER) return false;
         const src = read(f);
-        // A display string ("create your account on the kalderix.co website") is
-        // content, not a dependency. What must not exist is a URL built from the
-        // domain that does not serve the application yet.
         const code = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
         return /https?:\/\/[^'"\s]*kalderix\.co|kalderix\.co\//.test(code);
     });
     assert.deepStrictEqual(offenders, [],
-        'a runtime module references the domain that does not serve the application yet');
+        'a runtime module other than services/OriginPolicy.js hard-codes the public domain');
 });
 
 test('9. the support bot names the right website in all six locales', () => {

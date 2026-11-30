@@ -240,10 +240,27 @@ test('the operator identity is untouched', () => {
   assert.equal(BRAND.kvk, '72923513');
 });
 
-test('the public domain and the mail domain are untouched', () => {
-  assert.equal(BRAND.domain, 'arbitrix.pro');
-  assert.equal(BRAND.mailDomain, 'arbitrix.ai');
-  assert.ok(INDEX.includes('https://arbitrix.pro') || INDEX.includes('arbitrix.pro'));
+test('the canonical domain is kalderix.co and the legacy host stays compatible', () => {
+  assert.equal(BRAND.domain, 'kalderix.co', 'canonical public domain');
+  assert.equal(BRAND.mailDomain, 'arbitrix.ai', 'the mail domain is NOT migrated (SPF/DKIM)');
+  // The previous host must stay listed and served: sent e-mails, Telegram posts
+  // and referral links point at it, and it must not 404 during the transition.
+  assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'), 'arbitrix.pro is a legacy host');
+  assert.ok(BRAND.legacyDomains.includes('www.arbitrix.pro'), 'www.arbitrix.pro is a legacy host');
+
+  // The page may still NAME the legacy host (a comment, or a value that is
+  // rebased at render time), but it must never SEND a visitor to it: no absolute
+  // legacy URL may survive in the shipped HTML. Comment markers are stripped
+  // first, because `includes('arbitrix.pro')` also matches prose and would pass
+  // on a comment alone - which is exactly how this assertion used to be
+  // vacuous.
+  const html = INDEX
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, ' ');
+  assert.ok(!/https?:\/\/(www\.)?arbitrix\.pro/i.test(html),
+    'public/index.html must not contain an absolute legacy URL');
+  assert.ok(html.length > 100000, 'the comment strip must not empty the page');
 });
 
 test('the Telegram identities are untouched', () => {

@@ -170,7 +170,7 @@ test('the guard is registered after every API route and before the fallback', ()
   const guard = src.indexOf("app.use('/api', (req, res) => {");
   assert.ok(guard > 0, 'the guard exists');
   // The fallback is the LAST place that serves index.html.
-  const fallback = src.lastIndexOf("res.sendFile(path.join(__dirname, 'public', 'index.html'))");
+  const fallback = src.lastIndexOf("sendTemplatedPage(req, res, 'index.html')");
   assert.ok(fallback > 0 && guard < fallback, 'the guard is registered before the SPA fallback');
   const videoGuard = src.indexOf("app.use('/video', (req, res) => {");
   assert.ok(videoGuard > 0 && videoGuard < guard, 'the media guard keeps its earlier position');

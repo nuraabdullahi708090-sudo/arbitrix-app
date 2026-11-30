@@ -33,10 +33,13 @@ const {
     createTelegramSupportBot,
     createTelegramTransport
 } = require('../services/TelegramSupportService');
+const { BRAND } = require('../services/brand');
 
 const LEGAL_NAME = 'Arbitrix Trading';
 const KVK_NUMBER = '72923513';
-const PAGE_URL = 'https://arbitrix.pro/business-registration';
+// The localization layer rebases published links onto the canonical origin
+// (services/telegram-i18n.js#rebaseOrigin), so the expected URL follows it.
+const PAGE_URL = BRAND.origin + '/business-registration';
 const ENTRY_ID = 'business_registration.kvk';
 
 const knowledge = SupportKnowledge.readKnowledge();

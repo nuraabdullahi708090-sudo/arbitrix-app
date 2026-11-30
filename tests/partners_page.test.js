@@ -277,11 +277,13 @@ test('1c. the page is complete, self-contained, static HTML', () => {
  * ------------------------------------------------------------------ */
 test('2. the page carries SEO + social metadata and a canonical URL', () => {
     assert.match(PAGE, /<meta name="description" content="[^"]{40,}">/);
-    assert.match(PAGE, /<link rel="canonical" href="https:\/\/arbitrix\.pro\/partners">/);
+    assert.match(PAGE, /<link rel="canonical" href="\{\{CANONICAL_ORIGIN\}\}\/partners">/,
+        'canonical is the served origin, injected by services/OriginTemplate.js');
     assert.match(PAGE, /<meta property="og:type" content="website">/);
     assert.match(PAGE, /<meta property="og:title" content="[^"]+">/);
     assert.match(PAGE, /<meta property="og:description" content="[^"]+">/);
-    assert.match(PAGE, /<meta property="og:url" content="https:\/\/arbitrix\.pro\/partners">/);
+    assert.match(PAGE, /<meta property="og:url" content="\{\{CANONICAL_ORIGIN\}\}\/partners">/,
+        'og:url matches the canonical');
     assert.match(PAGE, /<meta name="twitter:card" content="summary_large_image">/);
     assert.match(PAGE, /<meta name="twitter:title" content="[^"]+">/);
     assert.match(PAGE, /<meta name="viewport" content="width=device-width, initial-scale=1\.0[^"]*">/);

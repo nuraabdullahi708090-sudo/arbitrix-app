@@ -44,6 +44,22 @@ const AuthEntry = require('./services/AuthEntry');
 // explicitly declare. See docs/security/ADMIN_PROVISIONING.md.
 const ClientIp = require('./services/ClientIp');
 
+// ---------- PRIMARY DOMAIN (kalderix.co) ----------
+// OriginPolicy owns the ONE validated public origin (PUBLIC_ORIGIN -> BASE_URL ->
+// https://kalderix.co) and the CORS allowlist. OriginTemplate puts that origin
+// into the static pages (canonical / Open Graph / support links) through a single
+// allowlisted token; SeoFiles generates robots.txt and sitemap.xml.
+const {
+  CANONICAL_ORIGIN,
+  LEGACY_ORIGINS,
+  parseOrigin,
+  resolveAllowedOrigins,
+  resolveWebhookEndpoint,
+  canonicalHostFor
+} = require('./services/OriginPolicy');
+const OriginTemplate = require('./services/OriginTemplate');
+const SeoFiles = require('./services/SeoFiles');
+
 // Telegram support bot (@ArbitrixSupportBot). Additive: the app boots with the
 // bot unconfigured and the /api/telegram/* routes fail closed until the
 // TELEGRAM_* env vars are set (see .env.example).
@@ -188,14 +204,33 @@ try {
 const PORT = process.env.PORT || 8080;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-in-production';
 const RESET_TOKEN_EXPIRY = 3600000; // 1 hour in milliseconds
-// Base URL for password reset links and other absolute URLs. It must be the
-// PUBLIC origin that actually serves this application: a domain cutover moves the
-// reset links, payment return/webhook URLs and signed asset links with it.
-// Customer-facing links composed OUTSIDE this file (bot replies, marketing posts,
-// legal pages) read BRAND.origin - set PUBLIC_ORIGIN alongside it, or rely on the
-// documented fallback order in docs/branding/DOMAIN-CUTOVER.md.
-// Development: Defaults to localhost:8080
-const BASE_URL = process.env.BASE_URL || 'http://localhost:8080';
+
+// ---------- PUBLIC ORIGIN ----------
+// BRAND.origin is the ONE validated public origin (services/brand.js ->
+// services/OriginPolicy.js): PUBLIC_ORIGIN, else a valid absolute https BASE_URL,
+// else the shipped canonical origin (https://kalderix.co). A malformed value is
+// rejected rather than adopted, and a legacy-host value is flagged.
+//
+// BASE_URL is kept as the name every existing call site uses (reset links,
+// payment return/IPN URLs, post-payment redirects). In PRODUCTION it now falls
+// back to the validated origin instead of http://localhost:8080, because a
+// missing BASE_URL used to ship localhost links to real customers. Outside
+// production the localhost default is unchanged.
+const PUBLIC_ORIGIN = BRAND.origin;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+// www -> apex canonicalisation is OPT-IN. The host (Render / Cloudflare domain
+// configuration) is expected to do it; this flag exists for a deployment where it
+// does not, and stays off so the two mechanisms can never both run.
+const WWW_REDIRECT = String(process.env.WWW_REDIRECT || '').trim().toLowerCase() === 'true';
+const BASE_URL = (() => {
+  if (process.env.BASE_URL && String(process.env.BASE_URL).trim()) {
+    const parsed = parseOrigin(process.env.BASE_URL, { allowLocalhost: !IS_PRODUCTION });
+    // Validated already by OriginPolicy for the origin itself; re-validate here
+    // because this value builds reset links directly.
+    if (parsed.ok) return parsed.origin;
+  }
+  return IS_PRODUCTION ? PUBLIC_ORIGIN : 'http://localhost:8080';
+})();
 
 // Email configuration (use environment variables in production)
 //
@@ -1000,6 +1035,40 @@ if (process.env.PAYMENTO_API_KEY && process.env.PAYMENTO_SECRET_KEY) {
     console.log('[Server] Paymento provider not initialized (missing API_KEY or SECRET_KEY)');
 }
 
+// ---------- Q8QPAY CALLBACK ENDPOINT ----------
+// The signed webhook URL is the one place where a stale domain is a MONEY problem:
+// the customer pays, q8qpay posts to a URL we no longer serve, and nothing is
+// credited. It is therefore resolved through the same validation as every other
+// origin (services/OriginPolicy.js#resolveWebhookEndpoint):
+//   - an explicit Q8QPAY_CALLBACK_URL must be an absolute https origin whose path
+//     is exactly /api/webhook/q8qpay; anything else is rejected and the canonical
+//     default is used instead;
+//   - a value on the LEGACY host is honoured (payments must not break before the
+//     provider registration is moved) but reported loudly below, never silently;
+//   - otherwise it is ${PUBLIC_ORIGIN}/api/webhook/q8qpay.
+// The path, the raw-body capture and the HMAC verification are untouched: this
+// only decides which absolute URL is handed to the provider for NEW invoices.
+const Q8QPAY_WEBHOOK_PATH = '/api/webhook/q8qpay';
+const Q8QPAY_CALLBACK = resolveWebhookEndpoint(process.env.Q8QPAY_CALLBACK_URL, {
+  origin: PUBLIC_ORIGIN,
+  path: Q8QPAY_WEBHOOK_PATH,
+  allowLocalhost: !IS_PRODUCTION
+});
+console.log('[Q8QPay] Callback endpoint: ' + JSON.stringify({
+  url: Q8QPAY_CALLBACK.url,
+  source: Q8QPAY_CALLBACK.source,
+  legacyHost: Q8QPAY_CALLBACK.legacy,
+  rejected: Q8QPAY_CALLBACK.rejected
+}));
+if (Q8QPAY_CALLBACK.legacy) {
+  // Not fatal: the legacy host still serves this application, so live payments
+  // keep working. It IS surfaced because the migration is incomplete until the
+  // provider registration and this value both name the canonical host.
+  console.warn('[Q8QPay] WARNING: the webhook endpoint still points at the LEGACY host ' +
+    Q8QPAY_CALLBACK.url + '. Re-register ' + PUBLIC_ORIGIN + Q8QPAY_WEBHOOK_PATH +
+    ' in the Q8QPay dashboard and then set Q8QPAY_CALLBACK_URL to it (or unset it).');
+}
+
 // Initialize Q8QPay provider if configured (additive; only active when PAYMENT_PROVIDER=q8qpay)
 if (process.env.Q8QPAY_API_KEY) {
     q8qpayProvider.initialize({
@@ -1007,7 +1076,7 @@ if (process.env.Q8QPAY_API_KEY) {
         webhookSecret: process.env.Q8QPAY_WEBHOOK_SECRET,
         sandbox: process.env.Q8QPAY_SANDBOX === 'true',
         returnUrl: process.env.Q8QPAY_RETURN_URL,
-        callbackUrl: process.env.Q8QPAY_CALLBACK_URL || `${BASE_URL}/api/webhook/q8qpay`
+        callbackUrl: Q8QPAY_CALLBACK.url
     });
     console.log(`[Server] Q8QPay provider initialized (${process.env.Q8QPAY_SANDBOX === 'true' ? 'sandbox' : 'production'})`);
 } else {
@@ -1028,11 +1097,21 @@ const kycService = new KYCService(supabaseAdmin, supabaseAdmin.storage);
 console.log('[Server] KYC Service initialized with Supabase Storage (service-role client)');
 
 // CORS configuration - restrict origins in production
-const allowedOrigins = process.env.ALLOWED_ORIGINS 
-  ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim())
-  : process.env.NODE_ENV === 'production' 
-    ? [BRAND.origin] // Default production origin (single source: services/brand.js)
-    : true; // Allow all in development
+//
+// ALLOWED_ORIGINS is an OPTIONAL narrowing override, validated entry by entry
+// (services/OriginPolicy.js): every entry must be a well-formed https origin AND
+// a known host of this application. A wildcard, a malformed value, plain http or
+// an unknown origin is REJECTED and reported - it never widens access. In
+// production the result is always an explicit list (never `true`), and if the
+// override survives empty the built-in set is used.
+//
+// The default set contains the canonical host, its www form and the legacy
+// transition hosts, so the migration cannot strand a browser on either domain.
+const allowedOriginsPolicy = resolveAllowedOrigins(process.env, {
+  origin: PUBLIC_ORIGIN,
+  production: IS_PRODUCTION
+});
+const allowedOrigins = allowedOriginsPolicy.origins;
 
 app.use(cors({
   origin: allowedOrigins,
@@ -1040,6 +1119,41 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
+
+// ---------- ORIGIN / CORS STARTUP REPORT (secret-free) ----------
+// One line so the effective domain and the accepted browser origins are
+// verifiable in the host's log without reading code. A legacy origin, a rejected
+// env value and a narrowed allowlist are all visible here - the migration must
+// never be able to look finished while pointing at the old host.
+console.log('[Origin] ' + JSON.stringify({
+  origin: PUBLIC_ORIGIN,
+  source: BRAND.originPolicy.source,
+  legacy: BRAND.originPolicy.legacy,
+  legacyOrigins: LEGACY_ORIGINS,
+  canonical: CANONICAL_ORIGIN,
+  baseUrl: BASE_URL,
+  rejected: BRAND.originPolicy.rejected,
+  corsSource: allowedOriginsPolicy.source,
+  corsWildcard: allowedOrigins === true,
+  corsOrigins: allowedOrigins === true ? '*' : allowedOrigins,
+  corsMissingOrigin: allowedOriginsPolicy.missingOrigin === true,
+  corsRejected: allowedOriginsPolicy.rejected
+}));
+if (allowedOrigins !== true && allowedOriginsPolicy.missingOrigin) {
+  // A stale ALLOWED_ORIGINS (the .env.example used to ship the legacy pair) keeps
+  // the new domain out of the allowlist: pages render, but cross-origin calls
+  // from the origin we serve are refused. The app cannot fix the operator's
+  // explicit choice, so it must at least say so out loud.
+  console.warn('[Origin] WARNING: the public origin ' + PUBLIC_ORIGIN + ' is NOT in the CORS ' +
+    'allowlist (' + allowedOrigins.join(', ') + '). Browser calls from this origin will be ' +
+    'refused. Add it to ALLOWED_ORIGINS, or unset ALLOWED_ORIGINS to use the built-in set.');
+}
+if (BRAND.originPolicy.legacy) {
+  console.warn('[Origin] WARNING: the effective public origin is the LEGACY host ' +
+    PUBLIC_ORIGIN + ' (from ' + BRAND.originPolicy.source + '). Newly generated customer ' +
+    'links keep using it until PUBLIC_ORIGIN=' + CANONICAL_ORIGIN + ' (or an unset ' +
+    'PUBLIC_ORIGIN) is applied.');
+}
 
 // ---------- SECURITY HEADERS ----------
 // Sent on every response (pages, API, static assets, 404s). Deliberately the
@@ -1077,7 +1191,43 @@ app.use(express.json({
     req.rawBody = buf;
   }
 }));
+// ---------- WWW -> APEX (opt-in, only for the canonical host) ----------
+// www.<canonical> is redirected to the apex so a customer can never sit on two
+// hosts for the same page (cookies and localStorage are origin-scoped). Only
+// GET/HEAD, only the canonical www host, and the destination is a FIXED origin -
+// the Host header can never turn this into an open redirect.
+if (WWW_REDIRECT) {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const apex = canonicalHostFor(req.hostname);
+    if (!apex) return next();
+    return res.redirect(301, PUBLIC_ORIGIN + req.originalUrl);
+  });
+}
+
+// ---------- TEMPLATED PUBLIC PAGES ----------
+// Registered BEFORE express.static: the allowlisted pages (and their .html twins,
+// and the directory index) must be served with the origin token resolved, never
+// as raw files. Every other path - assets, /api, the service worker, the licence
+// document - falls through untouched.
+const PAGE_RENDERER = OriginTemplate.createPageRenderer({
+  publicDir: path.join(__dirname, 'public'),
+  origin: PUBLIC_ORIGIN
+});
+app.use(OriginTemplate.createPageMiddleware(PAGE_RENDERER));
+
 app.use(express.static(path.join(__dirname, 'public')));
+
+/**
+ * Serve an allowlisted page with the origin token resolved. Used by the explicit
+ * page routes and by the SPA fallback, so NO path can ever hand the raw template
+ * (with a literal {{CANONICAL_ORIGIN}}) to a browser.
+ */
+function sendTemplatedPage(req, res, file) {
+  if (OriginTemplate.sendRenderedPage(PAGE_RENDERER, req, res, file)) return true;
+  res.status(404).type('text/plain').send('Not found');
+  return false;
+}
 
 // ---------- HELPERS ----------
 // `environment` is additive and read-only here; the MARKETING_SANDBOX
@@ -6470,7 +6620,10 @@ function createSupportTranslatorSafely() {
   }
 }
 
-const telegramConfig = resolveTelegramConfig(process.env);
+// The webhook URL is derived from the VALIDATED public origin, not from a raw
+// env string: a malformed or obsolete BASE_URL can no longer register (or re-assert)
+// a webhook on a host we do not serve. Everything else about the bot is unchanged.
+const telegramConfig = resolveTelegramConfig(Object.assign({}, process.env, { BASE_URL: PUBLIC_ORIGIN }));
 
 // Facts injected into marketing copy. They come from the SAME constants the
 // application enforces, so a template can never advertise a different amount.
@@ -12982,19 +13135,26 @@ app.get('/api/admin/users/:id/profile', authMiddleware, adminMiddleware, async (
   await assignReferralCodesToExistingUsers();
 })();
 
+// ---------- SEO FILES ----------
+// /robots.txt and /sitemap.xml are generated from the validated canonical origin.
+// Without explicit routes both paths fell through to the SPA fallback and answered
+// HTTP 200 with index.html - an HTML body where a crawler expects text or XML -
+// and neither file could name the canonical host after the migration.
+SeoFiles.registerSeoRoutes(app, { origin: PUBLIC_ORIGIN });
+
 // ---------- SERVE FRONTEND (FIXED – NO * WILDCARD) ----------
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendTemplatedPage(req, res, 'index.html');
 });
 
 app.get('/admin', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendTemplatedPage(req, res, 'index.html');
 });
 
 // Marketing onboarding page: standalone branded "How Kalderix Works" page
 // with the explainer video + primary CTAs to the existing registration/login flow.
 app.get('/how-it-works', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'how-it-works.html'));
+  sendTemplatedPage(req, res, 'how-it-works.html');
 });
 
 // Business registration / trust page: the company's KVK (Netherlands Chamber of
@@ -13012,7 +13172,7 @@ app.get(['/business-registration', '/business-registration/'], (req, res) => {
 // Linked from the deposit modal and the withdrawal modal; registered BEFORE the
 // SPA fallback so /deposit-tutorials does not resolve to the app shell.
 app.get('/deposit-tutorials', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'deposit-tutorials.html'));
+  sendTemplatedPage(req, res, 'deposit-tutorials.html');
 });
 
 // Referral Partner acquisition page (Meta-ad landing): standalone, unlisted
@@ -13021,7 +13181,7 @@ app.get('/deposit-tutorials', (req, res) => {
 // / ?action=sign-in deep links (no separate registration system). Registered
 // BEFORE the SPA fallback below so /partners does not resolve to the app shell.
 app.get(['/partners', '/partners/'], (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'partners.html'));
+  sendTemplatedPage(req, res, 'partners.html');
 });
 
 // Operating license viewer: the public, session-free page that presents the
@@ -13031,7 +13191,7 @@ app.get(['/partners', '/partners/'], (req, res) => {
 // so /operating-license does not resolve to the app shell. Nothing here reads a
 // session, a cookie or the database, so it works for signed-out visitors.
 app.get(['/operating-license', '/operating-license/'], (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'operating-license.html'));
+  sendTemplatedPage(req, res, 'operating-license.html');
 });
 
 // Referral link route handler
@@ -13487,9 +13647,11 @@ app.use('/api', (req, res) => {
   });
 });
 
-// Fallback – uses app.use, which does NOT cause the PathError
+// Fallback – uses app.use, which does NOT cause the PathError.
+// Rendered through the templating layer so the app shell never ships a literal
+// origin token, whichever route reached it.
 app.use((req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  sendTemplatedPage(req, res, 'index.html');
 });
 
 // Error handling middleware - MUST be defined after all routes
@@ -13601,6 +13763,19 @@ if (telegramAutoRegister && telegramConfig.token && telegramConfig.webhookSecret
               'NOT be registered. ' + JSON.stringify(result.secret || {}) +
               '. Generate a valid value with: node scripts/generate-telegram-secret.js ' +
               'then set it in the host environment and restart.');
+          } else if (!result.ok) {
+            // Any OTHER failure (setWebhook rejected, probe unusable, not configured).
+            // A successful getMe is NOT proof that setWebhook succeeded: Telegram keeps
+            // the PREVIOUS registration when a new one is refused, so the bot silently
+            // receives nothing while everything looks healthy. Say it out loud.
+            console.warn('[Telegram] WEBHOOK REGISTRATION FAILED: ' + JSON.stringify({
+              reason: result.reason || null,
+              expectedUrl: PUBLIC_ORIGIN + '/api/telegram/webhook',
+              telegramLastError: result.plan ? scrub(result.plan.lastError) || null : null,
+              setWebhookError: result.error || null
+            }) + ' - the bot will NOT receive updates until this succeeds. Check the ' +
+              'domain in BASE_URL/PUBLIC_ORIGIN, the secret format and that /api/telegram/webhook ' +
+              'is reachable on the public host.');
           }
         })
         .catch((error) => {
