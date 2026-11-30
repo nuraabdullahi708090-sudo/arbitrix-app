@@ -659,14 +659,17 @@ test('14. Telegram stays an INTERNAL agent channel and the bridge is untouched',
     // No new migration: 061 is the newest one.
     const migrations = fs.readdirSync(path.join(ROOT, 'supabase', 'migrations')).filter((f) => f.endsWith('.sql'));
     // The only migrations after 061 are the multilingual account/support language
-    // work (062 account preference, 063 Vietnamese vocabulary, 064 language origin).
-    // None of them touches the support tables, so the human-only contract still has
-    // no schema of its own beyond 061.
+    // work (062 account preference, 063 Vietnamese vocabulary for the TELEGRAM
+    // table, 064 language origin) and 065, which widens the NATIVE table's language
+    // CHECK by Vietnamese (063 did not cover it). None of them touches the
+    // support_messages store, so the human-only contract still has no schema of its
+    // own beyond 061.
     const after061 = migrations.filter((f) => /^06[2-9]/.test(f)).sort();
     assert.deepStrictEqual(after061, [
         '062_users_preferred_language.sql',
         '063_telegram_support_language_vietnamese.sql',
-        '064_telegram_support_language_source.sql'
+        '064_telegram_support_language_source.sql',
+        '065_support_conversations_language_vietnamese.sql'
     ], 'only the multilingual language migrations follow 061');
     assert.ok(migrations.some((f) => /^061_human_only_support/.test(f)), 'migration 061 is the human-only contract');
     // They may extend the Telegram conversation vocabulary (063) or record how the

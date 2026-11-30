@@ -165,3 +165,30 @@ they answer **404** (the surface does not exist for production customers).
   non-English customer through the shared `SupportTranslator`; without a translation
   provider they get the localized fallback rather than English text.
 * The widget is hidden for `MARKETING_SANDBOX` accounts (`nativeSupport: false`).
+
+## 8. Operator guide: translation notices and credentials
+
+Agents reply from the admin dashboard, or from Telegram with `/kxreply <id> <text>` (or by
+replying to the notification). When a translation is available, an agent's reply is
+delivered in the customer's language; when it is not, the customer receives the agent's
+English text and the agent is told why. A non-English customer message is shown to the
+agent with its original text, plus an English rendering where a translation is available.
+
+* **What a withheld notice means.** `English translation: withheld for security - the
+  message appears to contain a password, key or seed phrase` means the customer's message
+  was **not** sent to the translation provider: our screening matched a credential shape
+  (password, private key, wallet seed phrase, API key, bot token). It is not a provider
+  outage, so retrying or asking a colleague to re-run it will not produce a translation.
+* **What to do instead.** Read the original - it is always included in the notice. Reply
+  in the customer's language if you can. If you cannot, reply in short simple English and
+  ask the customer to send the relevant part again **without** the credential, for example
+  "please send that message again without the password or key".
+* **Never ask for a secret.** Do not ask a customer to send a password, private key,
+  seed/recovery phrase, one-time code, API key or card number, and never ask them to paste
+  one "so we can check it". If a customer offers one, tell them to change it and never to
+  share it in chat.
+* **Payment outcomes.** When translation is restricted (withheld, unavailable, or the
+  message came back untranslated), use neutral wording about payment state - "we are
+  checking your deposit", "the deposit is still pending" - rather than stating that funds
+  were credited. The customer-facing safety check withholds such claims anyway, which can
+  leave the customer reading English.

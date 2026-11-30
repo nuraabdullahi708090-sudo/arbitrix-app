@@ -220,7 +220,11 @@ test('no new environment variable or migration was added for assets', () => {
   // 058 adds the in-app notification feed (event-keyed, idempotent inserts and
   // three observational triggers). 060 widens the Telegram support language
   // vocabulary to the six UI languages. Neither changes a money path.
-  assert.strictEqual(migrations.length, 63, 'only approved migrations may be added (052/053 = financial RPC privileges, 054 = grandfathering, 055 = promo cap $30, 056 = users email uniqueness, 057 = $50 minimum sync, 058 = notifications feed, 060 = Telegram language vocabulary, 061 = human-only support bookkeeping, 062/063/064 = the multilingual account-language and support-language work)');
+  // 065 widens support_conversations.language (the NATIVE table) by Vietnamese -
+  // 063 only covered the Telegram table, so a vi conversation hit the six-language
+  // CHECK. Vocabulary only: no row is rewritten and no money object is involved.
+  assert.strictEqual(migrations.length, 64, 'only approved migrations may be added (052/053 = financial RPC privileges, 054 = grandfathering, 055 = promo cap $30, 056 = users email uniqueness, 057 = $50 minimum sync, 058 = notifications feed, 060 = Telegram language vocabulary, 061 = human-only support bookkeeping, 062/063/064 = the multilingual account-language and support-language work, 065 = the native support vocabulary)');
+  assert.ok(migrations.includes('065_support_conversations_language_vietnamese.sql'), '065 widens the native support vocabulary by Vietnamese');
   assert.ok(migrations.includes('063_telegram_support_language_vietnamese.sql'), '063 widens the support vocabulary to include Vietnamese');
   assert.ok(migrations.includes('064_telegram_support_language_source.sql'), '064 records how a language was chosen');
   assert.ok(migrations.includes('060_telegram_support_language_six.sql'), '060 is the Telegram language vocabulary');

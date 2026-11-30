@@ -189,12 +189,20 @@ function createRateLimiter(opts) {
 function createNativeSupportService(options) {
     const opts = options || {};
     const supabase = opts.supabase;
-    // HUMAN-ONLY SUPPORT. This service never talks to a model: there is no `ai`,
-    // `engine`, `i18n` or `translator` collaborator any more. A customer message is
-    // stored and handed to a human; every reply is written by an agent (dashboard
-    // or Telegram). `notify` tells the customer, `notifyAdmins` tells the agents.
+    // HUMAN-ONLY SUPPORT. This service never talks to a model to PRODUCE support
+    // content: there is no `ai`, `engine` or `i18n` collaborator any more. A
+    // customer message is stored and handed to a human; every reply is written by an
+    // agent (dashboard or Telegram). `notify` tells the customer, `notifyAdmins`
+    // tells the agents, and `translateReply` (below) only RENDERS an agent's words
+    // in the customer's language.
     const notify = typeof opts.notify === 'function' ? opts.notify : null;
     const notifyAdmins = typeof opts.notifyAdmins === 'function' ? opts.notifyAdmins : null;
+    // Optional TRANSLATION of an agent's reply into the customer's language. It is
+    // injected (server.js passes the same SupportTranslator the Telegram bot uses)
+    // and is NOT an answering model: nothing here composes support content, it only
+    // renders the agent's own words in the language the customer reads. Absent ->
+    // replies are delivered exactly as typed, which is the pre-translation behaviour.
+    const translateReply = typeof opts.translateReply === 'function' ? opts.translateReply : null;
     const now = typeof opts.now === 'function' ? opts.now : function () { return new Date(); };
     const logger = opts.logger || { warn: function () {}, info: function () {} };
     const limits = Object.assign({}, LIMITS, opts.limits || {});
@@ -332,6 +340,25 @@ function createNativeSupportService(options) {
                 if (existing) return { ok: true, message: existing, duplicate: true };
             }
             throw err;
+        }
+    }
+
+    /**
+     * Idempotency probe used BEFORE translation, so a retried delivery costs no
+     * provider call. The unique index remains the authority: two concurrent copies
+     * can both miss this probe and one will still be told `duplicate` by
+     * insertMessage, exactly as before. A lookup failure is ignored - the insert
+     * below reports the real error - so this can never turn a send into a failure.
+     */
+    async function findExistingMessage(conversationId, clientMessageId) {
+        try {
+            const res = await run(supabase.from('support_messages').select('*')
+                .eq('conversation_id', conversationId)
+                .eq('client_message_id', clientMessageId)
+                .limit(1));
+            return (res && res.data && res.data[0]) || null;
+        } catch (err) {
+            return null;
         }
     }
 
@@ -751,6 +778,44 @@ function createNativeSupportService(options) {
         }
     }
 
+    /**
+     * Render an agent's English reply in the customer's language.
+     *
+     * Returns `{ text, translated, language, reason }` and NEVER throws: on any
+     * failure the caller sends the operator's own English text, so a provider
+     * outage can never block a reply. `reason` is a short machine code
+     * (`not-needed`, `unavailable`, `provider-error`, `wrong-language`, ...) that
+     * the operator surface can show.
+     */
+    async function localizeAgentReply(text, language) {
+        const lang = normalizeLanguage(language);
+        if (lang === 'en') {
+            return { text: text, translated: false, language: 'en', reason: 'not-needed' };
+        }
+        if (!translateReply) {
+            return { text: text, translated: false, language: lang, reason: 'unavailable' };
+        }
+        try {
+            const result = await translateReply(text, lang);
+            if (result && result.ok === true && typeof result.text === 'string' && result.text.trim()) {
+                if (SupportGuidelines.hasExpectedScript(result.text, lang)) {
+                    return { text: result.text.trim(), translated: true, language: lang, reason: null };
+                }
+                // A "translation" in the wrong script (e.g. Latin text for Arabic) is
+                // never delivered: the customer gets the operator's English instead.
+                return { text: text, translated: false, language: lang, reason: 'wrong-language' };
+            }
+            const reason = (result && result.reason)
+                || (result && result.ok === true ? 'empty' : 'unavailable');
+            return { text: text, translated: false, language: lang, reason: reason };
+        } catch (err) {
+            // The translator's error is UNTRUSTED (a provider-backed one can echo the
+            // request), so only a fixed reason code is logged - never err.message.
+            logOnce('reply-translation-failed', 'reply translation failed (reason=error)');
+            return { text: text, translated: false, language: lang, reason: 'error' };
+        }
+    }
+
     // The single agent-reply path. `via` records WHERE the agent wrote from, so the
     // customer, the admin inbox and the audit trail can all tell a dashboard reply
     // from a Telegram one.
@@ -768,8 +833,25 @@ function createNativeSupportService(options) {
             return fail('unavailable');
         }
         if (!conversation) return fail('not-found');
+        // Idempotency FIRST. A retried delivery (the same clientMessageId, e.g. a
+        // redelivered Telegram webhook) must not pay for a translation it will never
+        // use, so the existing row short-circuits here with the SAME response
+        // insertMessage's duplicate path returns: no audit row, no notification, no
+        // counter change. Nothing about idempotency moves - the unique index is still
+        // the authority for concurrent copies.
+        if (input.clientMessageId) {
+            const existing = await findExistingMessage(conversation.id, input.clientMessageId);
+            if (existing) {
+                return { ok: true, duplicate: true, conversationId: conversation.id, message: existing };
+            }
+        }
+        // BOTH operator surfaces (dashboard `sendAgentMessage` and Telegram
+        // `sendChannelReply`) land here, so translation happens exactly once, in one
+        // place. The operator's own words are never altered for the OPERATOR; only
+        // the text the customer receives is localized.
+        const localized = await localizeAgentReply(cleaned.body, conversation.language);
         try {
-            const inserted = await insertMessage(conversation.id, SENDER.AGENT, cleaned.body, {
+            const inserted = await insertMessage(conversation.id, SENDER.AGENT, localized.text, {
                 senderUserId: adminId,
                 clientMessageId: input.clientMessageId,
                 via: via,
@@ -782,10 +864,19 @@ function createNativeSupportService(options) {
                 status: STATUS.ASSIGNED,
                 assigned_admin_id: conversation.assigned_admin_id || adminId || null,
                 last_message_at: now().toISOString(),
-                last_message_preview: previewOf(cleaned.body),
+                last_message_preview: previewOf(localized.text),
             }, { unreadForCustomer: 1 });
-            await recordAction(conversation.id, adminId, 'message',
-                Object.assign({ sender: 'agent', via: via }, (input.detail || {})));
+            // The audit row keeps WHAT THE OPERATOR ACTUALLY TYPED when the delivered
+            // text is a translation, so the thread record is never ambiguous. Only
+            // added when the two differ - otherwise the message row already holds it.
+            const auditDetail = Object.assign({
+                sender: 'agent',
+                via: via,
+                language: localized.language,
+                translated: localized.translated,
+                translationReason: localized.reason
+            }, localized.translated ? { originalBody: cleaned.body } : {}, (input.detail || {}));
+            await recordAction(conversation.id, adminId, 'message', auditDetail);
             if (notify) {
                 try {
                     await notify(conversation.user_id, updated, inserted.message);
@@ -800,6 +891,9 @@ function createNativeSupportService(options) {
                 aiPaused: updated.ai_paused === true,
                 message: inserted.message,
                 via: via,
+                translated: localized.translated,
+                language: localized.language,
+                translationReason: localized.reason,
             };
         } catch (err) {
             return fail('unavailable');

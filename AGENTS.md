@@ -12457,3 +12457,380 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   no old button, no messenger launcher, no horizontal overflow; dashboard = the new
   launcher is present and opens the conversation (hidden while a first-run overlay /
   install prompt owns the corner, by design).
+
+
+## Support conversations language CHECK - Vietnamese fix (2026-11-30, migration 065 NOT applied)
+- PRODUCTION FAILURE: `[native-support] POST /api/support/conversations new row for relation
+  "support_conversations" violates check constraint "support_conversations_language_check"`.
+- ROOT CAUSE: the in-app widget posts its UI language (`public/native-support.js`, the POST body
+  `language: typeof currentLang === 'string' ? currentLang : 'en'`), the route forwards it
+  verbatim (`services/nativeSupportRoutes.js`: `language: body.language`) and
+  `services/NativeSupport.js` already lists `vi` in `LANGUAGES`, so `normalizeLanguage('vi')`
+  returns `vi`. Migration 063 widened only `telegram_support_conversations`; the NATIVE table
+  still carried 059's six-language CHECK (`en/es/pt/fr/ar/zh`). The INSERT raised SQLSTATE 23514,
+  `getOrCreateConversation` rethrows non-23505 errors, the route's `wrap()` answered 500 and no
+  thread existed - in-app support was unreachable for every Vietnamese customer.
+- FIX: `supabase/migrations/065_support_conversations_language_vietnamese.sql` - forward-only,
+  additive, idempotent: pre-flight (table must exist; no NULL / out-of-vocabulary row, nothing
+  changed on failure) -> re-assert `TEXT NOT NULL DEFAULT 'en'` -> drop + re-add
+  `support_conversations_language_check` with `('en','es','pt','fr','ar','zh','vi')` -> refresh
+  the column COMMENT -> self-check INSIDE the transaction that asserts the column shape, all
+  seven values, no NULL branch, an unchanged row count (transaction-local snapshot) and the four
+  UNRELATED constraints (category/status/context/unread) still present with their values.
+  No INSERT/UPDATE/DELETE, no other table. DDL is transactional and the DROP takes ACCESS
+  EXCLUSIVE, so there is no window in which the constraint is missing.
+- AFTER APPLY the native vocabulary equals `telegram_support_conversations.language` (063) and
+  `users.preferred_language` (062).
+- FOUND WHILE AUDITING (NOT fixed - separate decision): `telegram_marketing_posts.locale` and
+  `telegram_marketing_subscriptions.locale` accept only `en/pt/ar` (038) while `/subscribe`
+  writes the SUPPORT language raw (`TelegramSupportService` -> `marketing.subscribe({ locale:
+  lang })` -> `MarketingStore.subscribe` stores it unnormalized). A vi/es/fr/zh customer therefore
+  gets `subscribeUnavailable` (the 23514 is caught) instead of opting in. The correct fix is at
+  the boundary (`MarketingContent.normalizeLocale` already maps to en/pt/ar) or its own
+  migration - NOT in 065, because the marketing CONTENT only exists in en/pt/ar.
+- TESTS: `tests/support_conversations_language_vietnamese.test.js` (16). The allowed values are
+  PARSED OUT OF THE MIGRATIONS (last ADD CONSTRAINT wins) and a PostgREST-shaped double enforces
+  them, so truncating the chain at 064 reproduces the exact production failure (23514, 500, the
+  log line) and 065 makes the same HTTP request 201 with `language: 'vi'`. Also pinned: the six
+  previous languages still work, one thread per customer, unknown `de` -> `en`, no
+  data-modifying SQL, only the language constraint replaced, row count preserved, ordering.
+  10 of 16 fail with the migration removed (verified).
+- Migration-count/list pins updated: `tests/trading_assets.test.js` (63 -> 64, 065 asserted),
+  `tests/rebrand_audit.test.js` (63 -> 64), `tests/inapp_support_primary.test.js` (the post-061
+  list now includes 065).
+- `npm test` = 4697 tests, 4696 pass, 0 fail, 1 pre-existing Chromium skip. Migration 065 is
+  NOT applied to any database (no psql, Docker daemon or DB credential here), NOT committed and
+  NOT deployed.
+
+
+## 065 hardening - exact definition comparison in the self-check (2026-11-30, same change set)
+- Replaced the substring probes (`NOT LIKE '%deposit%'`, ...) in 065's self-check with a
+  COMPLETE-definition comparison. `mig065_expected` (transaction-local, `ON COMMIT DROP`)
+  declares the same column names/types/defaults and the same CHECK text 059 used for
+  category/status/context/unread, plus this migration's seven-value language CHECK; all
+  five are then compared to the live table with
+  `pg_get_constraintdef(...) IS DISTINCT FROM ...`. Both sides are rendered by the same
+  server, so the comparison is exact without pinning one PostgreSQL version's
+  parenthesisation/casts - a hard-coded expected string would turn a formatting
+  difference into a blocked deploy.
+- The language vocabulary additionally compares the ORDERED list of quoted literals
+  extracted from the live definition against exactly ['en','es','pt','fr','ar','zh','vi']
+  and reports the values it found, so an ADDED language (the dangerous direction for a
+  "widen by one" change) is rejected, not only a missing one.
+- Deliberate pin: the four unrelated definitions track 059 as written. A future
+  migration that intentionally changes one must update `mig065_expected` in the same
+  change - that keeps re-applying 065 a no-op and makes the edit visible in review.
+- Tests: `tests/support_conversations_language_vietnamese.test.js` is now 20 tests (was
+  16). Added: no-substring/completeness pins (harness declared with the right column
+  types, `IS DISTINCT FROM` over complete definitions, placeholders that print both
+  definitions), a harness-mirrors-059 pin (the four bodies must equal 059's after
+  whitespace normalisation; language differs by exactly 'vi'), the exact-value pin, and
+  a DB-free mirror matrix for the value rule (added / missing / duplicate / case /
+  no-literal rejected; legacy deparse style accepted; an inverted operator is invisible
+  to the value rule and caught by the definition comparison).
+- Still forward-only, single-transaction, data-preserving: no INSERT/UPDATE/DELETE, the
+  only ALTERs target `public.support_conversations` (4) and the temp harness (1), and
+  the row count is proven unchanged.
+- NOT executed against any database (no psql, no Docker daemon, no DB credential);
+  NOT committed, NOT applied.
+
+## Migration 065 - SQLSTATE 42601 fixed, plus a real SQL syntax gate (2026-11-30)
+
+- WHAT BROKE IN PRODUCTION: 065 failed with `ERROR: 42601: syntax error at or near
+  "("` at `CREATE TEMP TABLE mig065_expected ON COMMIT DROP (`. The grammar allows
+  `ON COMMIT` BEFORE the column list only in the `CREATE TABLE ... AS` form; with a
+  parenthesised column list it must come AFTER the `)`. The row-count snapshot
+  (`... ON COMMIT DROP AS SELECT ...`) was always correct, which is exactly why the
+  mistake read as consistent when reviewing the file.
+- FIX: `CREATE TEMP TABLE mig065_expected ( ... ) ON COMMIT DROP;` with a comment
+  above it so nobody reorders it again. Nothing else changed: one BEGIN/COMMIT, the
+  same drop+add of the language CHECK, the same compiled harness, the same
+  self-checks, and no INSERT/UPDATE/DELETE anywhere.
+- VALIDATED WITH THE REAL PARSER: `pg-query-emscripten` (libpg_query 16.1, the
+  actual PostgreSQL grammar) parses the whole file, and the real PL/pgSQL parser
+  parses all four DO bodies. `node scripts/validate-migrations-syntax.js` does this
+  for every migration: 63 files + 107 DO blocks parse in ~10 s.
+- NEW GATE (optional dependency, deliberately NOT in package.json):
+  `scripts/validate-migrations-syntax.js` + `tests/migration_sql_syntax.test.js`.
+  Install locally with `npm i --no-save --no-package-lock pg-query-emscripten`;
+  without it those tests SKIP and the zero-dependency clause-order test still runs in
+  CI. TRAP: that WASM build degrades after ~7 parse calls in one process ("offset is
+  out of bounds" / "is not a function"), so the script parses ONE FILE PER CHILD
+  PROCESS and gives each DO block a fresh instance. Do not "simplify" it into a
+  single in-process loop.
+- ALWAYS-ON REGRESSION PIN (no dependency): `every CREATE TEMP TABLE in 065 uses
+  legal clause order` rejects the historical string, requires `) ON COMMIT DROP;`,
+  accepts the legitimate CTAS placement, and counts the two temp tables in the
+  EXECUTABLE text (comment lines mention the illegal form while explaining it, which
+  is how the first version of this test failed on its own comment).
+  Negative control: reintroducing the bug fails three tests at once - the grammar
+  gate, the complete-definition pin and the clause-order pin.
+- PRE-EXISTING DEFECT FOUND BY THE SCAN (not touched):
+  `supabase/migrations/019_meta_event_claims.sql` line 19 is ` no` with no `--`
+  prefix - a comment continuation lost its marker, so that line is parsed as SQL and
+  the file cannot parse. It is allow-listed with its reason in the script, so the gate
+  stays green, and the entry is reported as STALE if the file is ever fixed. Decision
+  needed: the migration is already applied, so the minimal `-- no` edit is
+  documentation-only, but rewriting an applied migration is a policy call.
+- VERIFICATION: `npm test` = 4705 tests, 4704 pass, 0 fail, 1 skipped (the
+  pre-existing puppeteer skip). Nothing executed against a database, nothing
+  committed, pushed or deployed.
+
+## Two-way translation in native (in-app) support (2026-11-30, NOT deployed)
+
+- ROOT CAUSE (diagnosed first, then fixed): the in-app support bridge had NO
+  translator at all. `services/SupportInboxBridge.js` and `services/NativeSupport.js`
+  never referenced one; `supportTranslator` was only injected into
+  `createTelegramSupportBot` (server.js), so a Vietnamese customer's message reached
+  the Telegram operator verbatim and the operator's English `/kxreply` reached the
+  customer verbatim. `lastAction=kxreply` was the tell: that command exists ONLY in
+  the bridge (the Telegram-customer path uses `/reply`). `repliesSent=0` was expected,
+  not a failure - the bridge sends through its own transport, not `sendOutbound`.
+- A. CUSTOMER -> OPERATOR: `createSupportInboxBridge({ translate })` receives the SAME
+  translator the bot uses. `notifyConversation` calls `translateForOperator()` (new,
+  never throws) BEFORE the send, and `formatCustomerNotification` prints the ORIGINAL
+  first, labelled `Original message (<language>):`, then `English translation:` (or
+  `English translation: unavailable - ...`). The labels are the pre-existing operator
+  strings from `services/telegram-i18n.js` (tOperator), so the in-app notice now reads
+  exactly like the Telegram-customer one. English conversations are byte-identical to
+  before (no extra lines, no provider call). A translation failure only changes the
+  content of the notice - never whether it is delivered.
+- B. OPERATOR -> CUSTOMER: `createNativeSupportService({ translateReply })` takes an
+  optional callback (server.js passes `supportTranslator.fromEnglish`).
+  `localizeAgentReply()` sits inside `deliverAgentReply`, so BOTH operator surfaces -
+  the dashboard (`sendAgentMessage`) and Telegram (`sendChannelReply`) - translate in
+  ONE place. The customer receives the localized text; the operator's own English is
+  preserved in the audit row (`support_actions.detail.originalBody`, plus `translated`,
+  `language`, `translationReason`). On any failure the English text is delivered and
+  `translated:false` + `reason` are returned. A wrong-script output (e.g. Latin for
+  Arabic) is rejected as `wrong-language`.
+- CONFIRMATION: the `/kxreply` acknowledgement now distinguishes the three cases:
+  `(translated to Vietnamese)` / `in ENGLISH - translation was unavailable
+  (<reason>). The customer may not understand it.` / plain (English conversation).
+- OBSERVABILITY (the reason the original defect stayed invisible): the bridge keeps
+  COUNT-ONLY stats and exposes them in `describe()`; the bot's admin status now returns
+  them under `inbox.translation` (`wired`, `notifications`, `translated`, `failed`,
+  `lastTranslationReason`). No message text, no chat id, no key.
+- PRESERVED: English behaviour, message ids + `client_message_id` dedupe, human
+  takeover (`ai_paused`/`assigned`/unread), `notify` hooks, and every financial value.
+  The reply direction inherits the translator's existing guards (safety denylist,
+  script check, numeric/URL fidelity) because `fromEnglish` runs with validate=true.
+  No second provider, no duplicated rules, no new env var, no schema change.
+- KNOWN LIMITATION (pre-existing translator behaviour, NOT introduced here): a
+  customer-facing translation that ASSERTS a payment outcome ("your deposit has been
+  credited", "your balance has been updated") is withheld by the language-aware
+  denylist, so the customer gets the operator's English and the operator is told why.
+  Operators should phrase status updates neutrally ("we are checking your ..."),
+  which is what the tests use. The pt/ar/vi denylist remains a supplement, not parity.
+- TESTS: NEW `tests/support_two_way_translation.test.js` (20: notice with original +
+  translation, English untouched, unavailable and throwing providers, the three
+  confirmations, Telegram reply, dashboard reply, wrong script, amounts/ids/URLs, dedupe,
+  human takeover, end-to-end, wiring, telemetry - the last two run the REAL
+  SupportTranslator, including a fidelity case that changes $50 to $500 and must be
+  refused). Updated: `tests/support_telegram_bridge.test.js` 2 (English notice has no
+  translation scaffolding), new 2b (Vietnamese notice), 18 (translator injected), 19
+  (no ANSWERING model; translation is injected and optional) and
+  `tests/native_support.test.js` 19 (the service is built WITH `translateReply`).
+  `npm test` = 4726 tests, 4725 pass, 0 fail, 1 skipped (pre-existing puppeteer skip).
+- Not committed, not pushed, not deployed. No environment or database change.
+
+## Privacy gate before external translation (2026-11-30, NOT deployed)
+
+- PROBLEM (raised in review): the two-way translation added for in-app support sent the
+  customer's message to the translation provider (DeepSeek) with NO secret screening.
+  A customer pasting a password, seed phrase or private key into the widget would have
+  handed it to a third party.
+- FIX, REUSED NOT REINVENTED: `SupportInboxBridge.translateForOperator()` now calls
+  `SupportGuidelines.containsLikelySecret(text)` - the SAME detector the AI answer layer
+  already applies before sending anything to a model (its `classify()` guard) - BEFORE
+  `supportTranslator.toEnglish()`. One rule set decides what counts as a credential
+  everywhere; the bridge carries no regex of its own (pinned by a test).
+  * On a hit: no provider call, `reason: 'withheld-secret'`, the ORIGINAL still reaches
+    the operator verbatim, and the notice says
+    "English translation: withheld for security - the message appears to contain a
+    password, key or seed phrase. The original is shown above."
+    (operator string `notifyTranslationWithheld`, English-only like the rest of
+    OPERATOR_STRINGS).
+  * Nothing is logged: withholding is a normal outcome, not an error. `describe()` gains
+    a `withheld` COUNTER and reuses the fixed `lastTranslationReason` code - no match
+    kind, no text, no chat id.
+  * The message, the notification and the thread are untouched: this only decides
+    whether the provider is called.
+  * Order matters: the English short-circuit and the "no translator configured" path run
+    FIRST, so a disabled translator still reports `unavailable` (never a false
+    "withheld"), which is the pre-existing fallback.
+- TWO PRECISION FIXES the task exposed (both in `SECRET_VALUE_PATTERNS`, so the AI path
+  benefits too):
+  1. `api_key_value` allowed only alphanumerics after the prefix, so a SEGMENTED key
+     (`sk_live_...`, `sk-proj-...`, `api_key_...`) matched only its first segment and
+     slipped through. The value class now includes the hyphen and underscore.
+  2. Added `assigned_secret_multilingual`: the same "label + separator + value" rule for
+     the platform's other support languages (vi/pt/es/fr/ar/zh, written as unicode
+     escapes so the file stays ASCII). Punctuation-anchored on purpose (ascii colon,
+     fullwidth colon, equals only) - no copula guessing, because "minha senha esta
+     bloqueada" is an ordinary sentence.
+     Deliberate limit: a credential stated with a copula inside a non-English sentence
+     ("mat khau cua toi la X") is NOT caught by the label rule; the structural patterns
+     (64-hex keys, seed phrases, vendor key prefixes, bot tokens) are language-blind and
+     do catch those. Recorded, not silently accepted.
+- FALSE POSITIVES: measured against ordinary support messages in en/pt/es/vi (password
+  mentions without a value, long sentences, withdrawal/deposit questions) - none are
+  withheld. A withheld message still reaches the operator, so the cost of a false
+  positive is a missing translation, never a lost message.
+- TESTS: `tests/support_two_way_translation.test.js` 20 -> 29. New: password, seed
+  phrase, private key, segmented api key, labelled credential in six languages, the
+  ordinary-message matrix (must still translate), no secret in logs/telemetry, the
+  translation-disabled fallback, and the reuse pin (no second regex set in the bridge).
+- `npm test` = 4735 tests, 4734 pass, 0 fail, 1 pre-existing skip. No money file, no
+  migration and no environment variable touched; 065 is unmodified (sha256 f88867c5...).
+
+## Translation privacy disclosure + operator guide (2026-11-30, documentation phase, NOT deployed)
+
+- PRIVACY POLICY (`public/privacy-policy.html`): added a sharing-list bullet
+  ("Translation provider: ... see section 3.1") and a new subsection
+  "3.1 Support Conversations and Translation" stating, in that order: that a non-English
+  support conversation may be processed by a third-party translation service so support
+  personnel can understand it; that only the message TEXT is sent (not the account
+  profile, identity-verification records, balances, trading history, deposit or
+  withdrawal records); that messages screened as possibly containing credentials or
+  secrets (password, private key, wallet seed phrase, API key) are NOT sent and are
+  handled without translation; that the original message is kept in the support
+  conversation and stays available to authorized personnel whether or not a translation
+  exists; and that translation depends on the configured settings.
+  DELIBERATELY ABSENT (do not add without legal input): legal basis, retention period,
+  data residency, provider deletion guarantee, transfer safeguards, certifications, and
+  the provider's name. The page stays ASCII-only; the "Last Updated" date was NOT changed
+  (that is a legal decision - `tests/branding_legal_audit.test.js` pins it, so a new date
+  must move the pin in the same change).
+- OPERATOR GUIDE (`docs/native-support.md` section 8): what a "withheld for security"
+  notice means (screening matched a credential shape, the message never went to the
+  provider, it is not an outage so retrying will not help), what to do instead (read the
+  original, reply in the customer's language or in short simple English and ask for a
+  restatement WITHOUT the credential), never ask for a password/private key/seed
+  phrase/one-time code/API key/card number, and use neutral payment wording ("we are
+  checking your deposit") when translation was restricted.
+- PROVIDER-ERROR LOGGING (residual risk, measured, NOT changed here):
+  `HttpLLMProvider` scrubs the API key but passes a provider-supplied error message
+  through verbatim, and `SupportTranslator.translate()`'s catch logs
+  `'translation failed: ' + error.message`. Demonstrated with a fake provider that echoes
+  the request: `translation failed: Invalid request: text "my password is Hunter2xyz"
+  rejected` - i.e. an echoing provider WOULD put customer text (even a credential) into
+  the web log, and the inline comment "the message itself is not logged" is only true of
+  our own strings. Real providers are not known to echo request text, so severity is Low
+  and the path is shared with the bot, but the fix is 3 lines and reuses an existing
+  helper (`SupportGuidelines.redactSecrets` + a length cap) at that ONE catch. Recommended,
+  awaiting approval - not applied in this documentation pass.
+- TESTS: NEW `tests/privacy_translation_disclosure.test.js` (8) pins the five required
+  facts, the absence of invented legal claims/vendor names in section 3.1, the sharing
+  bullet, ASCII-only policy text, the operator guide's four rules, and that no code path
+  or migration changed. `npm test` = 4743 tests, 4742 pass, 0 fail, 1 pre-existing skip.
+- Migration 065 untouched (sha256 f88867c5..., single copy) and NOT executed.
+
+## Translation provider-error logging hardened (2026-11-30, NOT deployed) - closes the open item above
+
+- APPLIED the minimal change that the previous entry recommended.
+  `services/support/SupportTranslator.js` no longer logs a provider-generated message.
+  * NEW module helper `describeError(error, sourceText)`: sanitised error NAME (only a
+    safe identifier matches `SAFE_ERROR_NAME`, anything else becomes `Error`) plus the
+    message passed through the EXISTING `SupportGuidelines.redactSecrets()`, whitespace
+    collapsed and capped at `MAX_ERROR_DETAIL` (200).
+  * NEW `scrubEcho(detail, sourceText)`: a provider that echoes the REQUEST is the
+    realistic leak (not just a credential shape), so any run of >= `MIN_ECHO_RUN` (16)
+    characters that also occurs in the text we sent is replaced with `[redacted]`.
+    Without it, `'provider said: <customer sentence>'` would still have written the
+    sentence to the log - caught by the new suite (test 6 failed first).
+  * Both provider-error sites use it: `translation failed:` (with the request text) and
+    `provider could not be constructed:` (no request text). The return contract
+    `{ ok: false, text: '', reason: 'provider-error' }` is unchanged.
+  * `warn()` is now contained in try/catch: a logger that throws can no longer turn a
+    soft fallback into an exception (test 5 also proves a withheld/`unsafe` result is
+    still returned as data when the logger throws).
+  * No new provider, env var, dependency or logging framework.
+- BEHAVIOUR PRESERVED: both channels run through this module - Telegram
+  (`fromEnglish`) and the in-app operator notice (`toEnglish`) - and test 6 drives the
+  REAL `NativeSupport.sendChannelReply` with the REAL translator to prove the operator
+  text is still delivered when the provider fails.
+- The AI answer layer needed nothing: neither of its provider catch blocks logs the
+  provider message (`SupportAIService.js` catches produce a fallback only), so the
+  translator was the only log site.
+- TESTS: NEW `tests/support_translation_error_logging.test.js` (7): password never
+  logged, api/private-key shapes sanitised, 5000-char error truncated to 200, ordinary
+  diagnostics preserved, logger-throws cannot interrupt the fallback, both channels
+  unchanged end to end, and structural pins (no `warn(... error.message`).
+  Focused translator suites 89/89; two-way translation 29/29; `npm test` = 4750 tests,
+  4749 pass, 0 fail, 1 pre-existing skip.
+- Untouched: migration 065 (sha256 f88867c5...), the privacy policy and its date, all
+  financial/worker/payment code, and every environment variable.
+
+## Final translation log-safety + dedupe-before-translate (2026-11-30, NOT deployed)
+
+- Closes the two Medium findings from the read-only audit.
+  1. `services/SupportInboxBridge.js` no longer logs `error.message` when the injected
+     translator throws. It logs a FIXED reason code plus a whitelisted error name:
+     `[SupportBridge] translation failed (reason=error, name=<safe name>)`. A new
+     module-local `safeErrorName()` (identical whitelist regex to the translator's)
+     replaces anything that is not a plain identifier with `Error`, so a hostile
+     `error.name` cannot inject text either. No cross-module import: the bridge still
+     owns no provider and no translation rule.
+  2. `services/NativeSupport.js` no longer logs `err.message` in the reply-translation
+     catch; it logs `reply translation failed (reason=error)` through the existing
+     `logOnce` (so it is also emitted once per process).
+  Both catches are unreachable with the shipped translator (which never throws), which
+  is why they were defence-in-depth only; they now match the hardening applied to
+  `SupportTranslator` and can never write customer text or a credential.
+- DEDUPE NOW RUNS BEFORE TRANSLATION (`deliverAgentReply`): new
+  `findExistingMessage(conversationId, clientMessageId)` probes `support_messages`
+  before `localizeAgentReply()`. On a hit it returns exactly the response the
+  post-insert duplicate path returns (`{ ok: true, duplicate: true, conversationId,
+  message }`) - no audit row, no notification, no counter change - so idempotency,
+  audit records and delivery behaviour are unchanged; only the wasted provider call on
+  a retry disappears. The unique index remains the authority: two concurrent copies can
+  both miss the probe and one still gets `duplicate` from `insertMessage`. A probe
+  error is swallowed on purpose (the insert reports the real failure).
+  Verified: first delivery translates once, retry calls the provider 0 times, exactly
+  one stored message, one audit row, one notification; a reply without a
+  clientMessageId is unaffected.
+- OPERATOR GUIDE (`docs/native-support.md` section 8): "When translation is configured,
+  an agent's reply is delivered to the customer in the conversation's language" ->
+  "When a translation is available, an agent's reply is delivered in the customer's
+  language; when it is not, the customer receives the agent's English text and the
+  agent is told why." The old sentence implied a guarantee that the code does not make.
+- TESTS: NEW `tests/support_translation_log_safety.test.js` (6, behavioural): a
+  throwing collaborator carrying a fake password, API key and 64-hex private key
+  produces NO such value (and no message text) in the captured logs, while the
+  notification / the agent reply are still delivered; a hostile error name is
+  neutralised; dedupe-before-translation proven by provider call counting; structural
+  pins that the raw-message concatenations are gone and the probe precedes the
+  translation call.
+- Focused support suites 200/200; `npm test` = 4756 tests, 4755 pass, 0 fail,
+  1 pre-existing skip.
+- Unchanged: financial/trading logic, environment variables, database state, migration
+  065, the privacy policy, every existing uncommitted file.
+
+## Customer-lookup logging closed (2026-11-30, NOT deployed)
+
+- Last remaining raw-error log in the support bridge. `customerFor()`'s catch used to
+  log `error.message`; a PostgREST/DB error is untrusted (its `details`/`hint` can echo
+  a row, and a test double or a future driver may put request values in the message), so
+  it now logs `[SupportBridge] customer lookup failed (reason=error, name=<safe name>)`
+  using the SAME `safeErrorName()` whitelist as the translation catch.
+  Behaviour is untouched: the catch still returns `null`, so the notice still goes out
+  with `(no name)` / `(no email)`, translation still runs, and a lookup failure can never
+  fail the notification or the customer request.
+- TESTS: `tests/support_translation_log_safety.test.js` 6 -> 8. New: a lookup error
+  carrying a fake password, `sk_live_` key, 64-hex private key AND a hostile `error.name`
+  produces exactly `customer lookup failed (reason=error, name=Error)` - no secret, no
+  message text, while the notice is delivered with the fallback identity and the
+  translation intact; and a plain lookup error (`connect ECONNREFUSED ...`) neither
+  throws nor prints the raw message or the host it carried. The file's structural pin
+  now also asserts the lookup line uses `safeErrorName` and no `error.message`.
+- REMAINING `error.message` USES, reviewed and deliberately NOT changed (all outside the
+  translation/lookup catches): `SupportInboxBridge` notify/advisory/command catches
+  (transport + DB errors), `NativeSupport` `logOnce(... err.message)` for DB/notify
+  failures, and `TelegramSupportService` logging, which already passes every error
+  through its `scrub()` token scrubber. Structurally safe because `NativeSupport.run()`
+  builds its Error from `res.error.message || res.error.code` ONLY - PostgREST's
+  `details`/`hint`, which is where row values would appear, never reaches a log.
+- `npm test` = 4758 tests, 4757 pass, 0 fail, 1 pre-existing skip.
+- Untouched: financial/trading/payment/KYC code, environment variables, database state,
+  migration 065, the privacy policy and every earlier uncommitted file.

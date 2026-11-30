@@ -440,11 +440,15 @@ test('18. the customer route surface is authenticated and the admin surface is a
     });
 });
 
-test('19. the in-app messenger is constructed without any AI collaborator', () => {
+test('19. the in-app messenger is constructed without an AI collaborator, but WITH reply translation', () => {
     const block = SERVER.slice(SERVER.indexOf('nativeSupport = nativeSupportEnabled'), SERVER.indexOf('if (nativeSupport) {'));
     assert.doesNotMatch(block, /\\bai:/, 'no AI service is passed to the in-app messenger');
     assert.doesNotMatch(block, /composeAiReply|SupportConversationEngine/);
     assert.match(block, /notifyAdmins: async/, 'the agents are still notified');
+    // An agent's reply is RENDERED in the customer's language by the SAME translator
+    // the Telegram bot uses. It is a text transform, not an answering collaborator.
+    assert.match(block, /translateReply:/, 'reply translation is injected');
+    assert.match(block, /supportTranslator\.fromEnglish\(text, language\)/);
 });
 
 test('20. migration 060 is additive, idempotent and cannot delete history', () => {

@@ -1541,6 +1541,13 @@ function createTelegramSupportBot({ config, store, transport, logger, deduper, t
       // it. Booleans/name only - never an API key or any configuration value.
       supportAIEnabled: Boolean(ai),
       aiProvider: ai && typeof ai.providerName === 'function' ? ai.providerName() : null,
+      // In-app <-> Telegram bridge: destination, tracked notifications and the
+      // translation counters (counts and reason codes only - no content, no key).
+      // Without this the bridge's translation activity was invisible in the status
+      // route, which is part of why a silent fallback went unnoticed.
+      inbox: supportInbox && typeof supportInbox.describe === 'function'
+        ? supportInbox.describe()
+        : null,
       // Multilingual support: the accepted set, and whether a translation provider
       // is wired in. Booleans/names/counts only - never an API key.
       languagesSupported: TELEGRAM_LANGUAGES.slice(),
