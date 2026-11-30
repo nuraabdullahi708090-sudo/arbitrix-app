@@ -161,7 +161,7 @@ test('8. exactly one module owns the domain; no other runtime file hard-codes it
         return /https?:\/\/[^'"\s]*kalderix\.co|kalderix\.co\//.test(code);
     });
     assert.deepStrictEqual(offenders, [],
-        'a runtime module references the domain that does not serve the application yet');
+        'a runtime module other than services/OriginPolicy.js hard-codes the public domain');
 });
 
 test('9. the support bot names the right website in all six locales', () => {

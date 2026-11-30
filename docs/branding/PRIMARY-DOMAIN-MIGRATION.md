@@ -9,7 +9,8 @@ checklist for the controlled migration.
 | Concern | Before | After |
 | --- | --- | --- |
 | Public origin | `PUBLIC_ORIGIN` adopted verbatim (unvalidated) -> `https` `BASE_URL` -> `https://arbitrix.pro` | `services/OriginPolicy.js`: `PUBLIC_ORIGIN` -> `BASE_URL` -> `https://kalderix.co`, each value **validated**; malformed values rejected and reported |
-| CORS | `ALLOWED_ORIGINS` or `[BRAND.origin]`; `true` (any origin) in dev | `ALLOWED_ORIGINS` **validated entry by entry** against the hosts this app serves; never `*` in production; unknown origins rejected |
+| CORS | `ALLOWED_ORIGINS` or `[BRAND.origin]`; `true` (any origin) in dev | `ALLOWED_ORIGINS` **validated entry by entry** against the hosts this app serves; never `*` in production; unknown origins rejected. The built-in set **always** contains the canonical pair, and a resolved list that omits the origin this deployment serves is **warned about** at boot |
+| Templated page serving | `res.sendFile` per route; any spelling of the path returned the raw file | one allowlisted middleware that **decodes and normalises** the request path first, so `/%69ndex.html`, `/index%2Ehtml`, `/partners/../index.html` and `/partners%2f..%2findex.html` are rendered like the canonical route - no path can serve HTML containing a literal `{{CANONICAL_ORIGIN}}` |
 | `BASE_URL` | `process.env.BASE_URL \|\| 'http://localhost:8080'` even in production | validated; in production falls back to the public origin, never localhost |
 | Payment callback | `Q8QPAY_CALLBACK_URL \|\| ${BASE_URL}/api/webhook/q8qpay` | validated endpoint (`https`, exact path); wrong path -> canonical default; legacy host honoured + **warned** |
 | `robots.txt` / `sitemap.xml` | fell through to the SPA shell (200 + HTML) | generated from the canonical origin with the right content types |
@@ -83,6 +84,21 @@ gate protects.
 **Do not apply these settings as part of the code review.** They are applied in the
 agreed migration window.
 
+### Production vs development origin requirements
+
+- **Production MUST keep at least one valid HTTPS origin configured**: `PUBLIC_ORIGIN`
+  (preferred) and/or `BASE_URL`. With neither set the process **refuses to start**
+  (`productionGuard.js`: "PUBLIC_ORIGIN (preferred) or BASE_URL is required in
+  production but neither was set"). If only `BASE_URL` is set it is used, and must be
+  an absolute `https` origin - a relative value or `http://localhost` is rejected and
+  the canonical origin is used instead.
+- Set **both** when you can: `PUBLIC_ORIGIN` drives canonical tags, bot replies and the
+  payment callback; `BASE_URL` drives password-reset links, the Paymento return/IPN
+  URLs and the post-payment redirects.
+- **Development** is different on purpose: with neither variable set the app runs on
+  `http://localhost:8080` and the CORS allowlist is open (`origin: true`). Unsetting
+  both is therefore a **development-only** convenience, never a production state.
+
 ## 4. Q8QPay: the exact external step
 
 The signed webhook is the only place where a stale host silently loses money.
@@ -117,7 +133,7 @@ depends on the raw bytes reaching *our* handler.
 | Scope | Rollback |
 | --- | --- |
 | Code | `git revert <commit>` (nothing below depends on new DB objects) |
-| Origin / links | unset `PUBLIC_ORIGIN`, set `BASE_URL=https://arbitrix.pro` (or unset both) - every generated link returns to the legacy host; the `[Origin]` line will say `legacy:true` |
+| Origin / links | set `BASE_URL=https://arbitrix.pro` and either set `PUBLIC_ORIGIN=https://arbitrix.pro` or leave `PUBLIC_ORIGIN` unset (then `BASE_URL` is used) - every generated link returns to the legacy host; the `[Origin]` line will say `legacy:true`. **Never unset both in production:** the startup guard refuses to boot without a public origin, so an empty pair is an outage, not a rollback. Unsetting both remains valid in development only |
 | CORS | unset `ALLOWED_ORIGINS`, or set it to the legacy pair |
 | Payment callback | set `Q8QPAY_CALLBACK_URL=https://arbitrix.pro/api/webhook/q8qpay` and keep the legacy dashboard entry registered |
 | SEO files | they follow the origin, so nothing to roll back |

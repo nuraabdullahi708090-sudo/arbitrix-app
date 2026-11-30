@@ -247,7 +247,20 @@ test('the canonical domain is kalderix.co and the legacy host stays compatible',
   // and referral links point at it, and it must not 404 during the transition.
   assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'), 'arbitrix.pro is a legacy host');
   assert.ok(BRAND.legacyDomains.includes('www.arbitrix.pro'), 'www.arbitrix.pro is a legacy host');
-  assert.ok(INDEX.includes('arbitrix.pro'), 'the legacy host is still referenced (documented)');
+
+  // The page may still NAME the legacy host (a comment, or a value that is
+  // rebased at render time), but it must never SEND a visitor to it: no absolute
+  // legacy URL may survive in the shipped HTML. Comment markers are stripped
+  // first, because `includes('arbitrix.pro')` also matches prose and would pass
+  // on a comment alone - which is exactly how this assertion used to be
+  // vacuous.
+  const html = INDEX
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, ' ');
+  assert.ok(!/https?:\/\/(www\.)?arbitrix\.pro/i.test(html),
+    'public/index.html must not contain an absolute legacy URL');
+  assert.ok(html.length > 100000, 'the comment strip must not empty the page');
 });
 
 test('the Telegram identities are untouched', () => {

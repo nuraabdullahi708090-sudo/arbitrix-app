@@ -1136,8 +1136,18 @@ console.log('[Origin] ' + JSON.stringify({
   corsSource: allowedOriginsPolicy.source,
   corsWildcard: allowedOrigins === true,
   corsOrigins: allowedOrigins === true ? '*' : allowedOrigins,
+  corsMissingOrigin: allowedOriginsPolicy.missingOrigin === true,
   corsRejected: allowedOriginsPolicy.rejected
 }));
+if (allowedOrigins !== true && allowedOriginsPolicy.missingOrigin) {
+  // A stale ALLOWED_ORIGINS (the .env.example used to ship the legacy pair) keeps
+  // the new domain out of the allowlist: pages render, but cross-origin calls
+  // from the origin we serve are refused. The app cannot fix the operator's
+  // explicit choice, so it must at least say so out loud.
+  console.warn('[Origin] WARNING: the public origin ' + PUBLIC_ORIGIN + ' is NOT in the CORS ' +
+    'allowlist (' + allowedOrigins.join(', ') + '). Browser calls from this origin will be ' +
+    'refused. Add it to ALLOWED_ORIGINS, or unset ALLOWED_ORIGINS to use the built-in set.');
+}
 if (BRAND.originPolicy.legacy) {
   console.warn('[Origin] WARNING: the effective public origin is the LEGACY host ' +
     PUBLIC_ORIGIN + ' (from ' + BRAND.originPolicy.source + '). Newly generated customer ' +

@@ -51,6 +51,8 @@ const CANONICAL_HOST = 'kalderix.co';
  */
 const LEGACY_ORIGINS = Object.freeze(['https://arbitrix.pro', 'https://www.arbitrix.pro']);
 const LEGACY_HOSTS = Object.freeze(['arbitrix.pro', 'www.arbitrix.pro']);
+/** The pre-migration domain LABEL, used by rebaseLegacyOrigin()'s fast bail-out. */
+const LEGACY_LABEL = 'arbitrix.pro';
 
 /** The www host of the canonical domain (redirected to the apex when enabled). */
 const WWW_CANONICAL_HOST = 'www.' + CANONICAL_HOST;
@@ -215,9 +217,17 @@ function resolveOriginPolicy(env, options) {
  *   transition is over).
  * - If the explicit list survives empty, the built-in set is used rather than
  *   falling open to `true`: a typo must never widen access.
+ * - The BUILT-IN set always contains the canonical pair (kalderix.co and its
+ *   www form) even when the process is still configured with a legacy origin.
+ *   It used to be derived from the ACTIVE origin only, so a deploy left on
+ *   arbitrix.pro silently dropped the new domain out of the allowlist.
+ * - `missingOrigin` reports when the resolved array does not contain `origin`,
+ *   i.e. the browser origin this deployment serves is itself not allowed. The
+ *   caller warns about it; it does not override the operator's choice.
  *
  * @returns {{origins: Array<string>|true, source: string,
- *            rejected: Array<{value: string, reason: string}>}}
+ *            rejected: Array<{value: string, reason: string}>,
+ *            missingOrigin: boolean}}
  */
 function resolveAllowedOrigins(env, options) {
   const e = env || {};
@@ -231,15 +241,22 @@ function resolveAllowedOrigins(env, options) {
     if (value && defaults.indexOf(value) === -1) defaults.push(value);
   };
   pushDefault(origin);
-  // The www host of whatever origin is active, then the legacy transition hosts.
+  // The www host of whatever origin is active.
   const active = parseOrigin(origin, { allowLocalhost: !production });
   if (active.ok && active.host === CANONICAL_HOST) pushDefault('https://' + WWW_CANONICAL_HOST);
+  // ALWAYS the canonical pair, even when this process still serves the legacy
+  // host: dropping kalderix.co here is how a half-migrated deployment makes the
+  // new domain's cross-origin calls fail while everything looks healthy.
+  pushDefault(CANONICAL_ORIGIN);
+  pushDefault('https://' + WWW_CANONICAL_HOST);
+  // The legacy transition hosts stay allowed so already-open tabs and links keep
+  // working; narrowing is an operator decision (see ALLOWED_ORIGINS).
   LEGACY_ORIGINS.forEach(pushDefault);
 
   const raw = asString(e.ALLOWED_ORIGINS).trim();
   if (!raw) {
-    if (!production) return { origins: true, source: 'development', rejected: rejected };
-    return { origins: defaults, source: 'default', rejected: rejected };
+    if (!production) return { origins: true, source: 'development', rejected: rejected, missingOrigin: false };
+    return { origins: defaults, source: 'default', rejected: rejected, missingOrigin: false };
   }
 
   const kept = [];
@@ -268,11 +285,20 @@ function resolveAllowedOrigins(env, options) {
     return {
       origins: production ? defaults : true,
       source: production ? 'default-after-rejection' : 'development-after-rejection',
-      rejected: rejected
+      rejected: rejected,
+      missingOrigin: false
     };
   }
 
-  return { origins: kept, source: 'ALLOWED_ORIGINS', rejected: rejected };
+  return {
+    origins: kept,
+    source: 'ALLOWED_ORIGINS',
+    rejected: rejected,
+    // The operator narrowed the list and left out the origin this deployment
+    // serves. Honoured (it is their explicit choice) but reported, so a stale
+    // legacy-only list cannot stay invisible.
+    missingOrigin: kept.indexOf(origin) === -1
+  };
 }
 
 /**
@@ -337,22 +363,33 @@ function resolveWebhookEndpoint(raw, options) {
  * ONE value, and makes it impossible for one passage to keep pointing at a retired
  * host. Pure and idempotent: a string with no legacy host is returned unchanged.
  *
+ * Matching is on HOSTNAME BOUNDARIES, never on a bare substring: a replacement
+ * that only looked for the label also rewrote hosts that merely contain it -
+ * 'myarbitrix.pro' became 'mykalderix.co', and 'arbitrix.pro.example.com' became
+ * 'kalderix.co.example.com', an attacker-controlled suffix.
+ *
  * @param {string} text
  * @param {string} [origin] canonical origin (defaults to CANONICAL_ORIGIN)
  * @returns {string}
  */
+const LEGACY_URL_RE = /(https?:\/\/)(www\.)?arbitrix\.pro(?![\w.-])/gi;
+const LEGACY_WWW_HOST_RE = /(?<![\w.-])www\.arbitrix\.pro(?![\w.-])/gi;
+const LEGACY_BARE_HOST_RE = /(?<![\w.-])arbitrix\.pro(?![\w.-])/gi;
+
 function rebaseLegacyOrigin(text, origin) {
   if (typeof text !== 'string') return text;
+  if (text.indexOf(LEGACY_LABEL) === -1) return text;
   const target = origin || CANONICAL_ORIGIN;
   const targetHost = String(target).replace(/^https?:\/\//i, '');
-  let out = text;
-  for (const host of LEGACY_HOSTS) {
-    if (out.indexOf(host) === -1) continue;
-    out = out.split('https://' + host).join(target);
-    out = out.split('http://' + host).join(target);
-    out = out.split(host).join(targetHost);
-  }
-  return out;
+  // Absolute URL first (it carries the scheme), then a bare 'www.' host, then a
+  // bare host. Each step only matches whole labels, so a lookalike domain is
+  // left untouched and reported by review rather than silently rewritten.
+  return text
+    .replace(LEGACY_URL_RE, (match, scheme, www) => (www
+      ? target.replace(/^(https?:\/\/)/i, '$1www.')
+      : target))
+    .replace(LEGACY_WWW_HOST_RE, 'www.' + targetHost)
+    .replace(LEGACY_BARE_HOST_RE, targetHost);
 }
 
 module.exports = {

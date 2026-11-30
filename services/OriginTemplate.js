@@ -209,6 +209,40 @@ function sendRenderedPage(renderer, req, res, file) {
 }
 
 /**
+ * Normalise a request path into the form the allowlist uses.
+ *
+ * `express.static` decodes percent escapes and collapses `.`/`..` segments, so a
+ * raw comparison against `req.path` would let `/%69ndex.html`, `/index%2Ehtml`,
+ * `/partners/../index.html` or `/partners%2f..%2findex.html` reach the
+ * UNRENDERED file - HTML containing a literal `{{CANONICAL_ORIGIN}}` in its
+ * canonical, og:url and support links. Decoding and normalising here makes the
+ * allowlist decision match what the static handler would actually read, so no
+ * alternate spelling of a templated URL can bypass the renderer.
+ *
+ * A path that cannot be decoded is refused (returns null) rather than guessed
+ * at: the request falls through to the next layer, which answers 400/404, and
+ * it can never reach a template that way.
+ *
+ * @param {string} rawPath request pathname (no query string)
+ * @returns {string|null} the normalised path, or null when it is unusable
+ */
+function normaliseRequestPath(rawPath) {
+  const raw = String(rawPath == null ? '' : rawPath);
+  if (!raw) return null;
+  let decoded;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch (e) {
+    return null;
+  }
+  // A NUL byte cannot be part of a real file name and truncates paths in some
+  // runtimes; refuse it instead of normalising around it.
+  if (decoded.indexOf('\u0000') !== -1) return null;
+  const normalised = path.posix.normalize(decoded);
+  return normalised.charAt(0) === '/' ? normalised : '/' + normalised;
+}
+
+/**
  * Express middleware for the templated URLs.
  *
  * Registered BEFORE `express.static` so the `.html` twins and the directory index
@@ -218,9 +252,8 @@ function sendRenderedPage(renderer, req, res, file) {
 function createPageMiddleware(renderer) {
   return function templatedPages(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-    // `req.path` is the decoded pathname. The allowlist comparison is exact, so
-    // traversal attempts ('/../x', '/%2e%2e/x') simply never match.
-    const route = String(req.path || '');
+    const route = normaliseRequestPath(req.path);
+    if (!route) return next();
     const file = Object.prototype.hasOwnProperty.call(ROUTE_TO_FILE, route) ? ROUTE_TO_FILE[route] : null;
     if (!file) return next();
     if (sendRenderedPage(renderer, req, res, file)) return undefined;
@@ -235,6 +268,7 @@ module.exports = {
   escapeHtmlAttribute,
   renderPage,
   isTemplatedFile,
+  normaliseRequestPath,
   createPageRenderer,
   createPageMiddleware,
   sendRenderedPage

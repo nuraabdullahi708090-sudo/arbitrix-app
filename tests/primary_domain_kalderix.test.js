@@ -674,3 +674,301 @@ test('10a. the edited pages are still valid UTF-8 with no replacement characters
     assert.ok(Buffer.compare(Buffer.from(text, 'utf8'), buf) === 0, page + ' round-trips through UTF-8');
   }
 });
+
+/* ------------------------------------------------------------------ *
+ * 11. F1 - encoded / normalised paths can never bypass the renderer
+ *
+ * `express.static` decodes percent escapes and collapses dot segments, so a
+ * raw allowlist comparison let `/%69ndex.html` or `/partners/../index.html`
+ * reach the UNRENDERED file, whose canonical and og:url then read
+ * `{{CANONICAL_ORIGIN}}`. These tests execute the real middleware and the real
+ * static handler in the production order (page middleware -> static -> SPA).
+ * ------------------------------------------------------------------ */
+
+test('11a. the five reviewed spellings of a templated page are RENDERED, never served raw', async () => {
+  const app = await bootApp();
+  try {
+    const cases = [
+      ['/%69ndex.html', CANONICAL + '/', 'index.html'],
+      ['/%70artners.html', CANONICAL + '/partners', 'partners.html'],
+      ['/index%2Ehtml', CANONICAL + '/', 'index.html'],
+      ['/partners/../index.html', CANONICAL + '/', 'index.html'],
+      ['/partners%2f..%2findex.html', CANONICAL + '/', 'index.html']
+    ];
+    for (const [url, canonical, file] of cases) {
+      const res = await app.request(url);
+      assert.strictEqual(res.status, 200, url + ' must be served');
+      const body = await res.text();
+      assert.strictEqual(body.indexOf('CANONICAL_ORIGIN'), -1, url + ' must not ship the origin token');
+      assert.ok(body.indexOf('<link rel="canonical" href="' + canonical + '"') !== -1,
+        url + ' must render the canonical origin');
+      assert.notStrictEqual(body, read('public/' + file), url + ' must not be the raw file');
+      assert.strictEqual(body.indexOf('https://arbitrix.pro'), -1, url + ' must not advertise the legacy host');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('11b. EVERY templated page is rendered through a percent-encoded spelling', async () => {
+  const app = await bootApp();
+  try {
+    assert.ok(OriginTemplate.TEMPLATED_FILES.length >= 7, 'the allowlist is not empty');
+    for (const file of OriginTemplate.TEMPLATED_FILES) {
+      const encoded = '/%' + file.charCodeAt(0).toString(16).toUpperCase() + file.slice(1);
+      const res = await app.request(encoded);
+      const body = await res.text();
+      assert.strictEqual(res.status, 200, encoded + ' must be served');
+      assert.strictEqual(body.indexOf('CANONICAL_ORIGIN'), -1, encoded + ' must be rendered');
+      assert.notStrictEqual(body, read('public/' + file), encoded + ' must not be the raw file');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('11c. the path normaliser decodes, collapses dot segments, and refuses malformed input', () => {
+  const n = OriginTemplate.normaliseRequestPath;
+  assert.strictEqual(n('/%69ndex.html'), '/index.html');
+  assert.strictEqual(n('/index%2Ehtml'), '/index.html');
+  assert.strictEqual(n('/partners/../index.html'), '/index.html');
+  assert.strictEqual(n('/partners%2f..%2findex.html'), '/index.html');
+  assert.strictEqual(n('/index.html%2F..%2Fpartners'), '/partners');
+  assert.strictEqual(n('/'), '/');
+  assert.strictEqual(n('/partners'), '/partners');
+  assert.strictEqual(n('/partners/'), '/partners/');
+  assert.strictEqual(n('/native-support.js'), '/native-support.js');
+  assert.strictEqual(n('/..%2fserver.js'), '/server.js');
+  assert.strictEqual(n('/%2e%2e/%2e%2e/etc/passwd'), '/etc/passwd');
+  for (const bad of ['/%zz', '/%', '/%2', '/%E0%A4%A', '/100%off', '/index.html%00', '']) {
+    assert.strictEqual(n(bad), null, JSON.stringify(bad) + ' must be refused');
+  }
+  assert.strictEqual(n(null), null);
+  assert.strictEqual(n(undefined), null);
+});
+
+test('11d. static assets, SPA routes, traversal and /api behaviour are preserved', async () => {
+  const app = await bootApp();
+  try {
+    const js = await app.request('/native-support.js');
+    const jsBody = await js.text();
+    assert.strictEqual(js.status, 200);
+    assert.match(js.headers.get('content-type') || '', /javascript/);
+    assert.strictEqual(jsBody, read('public/native-support.js'), 'assets are still served byte-identically');
+
+    const png = await app.request('/icons/icon-192.png');
+    assert.strictEqual(png.status, 200);
+    assert.match(png.headers.get('content-type') || '', /image\/png/);
+
+    for (const route of ['/some/client/route', '/admin/', '/partners//']) {
+      const res = await app.request(route);
+      assert.strictEqual(res.status, 200, route + ' still renders the SPA');
+      assert.strictEqual((await res.text()).indexOf('CANONICAL_ORIGIN'), -1, route + ' is rendered');
+    }
+
+    const api = await app.request('/api/definitely-not-a-route');
+    assert.strictEqual(api.status, 404, 'unknown API paths keep the JSON 404 contract');
+    assert.strictEqual((api.headers.get('content-type') || '').indexOf('application/json'), 0);
+
+    for (const p of ['/../server.js', '/..%2fserver.js', '/%2e%2e/server.js', '/pages/../server.js']) {
+      const res = await app.request(p);
+      const body = await res.text();
+      assert.ok(!/require\('express'\)|SUPABASE_SERVICE|createServer\(/.test(body),
+        p + ' must never return server source');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('11e. no served page contains an absolute legacy URL (the token is the only source)', async () => {
+  const app = await bootApp();
+  try {
+    for (const url of ['/', '/partners', '/how-it-works', '/deposit-tutorials',
+      '/operating-license', '/terms-of-service.html', '/privacy-policy.html']) {
+      const body = await (await app.request(url)).text();
+      assert.ok(!/https?:\/\/(www\.)?arbitrix\.pro/i.test(body), url + ' must not link the legacy host');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 12. F2 - the CORS allowlist can never silently exclude the new domain
+ * ------------------------------------------------------------------ */
+
+test('12a. the built-in allowlist always contains the canonical pair, whatever origin is active', () => {
+  const canonicalActive = OriginPolicy.resolveAllowedOrigins({}, { origin: CANONICAL, production: true });
+  assert.deepStrictEqual(canonicalActive.origins,
+    [CANONICAL, 'https://www.kalderix.co', LEGACY, 'https://www.arbitrix.pro']);
+  assert.strictEqual(canonicalActive.missingOrigin, false);
+  assert.strictEqual(new Set(canonicalActive.origins).size, canonicalActive.origins.length, 'no duplicates');
+
+  const legacyActive = OriginPolicy.resolveAllowedOrigins({}, { origin: LEGACY, production: true });
+  assert.ok(legacyActive.origins.indexOf(CANONICAL) !== -1, 'kalderix.co is allowed even on a legacy deployment');
+  assert.ok(legacyActive.origins.indexOf('https://www.kalderix.co') !== -1);
+  assert.ok(legacyActive.origins.indexOf(LEGACY) !== -1, 'the legacy host that is actually serving stays allowed');
+  assert.strictEqual(legacyActive.missingOrigin, false);
+  assert.strictEqual(new Set(legacyActive.origins).size, legacyActive.origins.length, 'no duplicates');
+});
+
+test('12b. an explicit list that omits the served origin is honoured but REPORTED', () => {
+  const stale = OriginPolicy.resolveAllowedOrigins(
+    { ALLOWED_ORIGINS: LEGACY },
+    { origin: CANONICAL, production: true }
+  );
+  assert.deepStrictEqual(stale.origins, [LEGACY], 'the operator narrowing is respected, not overridden');
+  assert.strictEqual(stale.missingOrigin, true, 'and the omission is reported');
+  assert.strictEqual(stale.source, 'ALLOWED_ORIGINS');
+
+  const good = OriginPolicy.resolveAllowedOrigins(
+    { ALLOWED_ORIGINS: CANONICAL },
+    { origin: CANONICAL, production: true }
+  );
+  assert.deepStrictEqual(good.origins, [CANONICAL]);
+  assert.strictEqual(good.missingOrigin, false);
+
+  const all = OriginPolicy.resolveAllowedOrigins(
+    { ALLOWED_ORIGINS: CANONICAL + ',https://www.kalderix.co,' + LEGACY + ',https://www.arbitrix.pro' },
+    { origin: CANONICAL, production: true }
+  );
+  assert.strictEqual(all.origins.length, 4);
+  assert.strictEqual(all.missingOrigin, false);
+  assert.deepStrictEqual(all.rejected, []);
+});
+
+test('12c. production allowlisting stays strict: wildcard, http and unknown hosts never widen it', () => {
+  for (const bad of ['*', 'http://kalderix.co', 'https://evil.example.com', 'https://kalderix.co/some-path']) {
+    const res = OriginPolicy.resolveAllowedOrigins({ ALLOWED_ORIGINS: bad }, { origin: CANONICAL, production: true });
+    assert.notStrictEqual(res.origins, true, bad + ' must not fall open');
+    assert.ok(Array.isArray(res.origins), bad + ' must resolve to an explicit list');
+    assert.ok(res.origins.indexOf('https://evil.example.com') === -1, bad + ' must not add an attacker host');
+    assert.ok(res.rejected.length >= 1, bad + ' must be reported');
+    assert.strictEqual(res.source, 'default-after-rejection');
+  }
+  const mixed = OriginPolicy.resolveAllowedOrigins(
+    { ALLOWED_ORIGINS: '*, ' + CANONICAL },
+    { origin: CANONICAL, production: true }
+  );
+  assert.deepStrictEqual(mixed.origins, [CANONICAL]);
+  assert.strictEqual(mixed.rejected[0].reason, 'wildcard');
+  const dev = OriginPolicy.resolveAllowedOrigins({}, { origin: CANONICAL, production: false });
+  assert.strictEqual(dev.origins, true);
+  assert.strictEqual(dev.missingOrigin, false);
+});
+
+test('12d. server.js warns at boot when the served origin is not in the allowlist', () => {
+  const src = read('server.js');
+  assert.match(src, /corsMissingOrigin: allowedOriginsPolicy\.missingOrigin === true/,
+    'the boot report publishes the flag');
+  assert.match(src, /WARNING: the public origin ' \+ PUBLIC_ORIGIN \+ ' is NOT in the CORS /,
+    'and an unmistakable warning is printed');
+  assert.match(src, /unset ALLOWED_ORIGINS to use the built-in set/,
+    'the warning says how to fix it');
+});
+
+/* ------------------------------------------------------------------ *
+ * 13. F3 - rollback guidance must not cause an outage
+ * ------------------------------------------------------------------ */
+
+test('13a. the rollback instructions never tell production to unset both origins', () => {
+  const doc = read('docs/branding/PRIMARY-DOMAIN-MIGRATION.md');
+  assert.ok(doc.indexOf('(or unset both)') === -1, 'the outage-inducing shorthand is gone');
+  assert.match(doc, /Never unset both in production/);
+  assert.match(doc, /refuses to boot without a public origin/);
+  assert.match(doc, /Production MUST keep at least one valid HTTPS origin/);
+  assert.match(doc, /Development\*\* is different on purpose/);
+  assert.match(read('productionGuard.js'), /PUBLIC_ORIGIN \(preferred\) or BASE_URL is required in production/);
+});
+
+/* ------------------------------------------------------------------ *
+ * 14. F4 - legacy rebasing matches hostnames, not substrings
+ * ------------------------------------------------------------------ */
+
+test('14a. rebaseLegacyOrigin only rewrites whole legacy host names', () => {
+  const r = OriginPolicy.rebaseLegacyOrigin;
+  assert.strictEqual(r('see https://arbitrix.pro/x', CANONICAL), 'see https://kalderix.co/x');
+  assert.strictEqual(r('visit www.arbitrix.pro now', CANONICAL), 'visit www.kalderix.co now');
+  assert.strictEqual(r('https://www.arbitrix.pro/y', CANONICAL), 'https://www.kalderix.co/y');
+  assert.strictEqual(r('http://arbitrix.pro/p', CANONICAL), 'https://kalderix.co/p', 'scheme is upgraded');
+  assert.strictEqual(r('plain arbitrix.pro', CANONICAL), 'plain kalderix.co');
+
+  for (const untouched of ['myarbitrix.pro', 'https://arbitrix.pro.evil.com/x',
+    'arbitrix.production.example', 'notarbitrix.pro']) {
+    assert.strictEqual(r(untouched, CANONICAL), untouched, untouched + ' must be left alone');
+  }
+
+  const once = r('https://arbitrix.pro/a and www.arbitrix.pro', CANONICAL);
+  assert.strictEqual(r(once, CANONICAL), once);
+  assert.strictEqual(r('no host here', CANONICAL), 'no host here');
+  assert.strictEqual(r(null, CANONICAL), null);
+});
+
+test('14b. the approved knowledge base and the bot dictionaries still rebase at read time', () => {
+  const knowledge = require('../services/support/SupportKnowledge').readKnowledge();
+  const answers = knowledge.categories.flatMap((c) => c.entries.map((e) => e.answer || '')).join(' ');
+  assert.strictEqual(answers.indexOf('arbitrix.pro'), -1, 'loaded answers carry no legacy host');
+  assert.ok(answers.indexOf('kalderix.co') !== -1, 'loaded answers carry the canonical host');
+  assert.strictEqual(read('services/support/arbitrix-knowledge.json').indexOf('arbitrix.pro') !== -1, true,
+    'the stored file itself stays untouched');
+
+  const i18n = require('../services/telegram-i18n');
+  for (const lang of ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi']) {
+    const text = i18n.t(lang, 'trustLinks') || '';
+    assert.strictEqual(text.indexOf('arbitrix.pro'), -1, lang + ' publishes no legacy host');
+    assert.ok(text.indexOf('kalderix.co') !== -1, lang + ' publishes the canonical host');
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 15. F8 - the legal pages carry Open Graph metadata that agrees with canonical
+ * ------------------------------------------------------------------ */
+
+test('15a. both legal pages publish og:type/site_name/title/description/url on the token', async () => {
+  for (const page of ['terms-of-service.html', 'privacy-policy.html']) {
+    const html = read('public/' + page);
+    assert.match(html, /<meta property="og:type" content="website">/, page + ' og:type');
+    assert.match(html, /<meta property="og:site_name" content="Kalderix">/, page + ' og:site_name');
+    assert.match(html, /<meta property="og:title" content="[^"]{10,}">/, page + ' og:title');
+    assert.match(html, /<meta property="og:description" content="[^"]{40,}">/, page + ' og:description');
+    assert.ok(html.indexOf('<meta property="og:url" content="{{CANONICAL_ORIGIN}}/' + page + '">') !== -1,
+      page + ' og:url is built from the token');
+    assert.ok(html.indexOf('<link rel="canonical" href="{{CANONICAL_ORIGIN}}/' + page + '">') !== -1,
+      page + ' canonical is built from the token');
+  }
+
+  const app = await bootApp();
+  try {
+    for (const [route, expected] of [['/terms-of-service.html', CANONICAL + '/terms-of-service.html'],
+      ['/privacy-policy.html', CANONICAL + '/privacy-policy.html']]) {
+      const body = await (await app.request(route)).text();
+      const canonical = (body.match(/<link rel="canonical" href="([^"]+)"/) || [])[1];
+      const ogUrl = (body.match(/<meta property="og:url" content="([^"]+)"/) || [])[1];
+      assert.strictEqual(canonical, expected, route + ' canonical');
+      assert.strictEqual(ogUrl, expected, route + ' og:url must equal the canonical URL');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 16. F7 / F11 - no stale cutover wording left behind
+ * ------------------------------------------------------------------ */
+
+test('16a. no page still claims the domain cutover has not happened', () => {
+  for (const page of fs.readdirSync(path.join(ROOT, 'public')).filter((f) => f.endsWith('.html'))) {
+    const html = read('public/' + page);
+    assert.strictEqual(html.indexOf('does not serve this application until the domain cutover'), -1,
+      page + ' still carries the pre-migration comment');
+    assert.strictEqual(html.indexOf('until the domain cutover completes'), -1,
+      page + ' still carries the pre-migration comment');
+  }
+});
+
+test('16b. the runtime-domain test failure message describes the current rule', () => {
+  const src = read('tests/legal_website_reference.test.js');
+  assert.strictEqual(src.indexOf('does not serve the application yet'), -1, 'the stale message is gone');
+  assert.match(src, /hard-codes the public domain/);
+});
