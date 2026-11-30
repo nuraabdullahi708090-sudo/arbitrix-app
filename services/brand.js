@@ -39,19 +39,22 @@ const BRAND = {
   legalName: 'Arbitrix Trading',
   /** Netherlands Chamber of Commerce registration of the legal operator. */
   kvk: '72923513',
-  /** The public site. Kept stable through a rebrand: the DOMAIN is not the brand
-   *  name, and moving it is a separate, coordinated operation (DNS + TLS + host
-   *  mapping + customer communication).
+  /** The public site: the canonical host this application presents to customers.
    *
-   *  STATUS (2026-11-29): the approved target is `kalderix.co`, but that domain
-   *  still answers with a registrar parking page and has no working HTTPS, so it
-   *  is NOT active here yet. Customer-facing absolute links therefore keep
-   *  pointing at the domain that actually serves this application. The cutover is
-   *  ONE value: set `PUBLIC_ORIGIN` (preferred) or `BASE_URL` to the new origin,
-   *  or change `domain` below once this file should carry it. See
-   *  docs/branding/DOMAIN-CUTOVER.md for the complete list of places that depend
-   *  on it. */
-  domain: 'arbitrix.pro',
+   *  STATUS (2026-11-30): `kalderix.co` is the primary domain. DNS and TLS were
+   *  verified and provisioned on the host, so newly generated customer-facing
+   *  links point here. `arbitrix.pro` remains operational as a LEGACY
+   *  compatibility host (already-sent e-mail and Telegram links, referral links,
+   *  installed PWAs, provider registrations) and is listed in `legacyDomains`.
+   *
+   *  The value below is the SHIPPED DEFAULT only: the effective origin is
+   *  resolved (and validated) by services/OriginPolicy.js from `PUBLIC_ORIGIN` ->
+   *  `BASE_URL` -> this default, so an operator can point the process elsewhere
+   *  without a code change. See docs/branding/DOMAIN-CUTOVER.md. */
+  domain: 'kalderix.co',
+  /** Hosts that served the application before the migration. Read-only history:
+   *  they must keep working until the redirect is separately approved. */
+  legacyDomains: ['arbitrix.pro', 'www.arbitrix.pro'],
   /** Transactional mail domain. Changing it requires SPF/DKIM re-verification. */
   mailDomain: 'arbitrix.ai',
   /** The pre-rename literal. NEVER rewritten: pre-rename transaction details map
@@ -82,27 +85,32 @@ const BRAND = {
   accent: '#5EA0FF'
 };
 
+const { resolveOriginPolicy } = require('./OriginPolicy');
+
 /**
  * The public ORIGIN used by every customer-facing absolute link the server or the
  * bot composes: support answers, Telegram posts, transactional e-mails, OAuth /
  * payment return URLs and the default CORS allow-list.
  *
  * One place, one value, so a domain cutover cannot leave half the platform on the
- * old host. Resolution order:
+ * old host. The resolution AND validation live in services/OriginPolicy.js:
  *   1. PUBLIC_ORIGIN - explicit public site origin (preferred);
- *   2. BASE_URL      - only when it is an absolute https URL (dev sets
+ *   2. BASE_URL      - only when it is a valid absolute https origin (dev sets
  *                      http://localhost:8080, which must never leak to a customer);
- *   3. https://<domain> - the shipped default.
- * A trailing slash is stripped so `${origin}/path` never double-slashes.
+ *   3. https://<domain> - the shipped canonical default.
+ * A malformed value is REJECTED (never adopted verbatim) and reported in
+ * `BRAND.originPolicy.rejected`; a value that resolves to the legacy host is
+ * reported as `BRAND.originPolicy.legacy` so the boot log can say so out loud.
  */
-function resolveOrigin() {
-  const clean = (v) => String(v == null ? '' : v).trim().replace(/\/+$/, '');
-  const explicit = clean(process.env.PUBLIC_ORIGIN);
-  if (explicit) return explicit;
-  const base = clean(process.env.BASE_URL);
-  if (base && /^https:\/\//i.test(base)) return base;
-  return 'https://' + BRAND.domain;
-}
+const ORIGIN_POLICY = resolveOriginPolicy(process.env, {
+  defaultOrigin: 'https://' + BRAND.domain,
+  // A localhost/loopback value is NEVER a valid public origin, not even in
+  // development: this value is written into customer-facing links (bot replies,
+  // e-mails, canonical tags). A dev machine that sets BASE_URL=http://localhost:8080
+  // therefore falls back to the canonical origin for customer-facing output, which
+  // is the behaviour this codebase has always had.
+  allowLocalhost: false
+});
 
 /** Absolute URL for a path on the public site, e.g. BRAND.url('/how-it-works'). */
 function brandUrl(pathname) {
@@ -116,7 +124,11 @@ function brandUrl(pathname) {
  * the source the assets in public/brand/ are regenerated from, so a future
  * identity change cannot introduce a colour picked in a hurry.
  */
-BRAND.origin = resolveOrigin();
+BRAND.origin = ORIGIN_POLICY.origin;
+/** Provenance of the resolved origin: source, legacy flag, rejected values. */
+BRAND.originPolicy = ORIGIN_POLICY;
+/** True when the effective origin is the pre-migration host. */
+BRAND.isLegacyOrigin = ORIGIN_POLICY.legacy;
 BRAND.url = brandUrl;
 
 BRAND.candidateIdentity = {

@@ -29,14 +29,19 @@ const {
   DIRECTION_AGENT
 } = require('../services/TelegramSupportService');
 const i18n = require('../services/telegram-i18n');
+const { BRAND } = require('../services/brand');
 const engine = require('../services/support/ConversationEngine');
 
 const CUSTOMER = '8801';
 const ADMIN = '8802';
 const TOKEN = '123456:TRUST-CONVERSATION-TEST';
 
-const REGISTRATION_URL = 'https://arbitrix.pro/business-registration';
-const HOW_URL = 'https://arbitrix.pro/how-it-works';
+// The URLs the platform PUBLISHES are derived from the validated canonical
+// origin (services/brand.js), so this test follows a domain migration instead
+// of re-hard-coding a host. Every assertion still requires the exact page path
+// and the exact official URL the customer is sent.
+const REGISTRATION_URL = BRAND.origin + '/business-registration';
+const HOW_URL = BRAND.origin + '/how-it-works';
 const KVK_NUMBER = '72923513';
 const LEGAL_NAME = 'Arbitrix Trading';
 

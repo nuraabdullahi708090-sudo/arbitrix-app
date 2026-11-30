@@ -11,6 +11,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { BRAND } = require('../brand');
+const { rebaseLegacyOrigin } = require('../OriginPolicy');
 
 const DEFAULT_KNOWLEDGE_PATH = path.join(__dirname, 'arbitrix-knowledge.json');
 const VALID_KINDS = Object.freeze(['info', 'handoff', 'guardrail']);
@@ -87,7 +89,26 @@ function tokenize(text) {
 
 function readKnowledge(filePath = DEFAULT_KNOWLEDGE_PATH) {
   const raw = fs.readFileSync(filePath, 'utf8');
-  return JSON.parse(raw);
+  const knowledge = JSON.parse(raw);
+  rebaseApprovedLinks(knowledge);
+  return knowledge;
+}
+
+/**
+ * Approved answers were written against the host the platform shipped on. Rebasing
+ * their links at LOAD time (one choke point for every consumer: the AI layer,
+ * retrieval, operator notices) keeps the stored content byte-identical while a
+ * domain migration moves every published URL with one value. A base with no legacy
+ * host is untouched, so this is a no-op until a migration happens.
+ */
+function rebaseApprovedLinks(knowledge) {
+  (knowledge.categories || []).forEach((category) => {
+    (category.entries || []).forEach((entry) => {
+      if (entry && typeof entry.answer === 'string') {
+        entry.answer = rebaseLegacyOrigin(entry.answer, BRAND.origin);
+      }
+    });
+  });
 }
 
 /** A negation anywhere in the same clause flips a promise phrase to a disclaimer. */

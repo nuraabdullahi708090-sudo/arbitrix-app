@@ -166,9 +166,14 @@ test('the legal pages publish the platform domain and official channel only', ()
     for (const [name, page] of [['terms-of-service.html', TERMS], ['privacy-policy.html', PRIVACY]]) {
         assert.ok(!/arbitrix\.ai/i.test(page), name + ' must not reference the third-party arbitrix.ai domain');
         assert.ok(!/mailto:[^"]*kalderix\.ai/i.test(page), name + ' must not publish a mailbox on arbitrix.ai');
-        assert.match(page, /https:\/\/arbitrix\.pro/, name + ' must publish the platform domain');
+        // The displayed website is a static label, and the SUPPORT link is built
+        // from the canonical origin token so it follows the deployment. Neither may
+        // hard-link the retired host.
+        assert.match(page, /Website:[\s\S]{0,80}kalderix\.co/, name + ' must publish the platform domain');
         assert.ok(!/t\.me\//.test(page), name + ' must not publish a Telegram support destination');
-        assert.match(page, /https:\/\/arbitrix\.pro\/\?support=1/, name + ' must point at the in-app support chat');
+        assert.match(page, /<a href="\{\{CANONICAL_ORIGIN\}\}\/\?support=1">/, name + ' must point at the in-app support chat');
+        assert.ok(!/href\s*=\s*"https?:\/\/(www\.)?arbitrix\.pro/i.test(page),
+            name + ' must not hard-link the legacy host');
         // Requested cleanup: the verbose inline "Operator: ..." line is gone, so
         // the contact block stays minimal (support + website only).
         assert.ok(!/registered with the Netherlands Chamber of Commerce/.test(page),

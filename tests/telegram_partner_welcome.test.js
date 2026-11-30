@@ -19,6 +19,7 @@ const { readLf } = require('./helpers/text');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { BRAND } = require('../services/brand');
 
 const { render, LOCALES, LABELS, groupButtons } = require('../services/MarketingContent');
 const { createOnboarding, buildStartHereRow } = require('../services/MarketingOnboarding');
@@ -27,9 +28,11 @@ const { checkContent } = require('../services/ContentGuard');
 
 const ROOT = path.join(__dirname, '..');
 
+// Derived from the canonical origin: the default destinations follow a domain
+// migration (services/OriginPolicy.js) instead of pinning a retired host.
 const DESTINATIONS = {
-  register: 'https://arbitrix.pro/?action=create-account',
-  howItWorks: 'https://arbitrix.pro/how-it-works',
+  register: BRAND.origin + '/?action=create-account',
+  howItWorks: BRAND.origin + '/how-it-works',
   support: 'https://t.me/ArbitrixSupportBot',
   partnerAlex: 'https://t.me/AlexArbitrix',
   partnerOlivia: 'https://t.me/OliviaArbitrix'
@@ -37,9 +40,9 @@ const DESTINATIONS = {
 
 const FACTS = { minDeposit: 100, referralPercent: 20 };
 
-/** The production configuration with only BASE_URL supplied. */
+/** The production configuration with only the public origin supplied. */
 const CONFIG = Object.assign(
-  resolveMarketingConfig({ BASE_URL: 'https://arbitrix.pro' }),
+  resolveMarketingConfig({ BASE_URL: BRAND.origin }),
   { facts: FACTS, groupChatId: '-1001234567890', enabled: true, dryRun: false }
 );
 

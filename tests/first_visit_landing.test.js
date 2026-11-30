@@ -262,8 +262,8 @@ test('5a. entry-intent / referral contract is intact', () => {
 test('5b. server.js untouched: no /login or /signup routes, "/" still serves index.html', () => {
     assert.ok(!/app\.get\(['"]\/login['"]/.test(SERVER), 'no /login route added');
     assert.ok(!/app\.get\(['"]\/signup['"]/.test(SERVER), 'no /signup route added');
-    assert.ok(/app\.get\('\/', \(req, res\) => \{[\s\S]*?sendFile\(path\.join\(__dirname, 'public', 'index\.html'\)\)/.test(SERVER),
-        'root still serves index.html');
+    assert.ok(/app\.get\('\/', \(req, res\) => \{[\s\S]*?sendTemplatedPage\(req, res, 'index\.html'\)/.test(SERVER),
+        'root still serves index.html (through the origin-templating layer)');
 });
 
 test('5c. i18n dictionary size is pinned (1583 keys/locale)', () => {

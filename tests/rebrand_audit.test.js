@@ -240,10 +240,14 @@ test('the operator identity is untouched', () => {
   assert.equal(BRAND.kvk, '72923513');
 });
 
-test('the public domain and the mail domain are untouched', () => {
-  assert.equal(BRAND.domain, 'arbitrix.pro');
-  assert.equal(BRAND.mailDomain, 'arbitrix.ai');
-  assert.ok(INDEX.includes('https://arbitrix.pro') || INDEX.includes('arbitrix.pro'));
+test('the canonical domain is kalderix.co and the legacy host stays compatible', () => {
+  assert.equal(BRAND.domain, 'kalderix.co', 'canonical public domain');
+  assert.equal(BRAND.mailDomain, 'arbitrix.ai', 'the mail domain is NOT migrated (SPF/DKIM)');
+  // The previous host must stay listed and served: sent e-mails, Telegram posts
+  // and referral links point at it, and it must not 404 during the transition.
+  assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'), 'arbitrix.pro is a legacy host');
+  assert.ok(BRAND.legacyDomains.includes('www.arbitrix.pro'), 'www.arbitrix.pro is a legacy host');
+  assert.ok(INDEX.includes('arbitrix.pro'), 'the legacy host is still referenced (documented)');
 });
 
 test('the Telegram identities are untouched', () => {
