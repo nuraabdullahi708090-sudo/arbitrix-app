@@ -571,10 +571,23 @@ function instructionsFor(language) {
  * to return the NO_ANSWER sentinel when it cannot comply, which the caller
  * treats as "translation unavailable".
  */
+/**
+ * Render a list as "A, B and C". The translation prompt must name EVERY language
+ * `LANGUAGE_NAMES` supports; it is built from that table rather than typed out, so
+ * adding a language to the platform can never leave the system prompt behind again
+ * (that is exactly what made English -> Vietnamese return NO_ANSWER).
+ */
+function listPhrase(items) {
+  const values = (Array.isArray(items) ? items : []).map(String).filter(Boolean);
+  if (values.length === 0) return '';
+  if (values.length === 1) return values[0];
+  return values.slice(0, -1).join(', ') + ' and ' + values[values.length - 1];
+}
+
 const TRANSLATION_INSTRUCTIONS = [
   'You are a professional translator working for Kalderix customer support.',
   '',
-  'You translate a single message between English, Spanish, Brazilian Portuguese, French, Modern Standard Arabic and Simplified Chinese.',
+  'You translate a single message between ' + listPhrase(Object.values(LANGUAGE_NAMES)) + '.',
   '',
   'Hard rules - never break these:',
   '1. Output ONLY the translation. No preamble, no explanation, no notes, no surrounding quotes.',

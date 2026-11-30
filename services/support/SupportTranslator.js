@@ -326,6 +326,7 @@ function createSupportTranslator(options = {}) {
     if (source.length > config.maxChars) return { ok: false, text: '', reason: 'too-long' };
 
     let output = null;
+    let noAnswerReason = '';
     try {
       const generated = await providerFor(fromCode, toCode).generate({
         question: source,
@@ -333,6 +334,7 @@ function createSupportTranslator(options = {}) {
         instructions: SupportGuidelines.TRANSLATION_INSTRUCTIONS
       });
       output = generated && typeof generated.text === 'string' ? generated.text.trim() : null;
+      if (generated && typeof generated.noAnswerReason === 'string') noAnswerReason = generated.noAnswerReason;
     } catch (error) {
       // Never surfaced to a customer. The provider's message is UNTRUSTED (it can
       // echo the request), so only a sanitised name and a redacted, length-capped
@@ -341,7 +343,15 @@ function createSupportTranslator(options = {}) {
       return { ok: false, text: '', reason: 'provider-error' };
     }
 
-    if (!output) return { ok: false, text: '', reason: 'no-answer' };
+    if (!output) {
+      // Fixed sub-code only: `declined` (the model said NO_ANSWER), `empty`
+      // (nothing usable in the response) or `reasoning-only` (the text was in the
+      // reasoning channel, which must never reach a customer). The caller-facing
+      // reason stays 'no-answer' so every existing message is unchanged.
+      const code = /^[a-z][a-z-]{0,19}$/.test(noAnswerReason) ? noAnswerReason : 'unknown';
+      warn('translation produced no usable answer (' + code + ')');
+      return { ok: false, text: '', reason: 'no-answer' };
+    }
     if (output === source) return { ok: false, text: '', reason: 'echo' };
     if (output.length > config.maxChars * 2) return { ok: false, text: '', reason: 'too-long-output' };
 
