@@ -12963,5 +12963,7 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   boxes translate, the "Translating..." label appears, Copy writes the exact text to the
   clipboard (verified by reading it back), the oversized-message error renders, the
   signed-out gate renders, and the not-configured banner disables both buttons.
-- NOT DONE, ON PURPOSE: no deploy, no commit to `main`, no new production configuration. The
-  panel becomes reachable in production only after the owner approves a merge to `main`.
+- DEPLOYED 2026-12-01 after the owner said "merge": `adc7eee..647f58c` on `main`, CI green on
+  the pushed sha, Render redeployed. Verified live: `/admin/translate` answers 200 with
+  `Kalderix — Translation Panel`, `X-Robots-Tag: noindex`, `Cache-Control: no-store`, and both
+  admin endpoints answer 401 without a session. No new production configuration was added.
