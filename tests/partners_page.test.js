@@ -49,7 +49,7 @@ const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 // 84: the Telegram contact model was retired (partners.supportHandleLabel,
 // partners.contactAlex, partners.partnerRole = -3 per locale), and the copy now
 // names only the in-app chat.
-const EXPECTED_KEYS = 84;
+const EXPECTED_KEYS = 82;
 
 // The application destination every primary CTA uses: the EXISTING account
 // creation deep link. No bespoke registration and no external redirect.
@@ -552,21 +552,18 @@ test('7c. the verified workflow is displayed textually', () => {
     assert.ok(PAGE.includes('&rarr;'), 'the workflow must use arrows between steps');
 });
 
-test('7d. a VISIBLE simulated-demo disclosure sits inside the demo stage', () => {
-    assert.match(PAGE, /class="demo-disclosure"/, 'a .demo-disclosure must exist');
+test('7d. the simulated-demo disclosure card was removed at the owner\'s request', () => {
+    // Removed 2026-12-01 on explicit instruction: the walkthrough is presented as
+    // the product demo, with no "simulated" card under the player.
+    assert.ok(!PAGE.includes('class="demo-disclosure"'), 'the disclosure card must be gone');
+    assert.ok(!PAGE.includes('partners.demoDisclosure'), 'its keys must be gone');
+    assert.ok(!/\.demo-disclosure/.test(PAGE), 'its CSS must be gone');
+    // What must remain: the recording itself, its workflow and the stage wrapper.
     const stageStart = PAGE.indexOf('class="demo-stage"');
     const stageEnd = PAGE.indexOf('</section>', stageStart);
-    const disc = PAGE.indexOf('class="demo-disclosure"');
-    assert.ok(disc > stageStart && disc < stageEnd, 'the disclosure must be inside .demo-stage');
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureTitle"/, 'the disclosure title must be localized');
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureBody"/, 'the disclosure body must be localized');
-    assert.ok(/simulated/i.test(PAGE), 'the disclosure must say the demo is simulated');
-    // The disclosure must NOT be inside the video element, so it survives the
-    // recording insert/removal and always stays visible beside it.
-    const vStart = PAGE.indexOf('id="demoVideo"');
-    const vEnd = PAGE.indexOf('</video>', vStart);
-    assert.ok(vEnd > -1, 'the video element must be closed');
-    assert.ok(!(disc > vStart && disc < vEnd), 'the disclosure must not be inside the video element');
+    assert.ok(stageStart > -1 && stageEnd > stageStart, 'the demo stage must remain');
+    assert.ok(PAGE.indexOf('id="demoVideo"') > stageStart, 'the video must remain inside the stage');
+    assert.ok(PAGE.indexOf('class="demo-flow"') > stageStart, 'the workflow must remain');
 });
 
 test('7e. the shipped recording exists, the placeholder is gone, disclosure kept', () => {
@@ -605,13 +602,10 @@ test('7f. the demo section is compact: the above-video explainer/callout is remo
     assert.ok(h > -1 && v > -1 && h < v, 'the heading must precede the video');
     const between = PAGE.slice(PAGE.indexOf('</h2>', h), v);
     assert.ok(!/<p\b/.test(between), 'no paragraph may sit between the heading and the video');
-    // The existing simulated-demo disclosure is untouched (truthfulness) and stays
-    // OUTSIDE the video element so it is always visible.
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureBody"/, 'the disclosure must stay');
-    const disc = PAGE.indexOf('partners.demoDisclosureBody');
-    const vStart = v;
-    const vEnd = PAGE.indexOf('</video>', vStart);
-    assert.ok(disc > vEnd, 'the disclosure must sit below the video, not inside it');
+    // The disclosure card is gone (see 7d); nothing may have been moved inside
+    // the player instead.
+    const vEnd = PAGE.indexOf('</video>', v);
+    assert.ok(!PAGE.slice(v, vEnd).includes('demo-disclosure'), 'nothing may sit inside the video');
     // The video asset is unchanged in role: still the real recording.
     assert.match(PAGE, /<source src="\/video\/arbitrix-partner-payout-demo\.mp4" type="video\/mp4">/);
 });
@@ -624,9 +618,7 @@ test('7g. the removed explainer keys are absent from every locale; kept demo cop
         });
         assert.ok(T[l]['partners.cta.demo'].trim() !== '', l + ' needs partners.cta.demo');
         assert.ok(T[l]['partners.demoTitle'].trim() !== '', l + ' needs partners.demoTitle');
-        assert.ok(T[l]['partners.demoDisclosureBody'].trim().length > 40,
-            l + '/partners.demoDisclosureBody must stay a full sentence');
-        assert.ok(!/^partners\./.test(T[l]['partners.demoDisclosureBody']), l + ' the disclosure must be translated');
+        assert.ok(!('partners.demoDisclosureBody' in T[l]), l + ' must not keep the retired disclosure key');
     });
     assert.strictEqual(T.en['partners.cta.demo'], 'Watch Partner Payout Demo', 'EN hero CTA copy');
     assert.strictEqual(T.en['partners.demoTitle'], 'Partner Payout Walkthrough', 'EN demo heading');
@@ -647,7 +639,7 @@ test('7h. no internal sandbox wording on the partner page', () => {
     // The legitimate disclosures stay.
     assert.match(PAGE, /data-i18n="partners\.disclosureTitle"/, 'Referral Partner Disclosure must stay');
     assert.match(PAGE, /data-i18n="partners\.disclosureBody"/, 'the partner disclosure body must stay');
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureBody"/, 'the walkthrough disclosure must stay');
+    assert.ok(!PAGE.includes('partners.demoDisclosureBody'), 'the walkthrough disclosure was removed');
 });
 
 /* ------------------------------------------------------------------ *

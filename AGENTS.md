@@ -12885,8 +12885,13 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   `cache-control: public, max-age=0` + ETag, so every client revalidates.
 - The `partners_video_locale.test.js` sha256/size pins were updated in the same
   commit (they exist so a recording can only change deliberately).
-- UNCHANGED on purpose: the locale mapping/fallback architecture, the page markup,
-  and the visible `partners.demoDisclosure` paragraph under the player, which still
-  says "Simulated demo". The recording is genuine UI but its balances and referral
-  earnings are fixture data, so that disclosure is still accurate; removing it is a
-  separate decision, not part of swapping the file.
+- UNCHANGED: the locale mapping/fallback architecture and the page markup.
+- FOLLOW-UP (same session, second commit): the owner then asked for the disclosure
+  card to go, and it was removed - markup, its three CSS rules, the
+  `partners.demoDisclosureTitle`/`Body` keys in all SEVEN locales (the page carries
+  vi too, so 14 dictionary lines, not 12) and the `aria-label` phrase "simulated
+  demo". The demo section now ends at the workflow chips. `EXPECTED_KEYS` on the
+  partners page drops 84 -> 82 and the pins in `partners_page` 7d/7f/7g/7h and
+  `partners_video_locale` were rewritten to assert ABSENCE, so the card cannot
+  silently come back. The recording's balances and referral earnings are still
+  fixture data; the page no longer says so - that was an explicit owner decision.
