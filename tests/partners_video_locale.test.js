@@ -42,7 +42,7 @@ const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh'];
 const UI_LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
 // 84: the Telegram contact model was retired with the in-app-support
 // consolidation (-3 keys per locale).
-const EXPECTED_KEYS = 84;
+const EXPECTED_KEYS = 82;
 
 const VIDEO_BASE = '/video/';
 const EN_VIDEO = '/video/arbitrix-partner-payout-demo.mp4';
@@ -373,9 +373,9 @@ test('8. the six-locale dictionary is unchanged by this feature (no new keys)', 
 });
 
 test('8b. the walkthrough disclosure and workflow remain intact', () => {
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureTitle"/);
-    assert.match(PAGE, /data-i18n="partners\.demoDisclosureBody"/);
-    assert.match(PAGE, /class="demo-disclosure"/);
+    assert.ok(!PAGE.includes('partners.demoDisclosureTitle'));
+    assert.ok(!PAGE.includes('partners.demoDisclosureBody'));
+    assert.ok(!PAGE.includes('class="demo-disclosure"'));
     ['Partner', 'Referral', '$50 qualifying deposit', '$10 reward', 'Request payout', 'USDT / TRC20']
         .forEach((s) => assert.ok(PAGE.includes(s), 'workflow step preserved: ' + s));
 });

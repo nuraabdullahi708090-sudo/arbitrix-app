@@ -169,13 +169,6 @@
         .flow-step.status.paid { color: #fff; background: var(--success); border-color: var(--success); }
         .flow-arrow { color: var(--text-muted); font-size: 14px; }
         html[dir="rtl"] .flow-arrow { transform: scaleX(-1); }
-        .demo-disclosure {
-            display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; background: var(--brand-weak);
-            border: 1px solid var(--brand-border); border-radius: var(--radius); padding: 12px 14px;
-            font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere;
-        }
-        .demo-disclosure i { color: var(--brand); margin-top: 2px; }
-        .demo-disclosure strong { color: var(--brand); }
         html { scroll-behavior: smooth; }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
         #demo { scroll-margin-top: 16px; }
@@ -304,7 +297,7 @@
             <div class="demo-stage">
                 <video class="demo-video" id="demoVideo" controls playsinline preload="metadata"
                     poster="/video/arbitrix-partner-payout-poster.jpg"
-                    aria-label="Partner payout walkthrough - simulated demo screen recording">
+                    aria-label="Partner payout walkthrough - screen recording">
                     <source src="/video/arbitrix-partner-payout-demo.mp4" type="video/mp4">
                 </video>
                 <ol class="demo-flow" aria-label="Partner payout workflow">
@@ -328,10 +321,6 @@
                     <li class="flow-arrow" aria-hidden="true">&rarr;</li>
                     <li class="flow-step" data-i18n="partners.flow.history">Payout history</li>
                 </ol>
-                <p class="demo-disclosure">
-                    <i class="fas fa-circle-info" aria-hidden="true"></i>
-                    <span><strong data-i18n="partners.demoDisclosureTitle">Simulated demo</strong> <span data-i18n="partners.demoDisclosureBody">The walkthrough shows simulated referral activity and a simulated payout for illustration only. It does not show real customer data, real transactions, or real earnings.</span></span>
-                </p>
             </div>
         </section>
 
@@ -468,8 +457,6 @@
                 "partners.flow.admin": "Admin processing",
                 "partners.flow.paid": "Paid",
                 "partners.flow.history": "Payout history",
-                "partners.demoDisclosureTitle": "Simulated demo",
-                "partners.demoDisclosureBody": "The walkthrough shows simulated referral activity and a simulated payout for illustration only. It does not show real customer data, real transactions, or real earnings.",
                 "partners.earningsTitle": "Referral Reward Examples",
                 "partners.earningsSubtitle": "Rewards scale with the referred user's first qualifying deposit.",
                 "partners.earningsColDeposit": "First qualifying deposit",
@@ -554,8 +541,6 @@
                 "partners.flow.admin": "Procesamiento del administrador",
                 "partners.flow.paid": "Pagado",
                 "partners.flow.history": "Historial de pagos",
-                "partners.demoDisclosureTitle": "Demo simulado",
-                "partners.demoDisclosureBody": "El recorrido muestra actividad de referidos simulada y un pago simulado solo con fines ilustrativos. No muestra datos de clientes reales, transacciones reales ni ganancias reales.",
                 "partners.earningsTitle": "Ejemplos de Recompensas por Referidos",
                 "partners.earningsSubtitle": "Las recompensas aumentan según el primer depósito válido del usuario referido.",
                 "partners.earningsColDeposit": "Primer depósito válido",
@@ -640,8 +625,6 @@
                 "partners.flow.admin": "Processamento do administrador",
                 "partners.flow.paid": "Pago",
                 "partners.flow.history": "Histórico de pagamentos",
-                "partners.demoDisclosureTitle": "Demonstração simulada",
-                "partners.demoDisclosureBody": "A demonstração mostra atividade de indicação simulada e um pagamento simulado apenas para fins ilustrativos. Não mostra dados de clientes reais, transações reais ou ganhos reais.",
                 "partners.earningsTitle": "Exemplos de Recompensa por Indicação",
                 "partners.earningsSubtitle": "As recompensas aumentam conforme o primeiro depósito qualificado do usuário indicado.",
                 "partners.earningsColDeposit": "Primeiro depósito qualificado",
@@ -726,8 +709,6 @@
                 "partners.flow.admin": "Traitement par l'administrateur",
                 "partners.flow.paid": "Payé",
                 "partners.flow.history": "Historique des paiements",
-                "partners.demoDisclosureTitle": "Démo simulée",
-                "partners.demoDisclosureBody": "Cette démonstration présente une activité de parrainage simulée et un paiement simulé à titre illustratif uniquement. Elle ne montre aucune donnée client réelle, aucune transaction réelle et aucun gain réel.",
                 "partners.earningsTitle": "Exemples de Récompense de Parrainage",
                 "partners.earningsSubtitle": "Les récompenses augmentent avec le premier dépôt admissible de l'utilisateur parrainé.",
                 "partners.earningsColDeposit": "Premier dépôt admissible",
@@ -812,8 +793,6 @@
                 "partners.flow.admin": "معالجة المشرف",
                 "partners.flow.paid": "مدفوع",
                 "partners.flow.history": "سجل المدفوعات",
-                "partners.demoDisclosureTitle": "عرض محاكاة",
-                "partners.demoDisclosureBody": "يعرض هذا العرض نشاط إحالة محاكيًا ودفعًا محاكيًا لأغراض التوضيح فقط. لا يعرض بيانات عملاء حقيقية أو معاملات حقيقية أو أرباحًا حقيقية.",
                 "partners.earningsTitle": "أمثلة على مكافآت الإحالة",
                 "partners.earningsSubtitle": "تزداد المكافآت وفقًا لأول إيداع مؤهل للمستخدم المُحال.",
                 "partners.earningsColDeposit": "أول إيداع مؤهل",
@@ -898,8 +877,6 @@
                 "partners.flow.admin": "管理员处理",
                 "partners.flow.paid": "已支付",
                 "partners.flow.history": "提现记录",
-                "partners.demoDisclosureTitle": "模拟演示",
-                "partners.demoDisclosureBody": "此演示仅用于说明，展示的是模拟的推荐活动和模拟提现。它不显示真实客户数据、真实交易或真实收益。",
                 "partners.earningsTitle": "推荐奖励示例",
                 "partners.earningsSubtitle": "奖励随被推荐用户首次符合条件的存款而增加。",
                 "partners.earningsColDeposit": "首次符合条件的存款",
@@ -984,8 +961,6 @@
             "partners.flow.admin": "Qu\u1ea3n tr\u1ecb vi\u00ean x\u1eed l\u00fd",
             "partners.flow.paid": "\u0110\u00e3 thanh to\u00e1n",
             "partners.flow.history": "L\u1ecbch s\u1eed thanh to\u00e1n",
-            "partners.demoDisclosureTitle": "B\u1ea3n m\u00f4 ph\u1ecfng",
-            "partners.demoDisclosureBody": "Video minh h\u1ecda hi\u1ec3n th\u1ecb ho\u1ea1t \u0111\u1ed9ng gi\u1edbi thi\u1ec7u v\u00e0 m\u1ed9t kho\u1ea3n thanh to\u00e1n m\u00f4 ph\u1ecfng ch\u1ec9 nh\u1eb1m m\u1ee5c \u0111\u00edch minh h\u1ecda. Video kh\u00f4ng hi\u1ec3n th\u1ecb d\u1eef li\u1ec7u kh\u00e1ch h\u00e0ng th\u1eadt, giao d\u1ecbch th\u1eadt hay thu nh\u1eadp th\u1eadt.",
             "partners.earningsTitle": "V\u00ed d\u1ee5 v\u1ec1 th\u01b0\u1edfng gi\u1edbi thi\u1ec7u",
             "partners.earningsSubtitle": "Ph\u1ea7n th\u01b0\u1edfng t\u0103ng theo kho\u1ea3n n\u1ea1p \u0111\u1ee7 \u0111i\u1ec1u ki\u1ec7n \u0111\u1ea7u ti\u00ean c\u1ee7a ng\u01b0\u1eddi \u0111\u01b0\u1ee3c gi\u1edbi thi\u1ec7u.",
             "partners.earningsColDeposit": "Kho\u1ea3n n\u1ea1p \u0111\u1ee7 \u0111i\u1ec1u ki\u1ec7n \u0111\u1ea7u ti\u00ean",
