@@ -12943,13 +12943,22 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
     answer the child. The CLI end-to-end test uses async `execFile`.
   * `--file path` (space form) was not parsed by the old `--flag=value` reader; the CLI now
     accepts both, and a value flag consumes the next argument so it is not read as the message.
-- TESTS: NEW `tests/support_translate_panel.test.js` (27) drives the REAL route + REAL
+  * the CLI mirrors the route's rules (denylist off, fidelity + untranslated-English enforced
+    for en -> vi) so a shell translation and a panel translation cannot disagree.
+- TESTS: NEW `tests/support_translate_panel.test.js` (29) drives the REAL route + REAL
   translator with only `fetch` faked: 401/403 gates, both directions, value preservation,
   changed-value refusal (en -> vi) vs warning (vi -> en), untranslated-English refusal,
   NO_ANSWER -> 502, provider error without detail, no key or message text in responses/logs,
   per-admin 429, 503 when unconfigured, page structure/CSP/no-secret pins, and a CLI
-  end-to-end run against a local OpenAI-compatible server. `npm test` = 4849 tests,
-  4846 pass, 0 fail.
+  end-to-end run against a local OpenAI-compatible server. `npm test` = 4851 tests,
+  4848 pass, 0 fail.
+- LIVE PROVIDER CALLS (real DEEPSEEK_API_KEY, through the CLI, 2026-12-01):
+  vi -> en "Xin chào, tôi muốn nạp 100 USDT hôm nay nhé 😀" ->
+  "Hello, I'd like to deposit 100 USDT today 😀"; en -> vi "Hi Minh, I've received your
+  deposit of 100 USDT ... within 24 hours ... https://arbitrix.pro/deposit" ->
+  "Chào Minh, tôi đã nhận được khoản nạp 100 USDT của bạn. Tài khoản của bạn sẽ được nâng cấp
+  trong vòng 24 giờ. ... 😀 https://arbitrix.pro/deposit". Name, amount, deadline, URL and emoji
+  all survived, so the prompt/locale fix is effective from this checkout.
 - BROWSER-CHECKED (headless Chromium over CDP, local harness only, nothing deployed): both
   boxes translate, the "Translating..." label appears, Copy writes the exact text to the
   clipboard (verified by reading it back), the oversized-message error renders, the

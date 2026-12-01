@@ -452,6 +452,13 @@ function runCli(args, env) {
     });
 }
 
+test('the CLI prints usage on --help and exits 0', () => {
+    const help = runCli(['--help'], {});
+    assert.strictEqual(help.status, 0);
+    assert.match(help.stdout, /Usage:/);
+    assert.match(help.stdout, /--direction vi-en\|en-vi/);
+});
+
 test('the CLI refuses a bad direction, missing input and a missing credential', () => {
     const badDirection = runCli(['--from', 'vi', '--to', 'es', 'Xin chào']);
     assert.strictEqual(badDirection.status, 1);

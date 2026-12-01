@@ -35,6 +35,7 @@ const {
     resolveTranslationConfig
 } = require(path.join(__dirname, '..', 'services', 'support', 'SupportTranslator'));
 const { protectedTokenDiff, MAX_MESSAGE_CHARS } = require(path.join(__dirname, '..', 'services', 'support', 'TranslationValueGuard'));
+const SupportGuidelines = require(path.join(__dirname, '..', 'services', 'support', 'SupportGuidelines'));
 
 const LANGS = ['vi', 'en'];
 const VALUE_FLAGS = ['from', 'to', 'direction', 'file'];
@@ -92,6 +93,27 @@ function fail(code, message) {
     process.stderr.write(redact(message) + '\n');
     process.exit(code);
 }
+
+const HELP = [
+    'Translate one message between Vietnamese and English (the same engine as the',
+    'support bot and /admin/translate). Nothing is sent to anyone.',
+    '',
+    'Usage:',
+    '  node scripts/translate-message.js --direction vi-en "Xin chào"',
+    '  node scripts/translate-message.js --from en --to vi "Hello"',
+    '  echo "Xin chào" | node scripts/translate-message.js --direction vi-en',
+    '  node scripts/translate-message.js --direction vi-en --file message.txt',
+    '',
+    'Flags:',
+    '  --direction vi-en|en-vi   Short form for --from/--to',
+    '  --from vi|en --to en|vi   Same, spelled out',
+    '  --file PATH               Read the message from a file',
+    '  --json                    Print {ok, direction, translation, warning} as JSON',
+    '  --help                    Show this text',
+    '',
+    'Credentials: DEEPSEEK_API_KEY (or the configured SUPPORT_TRANSLATION_* provider).',
+    'Exit codes: 0 ok, 1 usage, 2 not configured, 3 refused or failed, 4 no input.'
+].join('\n');
 
 function resolveDirection() {
     const named = argValue('direction', null);
@@ -154,14 +176,20 @@ function buildTranslator() {
 }
 
 async function main() {
+    if (hasFlag('help')) {
+        out(HELP);
+        return;
+    }
     const pair = resolveDirection();
     const text = String(readInput() || '').trim();
     if (!text) fail(4, 'No input text. Pass it as an argument, with --file, or through stdin.');
     if (text.length > MAX_MESSAGE_CHARS) fail(1, 'Input is longer than ' + MAX_MESSAGE_CHARS + ' characters.');
 
     const translator = buildTranslator();
-    const validate = pair.to === 'vi';
-    const result = await translator.translate(text, pair.from, pair.to, { validate });
+    // Same rule as the panel: the operator's own wording is never policed by the
+    // customer-answer denylist, but the customer-facing direction must not change
+    // a value or leave a sentence in English.
+    const result = await translator.translate(text, pair.from, pair.to, { validate: false });
 
     if (!result || result.ok !== true) {
         const reason = (result && result.reason) || 'error';
@@ -171,6 +199,20 @@ async function main() {
     }
 
     const diff = protectedTokenDiff(text, result.text);
+    if (pair.to === 'vi') {
+        const violations = diff.changed
+            .concat(diff.missingEmoji.map((emoji) => 'missing-emoji:' + emoji));
+        if (violations.length) {
+            if (AS_JSON) out(JSON.stringify({ ok: false, direction: 'en-vi', error: 'fidelity' }));
+            fail(3, 'Translation changed a protected value: ' + violations.join(', '));
+        }
+        const residual = SupportGuidelines.findResidualEnglish(text, result.text, 'vi');
+        if (residual) {
+            if (AS_JSON) out(JSON.stringify({ ok: false, direction: 'en-vi', error: 'partially-translated' }));
+            fail(3, 'Part of the message stayed in English: ' + residual);
+        }
+    }
+
     const warning = (diff.changed.length || diff.missingEmoji.length)
         ? { changedValues: diff.changed, missingEmoji: diff.missingEmoji }
         : null;
