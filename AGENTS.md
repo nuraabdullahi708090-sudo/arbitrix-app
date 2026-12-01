@@ -12895,3 +12895,64 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   `partners_video_locale` were rewritten to assert ABSENCE, so the card cannot
   silently come back. The recording's balances and referral earnings are still
   fixture data; the page no longer says so - that was an explicit owner decision.
+
+
+## Manual Vietnamese <-> English translation panel for the operator (2026-12-01)
+- NEW, admin-only, deliberately dumb: `/admin/translate` (page) + `/api/admin/support/translate`
+  (POST) and `/api/admin/support/translate/status` (GET). It translates text the operator
+  pastes and returns text the operator copies. It does not read conversations, does not send
+  anything, has no webhook and no Messenger/Zernio/Facebook/WhatsApp touchpoint. The only
+  guest is the operator's paste buffer.
+- REUSED, not rebuilt: `services/support/SupportTranslator.js` (`createSupportTranslator`,
+  `resolveTranslationConfig`) and its provider adapters, so both the panel and the bot share
+  one model configuration and one credential. `server.js` passes the SAME instance the
+  Telegram bot uses (`supportTranslator`) under the key `sharedTranslator` - the key differs
+  because `tests/support_translation_provider_isolation.test.js` pins that the in-app
+  messenger receives no `translator:` collaborator at all, and a `translator:` key here would
+  have read as a violation of that invariant.
+- CREDENTIAL FALLBACK: if no usable shared instance exists, the panel builds one from
+  `DEEPSEEK_API_KEY` alone, so it works even when the bot's translation layer is off. No new
+  environment variable exists; `.env.example` documents this next to the existing block.
+- THE SAFETY DENYLIST IS NOT APPLIED HERE, on purpose. `assertSafeAnswer` flags the Vietnamese
+  phrase "đã được xác nhận" ("is confirmed") as a `vi:payment-claim`, so validating the
+  customer-facing direction with the translator's full `{ validate: true }` rejected the most
+  ordinary reply ("Thanks John, your deposit is confirmed."). The operator writes the English
+  and the model only renders it, so there is no invented promise to police. What IS enforced:
+  value fidelity in both directions, plus, for en -> vi ONLY, a refusal (422) when a number,
+  amount, percentage, URL or emoji is missing from the result, or when a sentence is left in
+  English (`findResidualEnglish`).
+  vi -> en is a reading aid, so a changed value returns the text with an explicit `warning`
+  instead of withholding it. This asymmetry is asserted in the tests.
+- FIDELITY SHARED MODULE: `services/support/TranslationValueGuard.js` exports
+  `protectedTokenDiff` and `MAX_MESSAGE_CHARS` (4000) so the route, the CLI and the tests
+  cannot drift. It reuses the bot's `extractFidelityTokens`, so "$50" and "50 USD" compare
+  equal - hand-rolled digit scanning would flag every currency conversion as a change.
+- THE PAGE IS INERT AND TOKEN-FREE: `public/translate.html` carries no `{{CANONICAL_ORIGIN}}`,
+  reads `localStorage.jwt_token` and calls the admin API with it. It is served with
+  `res.sendFile` (with `X-Robots-Tag: noindex` + `no-store`) instead of going through
+  OriginTemplate; `tests/primary_domain_kalderix.test.js` 5b now allows exactly two raw-served
+  pages and asserts BOTH are token-free, so the original "no raw index.html" invariant holds.
+- TRAPS FOUND WHILE BUILDING IT:
+  * bind the buttons BEFORE revealing the panel - the first version bound them after
+    `show(panel)`, so a click in that window was silently swallowed. Caught only by driving a
+    real browser; the DOM looked perfect.
+  * `navigator.clipboard.writeText` can stay PENDING (permission prompt / focus rules)
+    instead of rejecting, which strands the Copy button forever. It is now raced against a
+    1.2 s timer and falls back to a hidden textarea + `execCommand('copy')`.
+  * `spawnSync` in a test blocks the event loop, so an in-process fake provider can never
+    answer the child. The CLI end-to-end test uses async `execFile`.
+  * `--file path` (space form) was not parsed by the old `--flag=value` reader; the CLI now
+    accepts both, and a value flag consumes the next argument so it is not read as the message.
+- TESTS: NEW `tests/support_translate_panel.test.js` (27) drives the REAL route + REAL
+  translator with only `fetch` faked: 401/403 gates, both directions, value preservation,
+  changed-value refusal (en -> vi) vs warning (vi -> en), untranslated-English refusal,
+  NO_ANSWER -> 502, provider error without detail, no key or message text in responses/logs,
+  per-admin 429, 503 when unconfigured, page structure/CSP/no-secret pins, and a CLI
+  end-to-end run against a local OpenAI-compatible server. `npm test` = 4849 tests,
+  4846 pass, 0 fail.
+- BROWSER-CHECKED (headless Chromium over CDP, local harness only, nothing deployed): both
+  boxes translate, the "Translating..." label appears, Copy writes the exact text to the
+  clipboard (verified by reading it back), the oversized-message error renders, the
+  signed-out gate renders, and the not-configured banner disables both buttons.
+- NOT DONE, ON PURPOSE: no deploy, no commit to `main`, no new production configuration. The
+  panel becomes reachable in production only after the owner approves a merge to `main`.

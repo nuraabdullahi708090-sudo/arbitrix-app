@@ -525,8 +525,16 @@ test('5a. the page middleware runs before express.static and the SEO routes befo
 test('5b. no path can serve index.html raw any more', () => {
   const server = read('server.js');
   const raw = Array.from(server.matchAll(/sendFile\(path\.join\(__dirname, 'public', '[^']+'\)\)/g)).map((m) => m[0]);
-  assert.deepStrictEqual(raw, ["sendFile(path.join(__dirname, 'public', 'business-registration.html'))"],
-    'only the token-free business-registration page is still served as a raw file');
+  // Both exceptions are TOKEN-FREE pages: a raw serve can only be safe when the
+  // file contains no {{CANONICAL_ORIGIN}}, and that is asserted below for each.
+  assert.deepStrictEqual(raw, [
+    "sendFile(path.join(__dirname, 'public', 'translate.html'))",
+    "sendFile(path.join(__dirname, 'public', 'business-registration.html'))"
+  ], 'only token-free pages are still served as raw files');
+  for (const page of ['business-registration.html', 'translate.html']) {
+    assert.strictEqual(read('public/' + page).includes('{{CANONICAL_ORIGIN}}'), false,
+      page + ' is served raw, so it must not carry the origin token');
+  }
   assert.strictEqual(server.indexOf("sendFile(path.join(__dirname, 'public', 'index.html'))"), -1);
 });
 

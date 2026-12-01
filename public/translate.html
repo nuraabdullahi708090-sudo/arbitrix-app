@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kalderix — Translation Panel</title>
+<style>
+    :root{
+        --brand:#5EA0FF;
+        --brand-soft:rgb(94 160 255 / .16);
+        --brand-border:rgb(94 160 255 / .38);
+        --bg:#0B1020;
+        --panel:#131A2E;
+        --panel-2:#0F1526;
+        --line:rgb(255 255 255 / .10);
+        --text:#EAF0FF;
+        --muted:#9AA8C7;
+        --ok:#2ADB93;
+        --warn:#F5B942;
+        --danger:#FF6B81;
+        --radius:14px;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0}
+    body{
+        background:radial-gradient(1100px 520px at 50% -10%,rgb(94 160 255 / .13),transparent 62%),var(--bg);
+        color:var(--text);
+        font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+        min-height:100vh;
+        -webkit-font-smoothing:antialiased;
+    }
+    .wrap{max-width:1120px;margin:0 auto;padding:28px 20px 56px}
+    header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+    .brand{display:flex;align-items:baseline;gap:10px}
+    .brand b{font-size:19px;letter-spacing:.2px}
+    .brand span{color:var(--muted);font-size:13px}
+    .back{color:var(--muted);text-decoration:none;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:7px 13px}
+    .back:hover{color:var(--text);border-color:var(--brand-border)}
+    .notice{
+        border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);
+        padding:14px 16px;margin:0 0 18px;font-size:14px
+    }
+    .notice.warn{border-color:rgb(245 185 66 / .45);background:rgb(245 185 66 / .08)}
+    .notice.error{border-color:rgb(255 107 129 / .45);background:rgb(255 107 129 / .08)}
+    .notice a{color:var(--brand)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+    @media (max-width:900px){.grid{grid-template-columns:1fr}}
+    .card{
+        background:linear-gradient(180deg,var(--panel),var(--panel-2));
+        border:1px solid var(--line);border-radius:var(--radius);
+        padding:18px;display:flex;flex-direction:column;gap:12px
+    }
+    .card h2{margin:0;font-size:16px;letter-spacing:.2px}
+    .card .hint{margin:0;color:var(--muted);font-size:13px}
+    textarea{
+        width:100%;min-height:168px;resize:vertical;
+        background:#0A0F1D;color:var(--text);
+        border:1px solid var(--line);border-radius:10px;
+        padding:12px 13px;font:inherit;line-height:1.55
+    }
+    textarea:focus{outline:none;border-color:var(--brand-border);box-shadow:0 0 0 3px var(--brand-soft)}
+    .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .row .spacer{flex:1 1 auto}
+    .count{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+    .count.over{color:var(--danger)}
+    button{
+        font:inherit;cursor:pointer;border-radius:10px;padding:10px 16px;
+        border:1px solid var(--line);background:transparent;color:var(--text);
+        transition:background .15s,border-color .15s,opacity .15s
+    }
+    button:hover:not(:disabled){border-color:var(--brand-border);background:rgb(255 255 255 / .04)}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    button.primary{background:var(--brand);border-color:var(--brand);color:#06101F;font-weight:600}
+    button.primary:hover:not(:disabled){background:#7DB4FF}
+    button.ghost{font-size:13px;padding:7px 12px;color:var(--muted)}
+    button.busy::after{
+        content:"";display:inline-block;width:12px;height:12px;margin-left:8px;
+        border:2px solid rgb(6 16 31 / .35);border-top-color:#06101F;border-radius:50%;
+        animation:spin .7s linear infinite;vertical-align:-2px
+    }
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .error{
+        border:1px solid rgb(255 107 129 / .45);background:rgb(255 107 129 / .08);
+        color:#FFD9DF;border-radius:10px;padding:10px 12px;font-size:13px
+    }
+    .warn{
+        border:1px solid rgb(245 185 66 / .45);background:rgb(245 185 66 / .09);
+        color:#FFEBC2;border-radius:10px;padding:10px 12px;font-size:13px
+    }
+    .out h3{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.3px;text-transform:uppercase}
+    .output{
+        min-height:96px;white-space:pre-wrap;word-break:break-word;
+        background:#0A0F1D;border:1px solid var(--line);border-radius:10px;
+        padding:12px 13px;font-size:15px;line-height:1.6
+    }
+    .output.empty{color:var(--muted);font-style:italic}
+    .hidden{display:none !important}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+    footer.foot{margin-top:26px;color:var(--muted);font-size:12px;text-align:center;line-height:1.7}
+    .steps{margin:0;padding-left:20px;color:var(--muted);font-size:13px}
+    .steps li{margin:2px 0}
+</style>
+</head>
+<body>
+<main class="wrap">
+    <header class="top">
+        <div class="brand"><b>Kalderix</b><span>Translation panel · Vietnamese ⇄ English</span></div>
+        <a class="back" href="/">← Back to dashboard</a>
+    </header>
+
+    <div id="gate" class="notice warn hidden" role="alert"></div>
+
+    <div id="serviceNotice" class="notice warn hidden" role="status"></div>
+
+    <section class="grid" id="panel" hidden>
+        <article class="card" data-direction="vi-en">
+            <h2 id="title-vi-en">Vietnamese → English</h2>
+            <p class="hint" id="hint-vi-en">Paste the message you received from a prospect.</p>
+            <label class="sr-only" for="src-vi-en">Vietnamese message</label>
+            <textarea id="src-vi-en" spellcheck="false" dir="auto"
+                placeholder="Dán tin nhắn tiếng Việt của khách hàng vào đây…"></textarea>
+            <div class="row">
+                <span class="count" id="count-vi-en">0 / 4000</span>
+                <span class="spacer"></span>
+                <button type="button" class="ghost" id="clear-vi-en">Clear</button>
+                <button type="button" class="primary" id="go-vi-en">Translate</button>
+            </div>
+            <div class="error hidden" id="err-vi-en" role="alert"></div>
+            <section class="out" id="out-wrap-vi-en" hidden>
+                <h3>English translation</h3>
+                <div class="output" id="out-vi-en" tabindex="0" aria-live="polite"></div>
+                <div class="warn hidden" id="warn-vi-en" role="status"></div>
+                <div class="row">
+                    <span class="spacer"></span>
+                    <button type="button" class="primary" id="copy-vi-en">Copy English</button>
+                </div>
+            </section>
+        </article>
+
+        <article class="card" data-direction="en-vi">
+            <h2 id="title-en-vi">English → Vietnamese</h2>
+            <p class="hint" id="hint-en-vi">Write the reply you want to send.</p>
+            <label class="sr-only" for="src-en-vi">English reply</label>
+            <textarea id="src-en-vi" spellcheck="false" dir="auto"
+                placeholder="Write your reply in English here…"></textarea>
+            <div class="row">
+                <span class="count" id="count-en-vi">0 / 4000</span>
+                <span class="spacer"></span>
+                <button type="button" class="ghost" id="clear-en-vi">Clear</button>
+                <button type="button" class="primary" id="go-en-vi">Translate</button>
+            </div>
+            <div class="error hidden" id="err-en-vi" role="alert"></div>
+            <section class="out" id="out-wrap-en-vi" hidden>
+                <h3>Vietnamese translation</h3>
+                <div class="output" id="out-en-vi" tabindex="0" aria-live="polite"></div>
+                <div class="warn hidden" id="warn-en-vi" role="status"></div>
+                <div class="row">
+                    <span class="spacer"></span>
+                    <button type="button" class="primary" id="copy-en-vi">Copy Vietnamese</button>
+                </div>
+            </section>
+        </article>
+    </section>
+
+    <footer class="foot">
+        <ol class="steps">
+            <li>Copy the Vietnamese message and paste it into the left box, then translate and read the English.</li>
+            <li>Write your reply in the right box, translate it, copy the Vietnamese and paste it into Messenger yourself.</li>
+            <li>Nothing is sent automatically. Ctrl/⌘ + Enter translates.</li>
+        </ol>
+        Manual translation only · administrator access
+    </footer>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var TRANSLATE_URL = '/api/admin/support/translate';
+    var STATUS_URL = '/api/admin/support/translate/status';
+    var MAX_CHARS = 4000;
+
+    function token() {
+        try { return localStorage.getItem('jwt_token') || ''; } catch (e) { return ''; }
+    }
+
+    function el(id) { return document.getElementById(id); }
+
+    function show(node, visible) {
+        if (!node) return;
+        node.classList.toggle('hidden', !visible);
+    }
+
+    function showGate(html) {
+        var gate = el('gate');
+        gate.innerHTML = html;
+        show(gate, true);
+        show(el('panel'), false);
+    }
+
+    function showService(message) {
+        var box = el('serviceNotice');
+        box.textContent = message;
+        show(box, true);
+    }
+
+    function hideService() {
+        show(el('serviceNotice'), false);
+    }
+
+    function setBusy(button, busy, label) {
+        if (!button) return;
+        button.disabled = busy;
+        button.classList.toggle('busy', busy);
+        button.setAttribute('aria-busy', busy ? 'true' : 'false');
+        if (label) button.textContent = label;
+    }
+
+    function renderError(direction, message) {
+        var box = el('err-' + direction);
+        box.textContent = message;
+        show(box, true);
+    }
+
+    function clearError(direction) {
+        var box = el('err-' + direction);
+        box.textContent = '';
+        show(box, false);
+    }
+
+    function renderWarning(direction, warning) {
+        var box = el('warn-' + direction);
+        if (!warning) { box.textContent = ''; show(box, false); return; }
+        var parts = [];
+        if (warning.values && warning.values.length) {
+            parts.push('These values changed: ' + warning.values.join(', '));
+        }
+        if (warning.emoji && warning.emoji.length) {
+            parts.push('Emoji dropped: ' + warning.emoji.join(' '));
+        }
+        box.textContent = 'Check before using: ' + parts.join(' · ');
+        show(box, true);
+    }
+
+    function renderOutput(direction, text) {
+        var out = el('out-' + direction);
+        out.textContent = text;
+        out.classList.remove('empty');
+        show(el('out-wrap-' + direction), true);
+    }
+
+    function updateCount(direction) {
+        var source = el('src-' + direction);
+        var counter = el('count-' + direction);
+        var length = source.value.length;
+        counter.textContent = length + ' / ' + MAX_CHARS;
+        counter.classList.toggle('over', length > MAX_CHARS);
+    }
+
+    async function readError(response) {
+        var payload = null;
+        try { payload = await response.json(); } catch (e) { payload = null; }
+        var message = payload && payload.message ? String(payload.message) : '';
+        if (response.status === 429) {
+            var wait = payload && payload.retryAfter ? payload.retryAfter : 60;
+            message = message || ('Too many requests. Wait ' + wait + ' seconds and try again.');
+        }
+        if (!message) message = 'Translation failed (HTTP ' + response.status + '). Try again.';
+        return { payload: payload, message: message };
+    }
+
+    async function translate(direction) {
+        var source = el('src-' + direction);
+        var text = source.value.trim();
+        var go = el('go-' + direction);
+        clearError(direction);
+        renderWarning(direction, null);
+        if (!text) {
+            renderError(direction, 'Paste the message you want translated.');
+            source.focus();
+            return;
+        }
+        if (text.length > MAX_CHARS) {
+            renderError(direction, 'That message is too long. Keep it under ' + MAX_CHARS + ' characters.');
+            source.focus();
+            return;
+        }
+        var label = go.getAttribute('data-label') || go.textContent;
+        go.setAttribute('data-label', label);
+        setBusy(go, true, 'Translating…');
+        try {
+            var response = await fetch(TRANSLATE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() },
+                body: JSON.stringify({ direction: direction, text: text })
+            });
+            if (response.status === 401 || response.status === 403) {
+                showGate('Your session is not an administrator session any more. <a href="/">Sign in again</a>, then reload this page.');
+                return;
+            }
+            if (!response.ok) {
+                var failure = await readError(response);
+                renderError(direction, failure.message);
+                return;
+            }
+            var data = await response.json();
+            if (!data || data.ok !== true || typeof data.translation !== 'string') {
+                renderError(direction, 'Translation failed. Try again.');
+                return;
+            }
+            renderOutput(direction, data.translation);
+            renderWarning(direction, data.warning);
+        } catch (error) {
+            renderError(direction, 'Could not reach the server. Check your connection and try again.');
+        } finally {
+            go.textContent = label;
+            go.classList.remove('busy');
+            go.disabled = false;
+            go.setAttribute('aria-busy', 'false');
+        }
+    }
+
+    /**
+     * Copy through the async Clipboard API, capped at 1.2 s. Some browsers leave
+     * writeText pending (permission prompt, focus rules) instead of rejecting,
+     * which would otherwise strand the button with no feedback and no copy.
+     */
+    async function writeClipboard(text) {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return false;
+        try {
+            var timeout = new Promise(function (resolve) { setTimeout(function () { resolve('timeout'); }, 1200); });
+            var attempt = navigator.clipboard.writeText(text).then(function () { return 'ok'; }, function () { return 'fail'; });
+            var outcome = await Promise.race([attempt, timeout]);
+            return outcome === 'ok';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    async function copy(direction) {
+        var text = el('out-' + direction).textContent || '';
+        if (!text.trim()) return;
+        var button = el('copy-' + direction);
+        var label = button.getAttribute('data-label') || button.textContent;
+        button.setAttribute('data-label', label);
+        var done = await writeClipboard(text);
+        if (!done) {
+            var helper = document.createElement('textarea');
+            helper.value = text;
+            helper.setAttribute('readonly', '');
+            helper.style.position = 'fixed';
+            helper.style.top = '0';
+            helper.style.opacity = '0';
+            document.body.appendChild(helper);
+            helper.focus();
+            helper.select();
+            try { done = document.execCommand('copy'); } catch (e) { done = false; }
+            document.body.removeChild(helper);
+        }
+        button.textContent = done ? 'Copied ✓' : 'Select the text and press Ctrl+C';
+        setTimeout(function () { button.textContent = label; }, 1600);
+    }
+
+    function bind(direction) {
+        var source = el('src-' + direction);
+        var go = el('go-' + direction);
+        var clear = el('clear-' + direction);
+        var copyButton = el('copy-' + direction);
+        source.addEventListener('input', function () { updateCount(direction); });
+        source.addEventListener('keydown', function (event) {
+            if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault();
+                translate(direction);
+            }
+        });
+        go.addEventListener('click', function () { translate(direction); });
+        clear.addEventListener('click', function () {
+            source.value = '';
+            updateCount(direction);
+            clearError(direction);
+            renderWarning(direction, null);
+            show(el('out-wrap-' + direction), false);
+            el('out-' + direction).textContent = '';
+            source.focus();
+        });
+        if (copyButton) copyButton.addEventListener('click', function () { copy(direction); });
+        updateCount(direction);
+    }
+
+    async function start() {
+        if (!token()) {
+            showGate('Sign in to the dashboard as an administrator, then open this page again. <a href="/">Go to sign in</a>');
+            return;
+        }
+        var me;
+        try {
+            me = await fetch('/api/auth/me', { headers: { 'Authorization': 'Bearer ' + token() } });
+        } catch (error) {
+            showGate('Could not reach the server. Reload the page to try again.');
+            return;
+        }
+        if (!me.ok) {
+            showGate('Your session has expired. <a href="/">Sign in again</a>, then reload this page.');
+            return;
+        }
+        var account = null;
+        try { account = (await me.json()).user || null; } catch (e) { account = null; }
+        var isAdmin = Boolean(account) && (account.isAdmin === true || account.is_admin === 1 || account.is_admin === true);
+        if (!isAdmin) {
+            showGate('This panel is for administrators only.');
+            return;
+        }
+        // Handlers are attached BEFORE the panel is shown, so a click cannot land
+        // on an unbound button in the first paint.
+        bind('vi-en');
+        bind('en-vi');
+        show(el('panel'), true);
+        try {
+            var status = await fetch(STATUS_URL, { headers: { 'Authorization': 'Bearer ' + token() } });
+            var info = status.ok ? await status.json() : null;
+            if (info && info.maxChars) {
+                // The server owns the cap; the page only displays it.
+                MAX_CHARS = info.maxChars;
+                updateCount('vi-en');
+                updateCount('en-vi');
+            }
+            if (info && info.available === false) {
+                showService('Translation is not configured on this server yet (no DeepSeek credential). The boxes below will not work until it is.');
+                ['vi-en', 'en-vi'].forEach(function (d) { el('go-' + d).disabled = true; });
+            } else if (!status.ok) {
+                showService('Could not read the translation service status. Translations may still work.');
+            } else {
+                hideService();
+            }
+        } catch (error) {
+            showService('Could not read the translation service status. Translations may still work.');
+        }
+    }
+
+    start();
+})();
+</script>
+</body>
+</html>

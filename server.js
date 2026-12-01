@@ -152,6 +152,9 @@ const {
   createNativeSupportService
 } = require('./services/NativeSupport');
 const { registerNativeSupportRoutes } = require('./services/nativeSupportRoutes');
+// Manual Vietnamese <-> English translation panel (admin-only). Reuses the
+// SupportTranslator instance below; it sends nothing and answers nothing.
+const { registerSupportTranslateRoutes, PAGE_ROUTE: TRANSLATE_PAGE_ROUTE } = require('./services/supportTranslateRoutes');
 const { createSupportInboxBridge } = require('./services/SupportInboxBridge');
 const telegramSupportI18n = require('./services/telegram-i18n');
 
@@ -6790,6 +6793,24 @@ if (nativeSupport) {
   console.log('[NativeSupport] disabled (set NATIVE_SUPPORT_ENABLED=true to enable the in-app messenger)');
 }
 
+// Manual translation panel. Admin-only and independent of NATIVE_SUPPORT_ENABLED:
+// it is an operator utility, not part of the customer messenger. The engine is the
+// SAME supportTranslator instance created above, so there is one provider and one
+// credential; if that instance is not usable and DEEPSEEK_API_KEY is configured,
+// the panel builds its own instance from the same credential.
+try {
+  registerSupportTranslateRoutes(app, {
+    authMiddleware,
+    adminMiddleware,
+    sharedTranslator: supportTranslator,
+    env: process.env
+  });
+} catch (translateWiringError) {
+  console.error('[translate-panel] routes not registered:',
+    translateWiringError && translateWiringError.message ? translateWiringError.message : translateWiringError);
+}
+
+
 if (telegramConfig.token) {
   console.log('[Telegram] Support bot configured (webhook path /api/telegram/webhook)');
   // Said out loud at boot because this is read ONCE, at startup: a process that
@@ -13149,6 +13170,19 @@ app.get('/', (req, res) => {
 
 app.get('/admin', (req, res) => {
   sendTemplatedPage(req, res, 'index.html');
+});
+
+// Manual Vietnamese <-> English translation panel for administrators.
+// Static markup only: it reads no session, touches no database and carries no
+// secret. Every translation requires an admin JWT (see
+// services/supportTranslateRoutes.js), so this page is inert for anyone else.
+// Registered BEFORE the SPA fallback so the URL always resolves to the panel,
+// never to the app shell; `noindex` keeps it out of search. (No file exists at
+// this path, so the static handler above never answers it.)
+app.get([TRANSLATE_PAGE_ROUTE, TRANSLATE_PAGE_ROUTE + '/', TRANSLATE_PAGE_ROUTE + '.html'], (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'translate.html'));
 });
 
 // Marketing onboarding page: standalone branded "How Kalderix Works" page
