@@ -12874,3 +12874,19 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   to confirm the model now translates instead of declining; if it reports
   `(reasoning-only)`, the configured model is a reasoning variant and
   `SUPPORT_TRANSLATION_MODEL` should point at a chat model.
+
+
+## Partners page video replaced with the Kalderix product walkthrough (2026-12-01)
+- `public/video/arbitrix-partner-payout-demo.mp4` (42.7 s, 1080x1920, 30 fps,
+  11,913,257 B) and its poster `.jpg` (135,219 B) were REPLACED in place with a new
+  recording of the current build: sign-in -> dashboard -> $50 promotional credit ->
+  Partner Programme (20% one-time) -> referral link -> referral activity -> closing
+  card. Filenames were kept because the live static assets are served with
+  `cache-control: public, max-age=0` + ETag, so every client revalidates.
+- The `partners_video_locale.test.js` sha256/size pins were updated in the same
+  commit (they exist so a recording can only change deliberately).
+- UNCHANGED on purpose: the locale mapping/fallback architecture, the page markup,
+  and the visible `partners.demoDisclosure` paragraph under the player, which still
+  says "Simulated demo". The recording is genuine UI but its balances and referral
+  earnings are fixture data, so that disclosure is still accurate; removing it is a
+  separate decision, not part of swapping the file.

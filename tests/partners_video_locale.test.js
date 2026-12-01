@@ -51,10 +51,10 @@ const EN_POSTER = '/video/arbitrix-partner-payout-poster.jpg';
 // The English assets are frozen by this change: the task requires the existing
 // English recording to remain exactly as it is. (Updating the recording is a
 // deliberate, separate decision that must update these pins.)
-const EN_VIDEO_SHA256 = '85a3f42fb511934c193b389e3018986e3df00441d2a762b2d4d9fd4c8fd38922';
-const EN_VIDEO_SIZE = 3040368;
-const EN_POSTER_SHA256 = '800576039903cd616fb8827c7afa4be941a41f8ef951223c12f03347b5673f4d';
-const EN_POSTER_SIZE = 85419;
+const EN_VIDEO_SHA256 = '37257931f60ba2b854f8f1e4d97c36db79f8e57f47acfaa07fe300cc7e07e3a2';
+const EN_VIDEO_SIZE = 11913257;
+const EN_POSTER_SHA256 = '94fb32a9e919341fbff5f71c7470b46e3b9d1c43f28e501560c2b5bf9d3fe8ab';
+const EN_POSTER_SIZE = 135219;
 
 /* ------------------------------------------------------------------ *
  * helpers
