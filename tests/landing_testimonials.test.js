@@ -21,10 +21,10 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
-const DICT_SIZE = 1586; // +3 kyc.resubmission.* keys (admin reason in the Verification Center). demo mode removed: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 (deposit help card retired; arbOpp example tag + card footer retired)
+const DICT_SIZE = 1589; // +3 admin.doc.* keys for the admin KYC document download. History: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 -> 1589 (deposit help card retired; arbOpp tag + footer retired; KYC resubmission keys; admin download keys)
 // +1 license.* key for the operating-license footer link (the four card-only
 // keys left with the card).
-// 1586 keys/locale now = 1557 outside landing.testimonials.* plus the 24
+// 1589 keys/locale now = 1557 outside landing.testimonials.* plus the 24
 // landing.testimonials.* keys and the 2 bot.* engine-disclosure keys
 // (1574 + 24 + 2 = 1600). The most recent additions are the 8 deposit/withdrawal
 // tutorial keys (deposit.tutorials.* and withdraw.tutorial.*) added with the
@@ -37,15 +37,15 @@ const DICT_SIZE = 1586; // +3 kyc.resubmission.* keys (admin reason in the Verif
 // expanded landing.assets.* universe (metals) and the 4 remaining landing
 // arbOpp.* notification keys.
 // BASE_OUTSIDE_TESTIMONIALS counts the keys OUTSIDE landing.testimonials.* and
-// outside ALLOWED_EXTRA. Last change: +3 kyc.resubmission.* keys (the
-// admin-entered resubmission reason shown in the Verification Center), so
-// 1532 -> 1535 and DICT_SIZE 1583 -> 1586. Before that the in-app-support
+// outside ALLOWED_EXTRA. Last change: +3 admin.doc.* keys for the admin KYC
+// document download (Download / Downloading / Download failed), so
+// 1535 -> 1538 and DICT_SIZE 1586 -> 1589. Before that the in-app-support
 // consolidation retired four customer-facing Telegram support keys
 // (support.telegramShort / support.officialTelegram / support.notConfigured /
 // support.human.title) and added two (support.startChat / support.chatHint).
 // Bumped by the 5 read-only admin reconciliation keys added with the Q8QPay
 // settlement work (1590 keys/locale; testimonials keys themselves unchanged).
-const BASE_OUTSIDE_TESTIMONIALS = 1535;
+const BASE_OUTSIDE_TESTIMONIALS = 1538;
   // carries primaryLabel/backupLabel/oliviaBtn/alexBtn/alexNote and dropped the two
   // retired deposit.crypto.* keys (net +3).
 

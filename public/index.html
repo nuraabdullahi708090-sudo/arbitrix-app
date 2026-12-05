@@ -12304,6 +12304,9 @@ const TRANSLATIONS = {
         'admin.export.failed': 'Export failed',
         'admin.doc.loadImageFailed': 'Failed to load document image',
         'admin.doc.notAvailable': 'Document not available',
+        'admin.doc.download': 'Download',
+        'admin.doc.downloading': 'Downloading...',
+        'admin.doc.downloadFailed': 'Could not download the document. Please try again.',
         'admin.doc.loadFailed': 'Failed to load document',
         'admin.invoice.detailsComingSoon': 'Invoice details coming soon',
         'admin.webhook.retrySuccess': 'Webhook retried successfully!',
@@ -13910,6 +13913,9 @@ const TRANSLATIONS = {
         'admin.export.failed': 'Error en la exportación',
         'admin.doc.loadImageFailed': 'Error al cargar la imagen del documento',
         'admin.doc.notAvailable': 'Documento no disponible',
+        'admin.doc.download': 'Descargar',
+        'admin.doc.downloading': 'Descargando...',
+        'admin.doc.downloadFailed': 'No se pudo descargar el documento. Int\u00e9ntalo de nuevo.',
         'admin.doc.loadFailed': 'Error al cargar el documento',
         'admin.invoice.detailsComingSoon': 'Próximamente detalles de la factura',
         'admin.webhook.retrySuccess': '¡Webhook reintentado con éxito!',
@@ -15517,6 +15523,9 @@ const TRANSLATIONS = {
         'admin.export.failed': 'Falha na exportação',
         'admin.doc.loadImageFailed': 'Falha ao carregar imagem do documento',
         'admin.doc.notAvailable': 'Documento indisponível',
+        'admin.doc.download': 'Baixar',
+        'admin.doc.downloading': 'Baixando...',
+        'admin.doc.downloadFailed': 'N\u00e3o foi poss\u00edvel baixar o documento. Tente novamente.',
         'admin.doc.loadFailed': 'Falha ao carregar documento',
         'admin.invoice.detailsComingSoon': 'Detalhes da fatura em breve',
         'admin.webhook.retrySuccess': 'Webhook reenviado com sucesso!',
@@ -17124,6 +17133,9 @@ const TRANSLATIONS = {
         'admin.export.failed': "Échec de l'export",
         'admin.doc.loadImageFailed': "Échec du chargement de l'image du document",
         'admin.doc.notAvailable': 'Document indisponible',
+        'admin.doc.download': 'T\u00e9l\u00e9charger',
+        'admin.doc.downloading': 'T\u00e9l\u00e9chargement...',
+        'admin.doc.downloadFailed': 'Impossible de t\u00e9l\u00e9charger le document. Veuillez r\u00e9essayer.',
         'admin.doc.loadFailed': 'Échec du chargement du document',
         'admin.invoice.detailsComingSoon': 'Détails de la facture bientôt disponibles',
         'admin.webhook.retrySuccess': 'Webhook relancé avec succès !',
@@ -18731,6 +18743,9 @@ const TRANSLATIONS = {
         'admin.export.failed': 'فشل التصدير',
         'admin.doc.loadImageFailed': 'فشل تحميل صورة المستند',
         'admin.doc.notAvailable': 'المستند غير متاح',
+        'admin.doc.download': '\u062a\u0646\u0632\u064a\u0644',
+        'admin.doc.downloading': '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u0646\u0632\u064a\u0644...',
+        'admin.doc.downloadFailed': '\u062a\u0639\u0630\u0651\u0631 \u062a\u0646\u0632\u064a\u0644 \u0627\u0644\u0645\u0633\u062a\u0646\u062f. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
         'admin.doc.loadFailed': 'فشل تحميل المستند',
         'admin.invoice.detailsComingSoon': 'تفاصيل الفاتورة قريبًا',
         'admin.webhook.retrySuccess': 'تمت إعادة محاولة الـ webhook بنجاح!',
@@ -20338,6 +20353,9 @@ const TRANSLATIONS = {
         'admin.export.failed': '导出失败',
         'admin.doc.loadImageFailed': '加载文档图像失败',
         'admin.doc.notAvailable': '文档不可用',
+        'admin.doc.download': '\u4e0b\u8f7d',
+        'admin.doc.downloading': '\u6b63\u5728\u4e0b\u8f7d...',
+        'admin.doc.downloadFailed': '\u65e0\u6cd5\u4e0b\u8f7d\u8be5\u6587\u4ef6\uff0c\u8bf7\u91cd\u8bd5\u3002',
         'admin.doc.loadFailed': '加载文档失败',
         'admin.invoice.detailsComingSoon': '发票详情即将推出',
         'admin.webhook.retrySuccess': 'Webhook 重试成功！',
@@ -21945,6 +21963,9 @@ const TRANSLATIONS = {
         'admin.export.failed': 'Xuất dữ liệu thất bại',
         'admin.doc.loadImageFailed': 'Không thể tải hình ảnh tài liệu',
         'admin.doc.notAvailable': 'Tài liệu không khả dụng',
+        'admin.doc.download': 'T\u1ea3i xu\u1ed1ng',
+        'admin.doc.downloading': '\u0110ang t\u1ea3i xu\u1ed1ng...',
+        'admin.doc.downloadFailed': 'Kh\u00f4ng th\u1ec3 t\u1ea3i xu\u1ed1ng t\u00e0i li\u1ec7u. Vui l\u00f2ng th\u1eed l\u1ea1i.',
         'admin.doc.loadFailed': 'Không thể tải tài liệu',
         'admin.invoice.detailsComingSoon': 'Chi tiết hóa đơn sẽ sớm có',
         'admin.webhook.retrySuccess': 'Đã gửi lại webhook thành công!',
@@ -31596,6 +31617,7 @@ function renderKYCDetails(data) {
                    '<div style="font-size:11px;font-weight:600;color:var(--kx-text);margin-bottom:4px;">' + escapeHtml(d.type) + '</div>' +
                    '<div style="font-size:10px;color:var(--text-secondary);margin-bottom:8px;">' + escapeHtml(d.originalFilename) + ' ' + t('admin.kyc.docSize', {size: (d.fileSize / 1024).toFixed(1)}) + '</div>' +
                    '<button type="button" class="btn btn-secondary btn-sm" onclick="viewKYCDocument(\'' + d.id + '\')"><i class="fas fa-eye"></i> ' + t('admin.view') + '</button>' +
+                   '<button type="button" class="btn btn-secondary btn-sm" style="margin-inline-start:6px;" data-kyc-download="' + escapeHtml(String(d.id)) + '" onclick="downloadKYCDocument(this)"' + (d.id ? '' : ' disabled') + '><i class="fas fa-download"></i> ' + escapeHtml(t('admin.doc.download')) + '</button>' +
                    '</div>';
         }).join('');
     } else {
@@ -31650,6 +31672,58 @@ function viewKYCDocument(documentId) {
         }
     })
     .catch(e => showToast(t('admin.doc.loadFailed'), 'error'));
+}
+
+function kycDownloadFilename(headers, fallback) {
+    var raw = '';
+    try {
+        raw = headers && typeof headers.get === 'function' ? (headers.get('Content-Disposition') || '') : '';
+    } catch (e) {
+        raw = '';
+    }
+    var match = /filename\*=UTF-8''([^;]+)/i.exec(raw) || /filename="([^"]+)"/i.exec(raw);
+    var name = '';
+    if (match) {
+        try { name = decodeURIComponent(match[1]); } catch (e) { name = match[1]; }
+    }
+    name = String(name || '').split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 120);
+    if (!name || name === '.' || name === '..') return fallback;
+    return name;
+}
+
+async function downloadKYCDocument(btn) {
+    if (!btn || btn.disabled) return;
+    var documentId = btn.getAttribute('data-kyc-download');
+    var verificationId = currentKYCReview;
+    if (!documentId || !verificationId) {
+        showToast(t('admin.doc.notAvailable'), 'error');
+        return;
+    }
+    var token = localStorage.getItem('jwt_token');
+    var original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(t('admin.doc.downloading'));
+    try {
+        var res = await fetch('/api/admin/kyc/verification/' + encodeURIComponent(verificationId) +
+            '/documents/' + encodeURIComponent(documentId) + '/download',
+            { headers: { 'Authorization': 'Bearer ' + token } });
+        if (!res.ok) throw new Error('KYC document download failed');
+        var blob = await res.blob();
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = kycDownloadFilename(res.headers, 'kyc-document-' + documentId);
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) {
+        showToast(t('admin.doc.downloadFailed'), 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+    }
 }
 
 function closeKYCDocViewer() {

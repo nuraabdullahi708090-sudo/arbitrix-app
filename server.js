@@ -8711,6 +8711,54 @@ app.get('/api/admin/kyc/document/:documentId', authMiddleware, adminMiddleware, 
   }
 });
 
+// Download a KYC document as an attachment.
+//
+// SECURITY:
+// - admin only (authMiddleware + adminMiddleware) and ids only in the URL: the
+//   browser never supplies a storage path, a filename or a MIME type;
+// - the document must belong to the verification submission named in the URL,
+//   so an id from another submission or another customer answers 404;
+// - the bytes are streamed from the private bucket by the server (no signed URL
+//   or storage path is ever returned to the client);
+// - the response is an attachment with a trusted type, a sanitized filename and
+//   nosniff, so a crafted document cannot execute in an admin's browser.
+app.get('/api/admin/kyc/verification/:verificationId/documents/:documentId/download', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const verificationId = String(req.params.verificationId);
+    const documentId = String(req.params.documentId);
+
+    if (!/^\d{1,19}$/.test(verificationId) || !/^\d{1,19}$/.test(documentId)) {
+      return res.status(400).json({ error: 'Invalid document reference' });
+    }
+
+    const adminId = req.user.id;
+    const ipAddress = req.ip || req.connection.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+
+    const document = await kycService.getDocumentForDownload(verificationId, documentId);
+
+    // SECURITY: audit the download before any bytes leave the server.
+    await kycService.logDocumentAccess(adminId, documentId, ipAddress, userAgent);
+
+    res.setHeader('Content-Type', document.mimeType);
+    res.setHeader('Content-Disposition', document.contentDisposition);
+    res.setHeader('Content-Length', String(document.buffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    return res.end(document.buffer);
+  } catch (error) {
+    const status = error && error.status ? error.status : 500;
+    if (status >= 500) {
+      console.error('[Admin KYC] Download error:', error && error.message);
+    }
+    let message = 'Failed to download document';
+    if (error && error.code === 'DOCUMENT_NOT_FOUND') message = 'Document not found';
+    else if (error && error.code === 'UNSUPPORTED_DOCUMENT_TYPE') message = 'Unsupported document type';
+    return res.status(status).json({ error: message });
+  }
+});
+
 // Approve verification
 app.post('/api/admin/kyc/verification/:id/approve', authMiddleware, adminMiddleware, async (req, res) => {
   try {
