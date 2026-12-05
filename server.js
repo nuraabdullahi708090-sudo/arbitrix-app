@@ -1585,6 +1585,11 @@ console.log('[Email] Withdrawal notifications: production=' +
     ? 'on (' + (WITHDRAWAL_EMAIL_CONFIG[ENV_MARKETING_SANDBOX].sandboxCredentials ? 'sandbox credentials' : 'platform credentials') + ')'
     : 'off'));
 
+// Retry sweeper: recovers a claim abandoned by a crash (a `claimed` row older
+// than the lease) and retries a failed send after its backoff. `sent` is never
+// retried. The first pass runs shortly after boot so a restart heals itself.
+withdrawalEmailService.startRetryLoop();
+
 // PLATFORM MINIMUM DEPOSIT (management decision): $50 for BOTH environments.
 // This is the SINGLE SOURCE OF TRUTH for the platform's minimum deposit — it
 // gates production invoice creation (/api/payment/create-invoice), the sandbox

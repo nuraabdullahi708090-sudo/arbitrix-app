@@ -24,6 +24,27 @@
 --   - no INSERT/UPDATE/DELETE of customer or financial rows;
 --   - no storage/bucket policy change.
 --
+-- RETRY BOOKKEEPING (added after the first revision of this file)
+--   A claim is a LEASE, not a tombstone. `attempts` counts send attempts,
+--   `last_attempt_at` is the last attempt, and `next_attempt_at` is when the
+--   sweeper may try again (NULL = nothing scheduled). The application:
+--     * retries a `failed` row once now() >= next_attempt_at, with an
+--       exponential backoff (60s, 2m, 4m ... capped at 6h) up to 5 attempts,
+--       then leaves it `failed` with no next attempt (terminal);
+--     * reclaims a `claimed` row once now() - updated_at > 5 minutes (the
+--       lease), which is what recovers a claim abandoned by a process crash;
+--     * NEVER retries a `sent` or `skipped` row - success is final.
+--   The conditional UPDATE the sweeper uses is the mutual-exclusion primitive,
+--   so two instances cannot both take the same row.
+--
+-- THIS FILE IS RE-RUNNABLE, INCLUDING OVER ITS OWN EARLIER REVISION: the table
+-- is created with the columns, and the three ALTER ... ADD COLUMN IF NOT EXISTS
+-- statements below add them to a table created by the previous revision of
+-- this migration. Applying it twice (or over the old shape) is a no-op.
+--
+-- WHAT THE COLUMNS DO *NOT* ADD: no message body, no address, no recipient,
+-- no amount, no provider response. The table stays ids + status codes.
+--
 -- ROLLBACK
 --   DROP TABLE IF EXISTS public.withdrawal_email_log;
 --   (Safe: the email layer degrades to the provider idempotency key alone.)
@@ -41,12 +62,43 @@ CREATE TABLE IF NOT EXISTS public.withdrawal_email_log (
     status TEXT NOT NULL DEFAULT 'claimed'
         CHECK (status IN ('claimed', 'sent', 'failed', 'skipped')),
     reason TEXT,
+    -- Retry bookkeeping (see the header). attempts is 1 after the first send.
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    last_attempt_at TIMESTAMPTZ,
+    next_attempt_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Additive for a database that already ran the first revision of this file.
+ALTER TABLE public.withdrawal_email_log
+    ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.withdrawal_email_log
+    ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
+ALTER TABLE public.withdrawal_email_log
+    ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ;
+
+-- The CHECK lives on the column for a fresh create; assert it again for a table
+-- that predates it, without failing a re-run.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'withdrawal_email_log_attempts_check'
+          AND conrelid = 'public.withdrawal_email_log'::regclass
+    ) THEN
+        ALTER TABLE public.withdrawal_email_log
+            ADD CONSTRAINT withdrawal_email_log_attempts_check CHECK (attempts >= 0);
+    END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_withdrawal_email_log_user
     ON public.withdrawal_email_log (user_id, created_at DESC);
+
+-- The sweeper's two queries: due retries and abandoned claims.
+CREATE INDEX IF NOT EXISTS idx_withdrawal_email_log_retry
+    ON public.withdrawal_email_log (status, next_attempt_at)
+    WHERE status IN ('claimed', 'failed');
 
 ALTER TABLE public.withdrawal_email_log ENABLE ROW LEVEL SECURITY;
 
@@ -91,6 +143,8 @@ DECLARE
     v_exists BOOLEAN;
     v_unique BOOLEAN;
     v_rls BOOLEAN;
+    v_attempts BOOLEAN;
+    v_retry_columns BOOLEAN;
 BEGIN
     SELECT EXISTS (
         SELECT 1 FROM pg_class c
@@ -113,6 +167,28 @@ BEGIN
     ) INTO v_unique;
     IF NOT v_unique THEN
         RAISE EXCEPTION 'withdrawal_email_log.event_key must be UNIQUE (the duplicate guard)';
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'withdrawal_email_log'
+          AND column_name = 'attempts'
+          AND data_type = 'integer'
+          AND is_nullable = 'NO'
+    ) INTO v_attempts;
+    IF NOT v_attempts THEN
+        RAISE EXCEPTION 'withdrawal_email_log.attempts is required for retry bookkeeping';
+    END IF;
+
+    SELECT COUNT(*) = 2 INTO v_retry_columns
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'withdrawal_email_log'
+      AND column_name IN ('last_attempt_at', 'next_attempt_at')
+      AND data_type = 'timestamp with time zone';
+    IF NOT v_retry_columns THEN
+        RAISE EXCEPTION 'withdrawal_email_log.last_attempt_at/next_attempt_at are required for retry bookkeeping';
     END IF;
 
     SELECT c.relrowsecurity INTO v_rls

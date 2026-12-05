@@ -240,8 +240,11 @@ test('3. a Resend failure leaves the withdrawal and the balance intact', async f
     assert.strictEqual(Number(rows[0].amount), 100);
     assert.strictEqual(rows[0].status, 'pending');
 
-    assert.match(server.output(), /withdrawal_email_failed/, 'the failure is logged');
-    assert.match(server.output(), /"reason":"/, 'with a safe reason code');
+    // A provider failure is no longer terminal: it is logged with a safe reason
+    // and a retry is scheduled (the sweeper reuses the same idempotency key).
+    assert.match(server.output(), /withdrawal_email_retry_scheduled/, 'the failure is logged');
+    assert.match(server.output(), /"reason":"[A-Za-z_]+:[0-9]+"/, 'with a safe reason code');
+    assert.match(server.output(), /"retryInMs":60000/, 'and the backoff');
   } finally {
     await server.stop();
   }
@@ -394,6 +397,135 @@ test('8. an unauthenticated request sends no email', async function () {
     assert.strictEqual(res.status, 401);
     await sleep(900);
     assert.deepStrictEqual(readCapture(server.captureFile), []);
+  } finally {
+    await server.stop();
+  }
+});
+
+// ===========================================================================
+// 9. Retry and crash recovery through the real sweeper
+// ===========================================================================
+function minutesAgo(minutes) {
+  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+}
+
+async function waitFor(captureFile, count, timeoutMs) {
+  return waitForCapture(captureFile, count, timeoutMs || 15000);
+}
+
+test('9. a claim abandoned by a crash is reclaimed by the boot sweep and delivered', async function () {
+  const stale = minutesAgo(10);
+  const server = await boot({
+    scenario: {
+      sandbox_withdrawals: [{
+        id: 77, user_id: OWNER.id, amount: 55, status: 'processing',
+        address: 'TXyzExampleAddress000000000000000001', created_at: stale
+      }],
+      withdrawal_email_log: [{
+        id: 1, event_key: 'sandbox_withdrawal:77', user_id: OWNER.id,
+        environment: 'MARKETING_SANDBOX', withdrawal_id: 77, status: 'claimed',
+        attempts: 1, updated_at: stale, created_at: stale
+      }]
+    }
+  });
+  try {
+    const emails = await waitFor(server.captureFile, 1);
+    assert.strictEqual(emails.length, 1, 'the abandoned claim is delivered after its lease expires');
+    assert.strictEqual(recipientOf(emails[0]), OWNER.email);
+    assert.match(emails[0].subject, /WD-77/);
+    assert.match(emails[0].html, /55\.00 USDT/);
+    assert.match(emails[0].html, /Processing/, 'the retry reports the current status');
+    assert.strictEqual(emails[0].idempotencyKey, 'sandbox_withdrawal:77');
+    assert.match(server.output(), /withdrawal_email_retry_pass/);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('10. a failed notification past its backoff is retried once', async function () {
+  const past = minutesAgo(10);
+  const server = await boot({
+    scenario: {
+      sandbox_withdrawals: [{
+        id: 88, user_id: OWNER.id, amount: 30, status: 'pending',
+        address: 'TXyzExampleAddress000000000000000001', created_at: past
+      }],
+      withdrawal_email_log: [{
+        id: 1, event_key: 'sandbox_withdrawal:88', user_id: OWNER.id,
+        environment: 'MARKETING_SANDBOX', withdrawal_id: 88, status: 'failed',
+        attempts: 2, reason: 'internal_server_error:500',
+        updated_at: past, created_at: past, next_attempt_at: past
+      }]
+    }
+  });
+  try {
+    const emails = await waitFor(server.captureFile, 1);
+    assert.strictEqual(emails.length, 1);
+    assert.match(emails[0].subject, /WD-88/);
+    assert.strictEqual(recipientOf(emails[0]), OWNER.email);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('11. a delivered notification and a not-yet-due failure are never retried', async function () {
+  const past = minutesAgo(30);
+  const future = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const server = await boot({
+    scenario: {
+      sandbox_withdrawals: [
+        { id: 91, user_id: OWNER.id, amount: 10, status: 'completed', address: 'TXyzExampleAddress000000000000000001', created_at: past },
+        { id: 92, user_id: OWNER.id, amount: 20, status: 'pending', address: 'TXyzExampleAddress000000000000000001', created_at: past }
+      ],
+      withdrawal_email_log: [
+        {
+          id: 1, event_key: 'sandbox_withdrawal:91', user_id: OWNER.id,
+          environment: 'MARKETING_SANDBOX', withdrawal_id: 91, status: 'sent',
+          attempts: 1, updated_at: past, created_at: past
+        },
+        {
+          id: 2, event_key: 'sandbox_withdrawal:92', user_id: OWNER.id,
+          environment: 'MARKETING_SANDBOX', withdrawal_id: 92, status: 'failed',
+          attempts: 1, reason: 'Error:500', updated_at: past, created_at: past,
+          next_attempt_at: future
+        }
+      ]
+    }
+  });
+  try {
+    await sleep(7000);
+    assert.deepStrictEqual(readCapture(server.captureFile), [],
+      'a sent row and a row still inside its backoff must not be re-sent');
+    const logs = server.output();
+    assert.ok(!/withdrawal_email_sent/.test(logs), 'nothing was delivered');
+  } finally {
+    await server.stop();
+  }
+});
+
+test('12. a retry never emails twice after it succeeds', async function () {
+  const past = minutesAgo(10);
+  const server = await boot({
+    scenario: {
+      sandbox_withdrawals: [{
+        id: 99, user_id: OWNER.id, amount: 15, status: 'pending',
+        address: 'TXyzExampleAddress000000000000000001', created_at: past
+      }],
+      withdrawal_email_log: [{
+        id: 1, event_key: 'sandbox_withdrawal:99', user_id: OWNER.id,
+        environment: 'MARKETING_SANDBOX', withdrawal_id: 99, status: 'failed',
+        attempts: 1, reason: 'Error:500', updated_at: past, created_at: past, next_attempt_at: past
+      }]
+    }
+  });
+  try {
+    const emails = await waitFor(server.captureFile, 1);
+    assert.strictEqual(emails.length, 1);
+    // The next sweep interval is one minute away; within this window nothing
+    // else can be sent, and the claim is now `sent`.
+    await sleep(4000);
+    assert.strictEqual(readCapture(server.captureFile).length, 1, 'still exactly one email');
+    assert.match(server.output(), /withdrawal_email_sent/);
   } finally {
     await server.stop();
   }

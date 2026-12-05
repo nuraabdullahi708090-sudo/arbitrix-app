@@ -15,8 +15,19 @@
  *   withdrawal id is taken before sending, and the same key is passed to Resend
  *   as an Idempotency-Key, so a retried request (or a lost claim table) cannot
  *   produce a second email;
+ * - a claim is a LEASE, not a tombstone: a transient provider failure or a
+ *   process that dies mid-send must not suppress the notification forever.
+ *   `failed` rows are retried after a backoff and rows left in `claimed` past
+ *   `claimLeaseMs` are reclaimed. `sent` is terminal and is never retried;
  * - logs carry ids and status codes only - never an email address, never a
  *   wallet address, never an API key, never the message body.
+ *
+ * Delivery guarantee: AT-LEAST-ONCE for a bounded number of attempts, and never
+ * more than one successful send per withdrawal in normal operation. The one
+ * theoretical duplicate window is a crash AFTER the provider accepted the send
+ * but BEFORE the claim was marked `sent`; the reclaimed attempt reuses the same
+ * Idempotency-Key, so Resend answers with the original response instead of
+ * sending again (its idempotency window, currently 24h).
  */
 
 const { BRAND, resolveEmailSender } = require('./brand');
@@ -25,6 +36,21 @@ const { buildWithdrawalEmail } = require('./withdrawalEmails');
 const PRODUCTION_ENV = 'PRODUCTION';
 const SANDBOX_ENV = 'MARKETING_SANDBOX';
 const DEDUPE_TABLE = 'withdrawal_email_log';
+
+/** Send attempts allowed per withdrawal (the first attempt counts as 1). */
+const DEFAULT_MAX_ATTEMPTS = 5;
+/** Delay before the first retry; doubles for every further attempt. */
+const DEFAULT_RETRY_BASE_MS = 60 * 1000;
+/** Upper bound for a single backoff step (6 hours). */
+const MAX_RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
+/** How long a `claimed` row is considered in flight before it can be reclaimed. */
+const DEFAULT_CLAIM_LEASE_MS = 5 * 60 * 1000;
+/** How often the in-process sweeper looks for due rows. */
+const DEFAULT_RETRY_INTERVAL_MS = 60 * 1000;
+/** Delay before the first sweep after boot (recovers abandoned claims fast). */
+const DEFAULT_RETRY_START_MS = 3000;
+/** Rows handled per sweep, so one pass cannot run unbounded. */
+const DEFAULT_RETRY_BATCH = 25;
 
 function isSandboxEnvironment(environment) {
     return String(environment || '').toUpperCase() === SANDBOX_ENV;
@@ -62,9 +88,22 @@ function resolveWithdrawalEmailConfig(env, environment, brandName) {
 function isMissingTableError(error) {
     if (!error) return false;
     const code = String(error.code || '');
-    if (code === '42P01' || code === 'PGRST205' || code === 'PGRST204') return true;
+    if (code === '42P01' || code === 'PGRST205') return true;
     const message = String(error.message || '');
     return /does not exist|could not find the table|schema cache/i.test(message);
+}
+
+/**
+ * A missing COLUMN (an older revision of migration 066) is not a missing table:
+ * the claim still works, only the retry bookkeeping is unavailable. It degrades
+ * to "deliver, rely on the provider key" - never to "skip the email".
+ */
+function isMissingRetryColumnError(error) {
+    if (!error) return false;
+    const code = String(error.code || '');
+    if (code === '42703' || code === 'PGRST204') return true;
+    const message = String(error.message || '');
+    return /attempts|next_attempt_at|last_attempt_at/.test(message) && /column|schema cache/i.test(message);
 }
 
 /** Error shape safe to persist/log: a name and an HTTP status, never a body. */
@@ -75,6 +114,14 @@ function safeErrorReason(error) {
     return status ? name + ':' + status : name;
 }
 
+/** Exponential backoff for the attempt that just failed (1-based). */
+function retryDelayMs(attempts, baseMs, maxDelayMs) {
+    const base = Number(baseMs) > 0 ? Number(baseMs) : DEFAULT_RETRY_BASE_MS;
+    const cap = Number(maxDelayMs) > 0 ? Number(maxDelayMs) : MAX_RETRY_DELAY_MS;
+    const exponent = Math.max(0, Math.min(20, (Number(attempts) || 1) - 1));
+    return Math.min(cap, base * Math.pow(2, exponent));
+}
+
 /**
  * @param {object} options
  * @param {object} options.admin - service-role Supabase client (claim/audit store)
@@ -83,6 +130,11 @@ function safeErrorReason(error) {
  * @param {object} [options.logger]
  * @param {function} [options.now]
  * @param {string} [options.table]
+ * @param {number} [options.maxAttempts]
+ * @param {number} [options.retryBaseMs]
+ * @param {number} [options.claimLeaseMs]
+ * @param {number} [options.retryIntervalMs]
+ * @param {number} [options.retryBatch]
  */
 function createWithdrawalEmailService(options) {
     const opts = options || {};
@@ -92,7 +144,14 @@ function createWithdrawalEmailService(options) {
     const logger = opts.logger || console;
     const now = opts.now || function () { return new Date(); };
     const table = opts.table || DEDUPE_TABLE;
+    const maxAttempts = Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : DEFAULT_MAX_ATTEMPTS;
+    const retryBaseMs = Number(opts.retryBaseMs) > 0 ? Number(opts.retryBaseMs) : DEFAULT_RETRY_BASE_MS;
+    const claimLeaseMs = Number(opts.claimLeaseMs) > 0 ? Number(opts.claimLeaseMs) : DEFAULT_CLAIM_LEASE_MS;
+    const retryIntervalMs = Number(opts.retryIntervalMs) > 0 ? Number(opts.retryIntervalMs) : DEFAULT_RETRY_INTERVAL_MS;
+    const retryBatch = Number(opts.retryBatch) > 0 ? Number(opts.retryBatch) : DEFAULT_RETRY_BATCH;
     const warned = Object.create(null);
+    let retryTimer = null;
+    let startTimer = null;
 
     function warnOnce(key, message, fields) {
         if (warned[key]) return;
@@ -110,24 +169,62 @@ function createWithdrawalEmailService(options) {
         } catch (e) { /* logging must never break a notification */ }
     }
 
+    function storeReady() {
+        return Boolean(admin && typeof admin.from === 'function');
+    }
+
+    function isoNow() {
+        return now().toISOString();
+    }
+
     function claimKey(scope, withdrawalId) {
         return scope + ':' + String(withdrawalId);
     }
 
-    async function claim(eventKey, meta) {
-        if (!admin || typeof admin.from !== 'function') {
-            return { claimed: true, degraded: 'no-store' };
-        }
+    /**
+     * Take the claim for a NEW withdrawal. The UNIQUE event_key is the duplicate
+     * guard: a retried request finds the row and sends nothing.
+     */
+    async function claimInitial(eventKey, meta) {
+        if (!storeReady()) return { claimed: true, degraded: 'no-store' };
+        const row = {
+            event_key: eventKey,
+            user_id: meta.userId,
+            environment: meta.environment,
+            withdrawal_id: meta.withdrawalId,
+            status: 'claimed'
+        };
         try {
-            const { error } = await admin.from(table).insert({
-                event_key: eventKey,
-                user_id: meta.userId,
-                environment: meta.environment,
-                withdrawal_id: meta.withdrawalId,
-                status: 'claimed'
-            });
+            const { error } = await admin.from(table).insert(Object.assign({}, row, {
+                attempts: 1,
+                last_attempt_at: isoNow()
+            }));
             if (!error) return { claimed: true };
             if (String(error.code || '') === '23505') return { claimed: false, duplicate: true };
+
+            if (isMissingRetryColumnError(error)) {
+                // Older revision of the table (no retry columns): insert without
+                // them so the email is still delivered.
+                const retry = await admin.from(table).insert(row);
+                if (!retry.error) {
+                    warnOnce('no-retry-columns', 'retry bookkeeping unavailable; duplicate protection relies on the provider key', {
+                        table: table, reason: 'missing-column'
+                    });
+                    return { claimed: true, degraded: 'missing-column' };
+                }
+                if (String(retry.error.code || '') === '23505') return { claimed: false, duplicate: true };
+                if (isMissingTableError(retry.error)) {
+                    warnOnce('missing-table', 'claim store unavailable; relying on the provider idempotency key', {
+                        table: table, reason: 'missing-table'
+                    });
+                    return { claimed: true, degraded: 'missing-table' };
+                }
+                warnOnce('store-error', 'claim store error; relying on the provider idempotency key', {
+                    reason: safeErrorReason(retry.error)
+                });
+                return { claimed: true, degraded: 'store-error' };
+            }
+
             if (isMissingTableError(error)) {
                 warnOnce('missing-table', 'claim store unavailable; relying on the provider idempotency key', {
                     table: table, reason: 'missing-table'
@@ -146,19 +243,193 @@ function createWithdrawalEmailService(options) {
         }
     }
 
-    async function record(eventKey, status, reason) {
-        if (!admin || typeof admin.from !== 'function') return;
+    async function record(eventKey, patch) {
+        if (!storeReady()) return;
         try {
             await admin
                 .from(table)
-                .update({ status: status, reason: reason || null, updated_at: now().toISOString() })
+                .update(Object.assign({ updated_at: isoNow() }, patch))
                 .eq('event_key', eventKey);
         } catch (e) { /* the audit row is best effort */ }
     }
 
+    /** Terminal state: nothing will retry this row. */
+    async function settle(eventKey, status, reason) {
+        await record(eventKey, { status: status, reason: reason || null, next_attempt_at: null });
+    }
+
+    /**
+     * Retryable failure: record the reason and schedule the next attempt.
+     * An attempt that exhausted the budget becomes terminal ('failed' with no
+     * next_attempt_at) so the sweeper stops picking it up.
+     */
+    async function failAttempt(context, reason) {
+        const attempts = Number(context.attempts) || 1;
+        const exhausted = attempts >= maxAttempts;
+        const delay = exhausted ? 0 : retryDelayMs(attempts, retryBaseMs);
+        const nextIso = exhausted ? null : new Date(now().getTime() + delay).toISOString();
+
+        await record(context.eventKey, {
+            status: 'failed',
+            reason: reason,
+            next_attempt_at: nextIso
+        });
+
+        if (exhausted) {
+            safeLog('error', 'withdrawal_email_abandoned', {
+                environment: context.environment,
+                userId: context.userId,
+                withdrawalId: context.withdrawalId,
+                attempts: attempts,
+                reason: reason
+            });
+        } else {
+            safeLog('warn', 'withdrawal_email_retry_scheduled', {
+                environment: context.environment,
+                userId: context.userId,
+                withdrawalId: context.withdrawalId,
+                attempts: attempts,
+                retryInMs: delay,
+                reason: reason
+            });
+        }
+        return { sent: false, reason: 'send-failed' };
+    }
+
+    async function loadWithdrawal(environment, withdrawalId) {
+        const source = environment === SANDBOX_ENV ? 'sandbox_withdrawals' : 'withdrawals';
+        const { data, error } = await admin
+            .from(source)
+            .select('id, amount, status, address, created_at')
+            .eq('id', withdrawalId)
+            .single();
+        if (error) {
+            if (String(error.code || '') === 'PGRST116') return { missing: true };
+            throw error;
+        }
+        return { row: data };
+    }
+
+    /**
+     * One delivery attempt. Never throws; every outcome settles or schedules the
+     * claim row.
+     */
+    async function attemptDelivery(input) {
+        const context = {
+            eventKey: input.eventKey,
+            userId: input.userId,
+            environment: input.environment,
+            withdrawalId: input.withdrawalId,
+            attempts: Number(input.attempts) || 1
+        };
+
+        if (!sendEmail) return failAttempt(context, 'no-transport');
+
+        // Recipient: the account's own registered address. Never substituted.
+        let recipient = '';
+        let userName = '';
+        try {
+            const { data, error } = await admin
+                .from('users')
+                .select('id, name, email')
+                .eq('id', input.userId)
+                .single();
+            if (error) {
+                if (String(error.code || '') === 'PGRST116') {
+                    await settle(context.eventKey, 'skipped', 'no-recipient');
+                    safeLog('warn', 'withdrawal_email_skipped', {
+                        environment: context.environment, userId: context.userId,
+                        withdrawalId: context.withdrawalId, reason: 'no-recipient'
+                    });
+                    return { sent: false, reason: 'no-recipient' };
+                }
+                return failAttempt(context, 'lookup-failed');
+            }
+            recipient = data && typeof data.email === 'string' ? data.email.trim() : '';
+            userName = data && typeof data.name === 'string' ? data.name : '';
+        } catch (error) {
+            return failAttempt(context, 'lookup-failed');
+        }
+
+        if (!recipient) {
+            await settle(context.eventKey, 'skipped', 'no-recipient');
+            safeLog('warn', 'withdrawal_email_skipped', {
+                environment: context.environment, userId: context.userId,
+                withdrawalId: context.withdrawalId, reason: 'no-recipient'
+            });
+            return { sent: false, reason: 'no-recipient' };
+        }
+
+        const config = configFor(context.environment) || { configured: false };
+        if (!config.configured) {
+            await settle(context.eventKey, 'skipped', 'not-configured');
+            safeLog('warn', 'withdrawal_email_skipped', {
+                environment: context.environment, userId: context.userId,
+                withdrawalId: context.withdrawalId, reason: 'not-configured'
+            });
+            return { sent: false, reason: 'not-configured' };
+        }
+
+        // The caller passes the freshly created row; a retry re-reads the record
+        // so the email reports the CURRENT amount and status.
+        let withdrawal = input.withdrawal;
+        if (!withdrawal) {
+            try {
+                const loaded = await loadWithdrawal(context.environment, context.withdrawalId);
+                if (loaded.missing) {
+                    await settle(context.eventKey, 'skipped', 'withdrawal-missing');
+                    safeLog('warn', 'withdrawal_email_skipped', {
+                        environment: context.environment, userId: context.userId,
+                        withdrawalId: context.withdrawalId, reason: 'withdrawal-missing'
+                    });
+                    return { sent: false, reason: 'withdrawal-missing' };
+                }
+                withdrawal = loaded.row;
+            } catch (error) {
+                return failAttempt(context, 'withdrawal-lookup-failed');
+            }
+        }
+
+        const mail = buildWithdrawalEmail({
+            userName: userName,
+            amount: withdrawal.amount,
+            id: context.withdrawalId,
+            status: withdrawal.status,
+            createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+            address: withdrawal.address
+        });
+
+        try {
+            // The Resend SDK RESOLVES with { data, error } on an API error (like
+            // supabase-js) instead of throwing - a 500 must not be recorded as
+            // delivered.
+            const response = await sendEmail({
+                from: config.from,
+                to: recipient,
+                subject: mail.subject,
+                html: mail.html,
+                text: mail.text
+            }, { idempotencyKey: context.eventKey }, context.environment);
+
+            const providerError = response && response.error;
+            if (providerError) return failAttempt(context, safeErrorReason(providerError));
+
+            await settle(context.eventKey, 'sent', null);
+            safeLog('log', 'withdrawal_email_sent', {
+                environment: context.environment,
+                userId: context.userId,
+                withdrawalId: context.withdrawalId,
+                attempts: context.attempts
+            });
+            return { sent: true, reason: null };
+        } catch (error) {
+            return failAttempt(context, safeErrorReason(error));
+        }
+    }
+
     /**
      * Send the "withdrawal request received" email for an existing withdrawal.
-     * Never throws; resolve with a small result object for tests/telemetry.
+     * Never throws; resolves with a small result object for tests/telemetry.
      */
     async function notifyWithdrawal(input) {
         const payload = input || {};
@@ -176,9 +447,8 @@ function createWithdrawalEmailService(options) {
 
         const scope = environment === SANDBOX_ENV ? 'sandbox_withdrawal' : 'withdrawal';
         const eventKey = claimKey(scope, withdrawalId);
-        const config = configFor(environment) || { configured: false };
 
-        const claimResult = await claim(eventKey, {
+        const claimResult = await claimInitial(eventKey, {
             userId: userId,
             environment: environment,
             withdrawalId: withdrawalId
@@ -191,86 +461,171 @@ function createWithdrawalEmailService(options) {
             return { sent: false, reason: 'duplicate' };
         }
 
-        // Recipient: the account's own registered address. Never substituted.
-        let recipient = '';
-        let userName = '';
-        try {
-            const { data } = await admin
-                .from('users')
-                .select('id, name, email')
-                .eq('id', userId)
-                .single();
-            recipient = data && typeof data.email === 'string' ? data.email.trim() : '';
-            userName = data && typeof data.name === 'string' ? data.name : '';
-        } catch (e) {
-            recipient = '';
-        }
-
-        if (!recipient) {
-            await record(eventKey, 'skipped', 'no-recipient');
-            safeLog('warn', 'withdrawal_email_skipped', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId, reason: 'no-recipient'
-            });
-            return { sent: false, reason: 'no-recipient' };
-        }
-
-        if (!config.configured) {
-            await record(eventKey, 'skipped', 'not-configured');
-            safeLog('warn', 'withdrawal_email_skipped', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId, reason: 'not-configured'
-            });
-            return { sent: false, reason: 'not-configured' };
-        }
-
-        const mail = buildWithdrawalEmail({
-            userName: userName,
-            amount: withdrawal.amount,
-            id: withdrawalId,
-            status: withdrawal.status,
-            createdAt: withdrawal.createdAt || now(),
-            address: withdrawal.address
+        return attemptDelivery({
+            eventKey: eventKey,
+            userId: userId,
+            environment: environment,
+            withdrawalId: withdrawalId,
+            attempts: 1,
+            withdrawal: withdrawal
         });
+    }
+
+    /**
+     * Atomically take over a row for a retry. The conditional UPDATE is the
+     * mutual-exclusion primitive: only one process can move the row out of the
+     * state it was read in, and the timestamp guard makes a second attempt a
+     * no-op even if both read the same candidate.
+     *
+     * @returns {Promise<number|null>} the attempt number this caller owns
+     */
+    async function claimForRetry(row) {
+        const previousStatus = String(row.status || '');
+        const nextAttempts = (Number(row.attempts) || 0) + 1;
+        let query = admin
+            .from(table)
+            .update({
+                status: 'claimed',
+                attempts: nextAttempts,
+                last_attempt_at: isoNow(),
+                updated_at: isoNow(),
+                next_attempt_at: null
+            })
+            .eq('event_key', row.event_key)
+            .eq('status', previousStatus);
+
+        if (previousStatus === 'claimed') {
+            query = query.lte('updated_at', new Date(now().getTime() - claimLeaseMs).toISOString());
+        } else {
+            query = query.lte('next_attempt_at', isoNow());
+        }
 
         try {
-            // The Resend SDK RESOLVES with { data, error } on an API error
-            // (like supabase-js) instead of throwing - a 500 must not be
-            // recorded as delivered.
-            const response = await sendEmail({
-                from: config.from,
-                to: recipient,
-                subject: mail.subject,
-                html: mail.html,
-                text: mail.text
-            }, { idempotencyKey: eventKey }, environment);
+            const { data, error } = await query.select('event_key, attempts');
+            if (error) return null;
+            if (!Array.isArray(data) || data.length !== 1) return null;
+            return nextAttempts;
+        } catch (e) {
+            return null;
+        }
+    }
 
-            const providerError = response && response.error;
-            if (providerError) {
-                const reason = safeErrorReason(providerError);
-                await record(eventKey, 'failed', reason);
-                safeLog('error', 'withdrawal_email_failed', {
-                    environment: environment, userId: userId, withdrawalId: withdrawalId, reason: reason
-                });
-                return { sent: false, reason: 'send-failed' };
+    /**
+     * One retry sweep. Picks up:
+     *   - `failed` rows whose backoff has elapsed (and attempts remain), and
+     *   - `claimed` rows abandoned for longer than the lease (crash recovery).
+     * `sent` and `skipped` rows are terminal and are never selected.
+     */
+    async function retryDue() {
+        const result = { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0 };
+        if (!storeReady()) return result;
+
+        const nowIso = isoNow();
+        const leaseCutoffIso = new Date(now().getTime() - claimLeaseMs).toISOString();
+        const candidates = [];
+        const fields = 'event_key, user_id, environment, withdrawal_id, attempts, status, updated_at, next_attempt_at';
+
+        try {
+            const { data: failedRows } = await admin
+                .from(table)
+                .select(fields)
+                .eq('status', 'failed')
+                .lte('next_attempt_at', nowIso)
+                .limit(retryBatch);
+            if (Array.isArray(failedRows)) candidates.push.apply(candidates, failedRows);
+        } catch (e) { /* the next sweep tries again */ }
+
+        try {
+            const { data: staleRows } = await admin
+                .from(table)
+                .select(fields)
+                .eq('status', 'claimed')
+                .lte('updated_at', leaseCutoffIso)
+                .limit(retryBatch);
+            if (Array.isArray(staleRows)) candidates.push.apply(candidates, staleRows);
+        } catch (e) { /* the next sweep tries again */ }
+
+        result.scanned = candidates.length;
+        if (!candidates.length) return result;
+
+        for (const row of candidates) {
+            const attemptsSoFar = Number(row.attempts) || 0;
+            // A `failed` row at the cap is terminal - never retried again.
+            if (row.status === 'failed' && attemptsSoFar >= maxAttempts) {
+                result.timedOut += 1;
+                await settle(row.event_key, 'failed', 'max-attempts');
+                continue;
             }
 
-            await record(eventKey, 'sent', null);
-            safeLog('log', 'withdrawal_email_sent', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId
+            let claimedAttempts = null;
+            try {
+                claimedAttempts = await claimForRetry(row);
+            } catch (e) {
+                claimedAttempts = null;
+            }
+            if (claimedAttempts === null) {
+                // Another process won the row (or the state changed): back off.
+                continue;
+            }
+
+            result.attempted += 1;
+            const outcome = await attemptDelivery({
+                eventKey: row.event_key,
+                userId: Number(row.user_id),
+                environment: row.environment,
+                withdrawalId: Number(row.withdrawal_id),
+                attempts: claimedAttempts
             });
-            return { sent: true, reason: null };
-        } catch (error) {
-            const reason = safeErrorReason(error);
-            await record(eventKey, 'failed', reason);
-            safeLog('error', 'withdrawal_email_failed', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId, reason: reason
-            });
-            return { sent: false, reason: 'send-failed' };
+            if (outcome && outcome.sent) result.sent += 1;
+            else result.failed += 1;
         }
+
+        if (result.attempted > 0) {
+            safeLog('log', 'withdrawal_email_retry_pass', result);
+        }
+        return result;
+    }
+
+    /**
+     * Start the in-process sweeper. The first pass runs shortly after boot so an
+     * abandoned claim from a crash is recovered without waiting a full interval.
+     */
+    function startRetryLoop(loopOptions) {
+        const loop = loopOptions || {};
+        if (!storeReady() || retryTimer || startTimer) return false;
+        const interval = Number(loop.intervalMs) > 0 ? Number(loop.intervalMs) : retryIntervalMs;
+        const startDelay = Number(loop.startDelayMs) >= 0 ? Number(loop.startDelayMs) : DEFAULT_RETRY_START_MS;
+
+        startTimer = setTimeout(function () {
+            startTimer = null;
+            retryDue().catch(function () { /* retryDue never rejects; guard anyway */ });
+        }, startDelay);
+        if (startTimer.unref) startTimer.unref();
+
+        retryTimer = setInterval(function () {
+            retryDue().catch(function () { /* same */ });
+        }, interval);
+        if (retryTimer.unref) retryTimer.unref();
+        return true;
+    }
+
+    function stopRetryLoop() {
+        if (startTimer) { clearTimeout(startTimer); startTimer = null; }
+        if (retryTimer) { clearInterval(retryTimer); retryTimer = null; }
     }
 
     return {
         notifyWithdrawal: notifyWithdrawal,
-        _internals: { claim: claim, record: record, safeErrorReason: safeErrorReason }
+        retryDue: retryDue,
+        startRetryLoop: startRetryLoop,
+        stopRetryLoop: stopRetryLoop,
+        _internals: {
+            claimInitial: claimInitial,
+            claimForRetry: claimForRetry,
+            attemptDelivery: attemptDelivery,
+            safeErrorReason: safeErrorReason,
+            retryDelayMs: retryDelayMs
+        }
     };
 }
 
@@ -278,9 +633,16 @@ module.exports = {
     PRODUCTION_ENV,
     SANDBOX_ENV,
     DEDUPE_TABLE,
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_RETRY_BASE_MS,
+    DEFAULT_CLAIM_LEASE_MS,
+    DEFAULT_RETRY_INTERVAL_MS,
+    MAX_RETRY_DELAY_MS,
     isSandboxEnvironment,
+    isMissingRetryColumnError,
     resolveWithdrawalEmailConfig,
     isMissingTableError,
     safeErrorReason,
+    retryDelayMs,
     createWithdrawalEmailService
 };

@@ -101,11 +101,28 @@ function asArray(value) {
 function matches(row, parsed) {
   for (const [key, raw] of parsed.searchParams.entries()) {
     if (['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'].includes(key)) continue;
-    if (!raw.startsWith('eq.')) continue;
-    const wanted = raw.slice(3);
-    if (String(row[key]) === wanted) continue;
-    if (wanted === 'true' && row[key] === true) continue;
-    if (wanted === 'false' && row[key] === false) continue;
+    const value = row[key];
+    if (raw.startsWith('eq.')) {
+      const wanted = raw.slice(3);
+      if (String(value) === wanted) continue;
+      if (wanted === 'true' && value === true) continue;
+      if (wanted === 'false' && value === false) continue;
+      return false;
+    }
+    if (raw.startsWith('lte.')) {
+      const boundary = raw.slice(4);
+      // ISO-8601 UTC strings compare lexicographically; NULL never matches.
+      if (value !== null && value !== undefined && String(value) <= boundary) continue;
+      return false;
+    }
+    if (raw.startsWith('in.(')) {
+      const list = raw.slice(4).replace(/^\(/, '').replace(/\)$/, '').split(',').map(function (v) {
+        return v.replace(/^"|"$/g, '');
+      });
+      if (list.map(String).indexOf(String(value)) !== -1) continue;
+      return false;
+    }
+    // Filters this harness does not model must not silently match everything.
     return false;
   }
   return true;
