@@ -147,7 +147,12 @@ test('1f. no migration compares a rendered argument list to a quoted literal', f
   const offenders = fs.readdirSync(dir)
     .filter(function (f) { return f.endsWith('.sql'); })
     .filter(function (f) {
-      const body = fs.readFileSync(path.join(dir, f), 'utf8');
+      // Comment lines are stripped: 069 and 070 DOCUMENT the broken pattern in
+      // their headers (that is how the next reader learns why not to use it).
+      const body = fs.readFileSync(path.join(dir, f), 'utf8')
+        .split('\n')
+        .filter(function (line) { return !line.trim().startsWith('--'); })
+        .join('\n');
       return /pg_get_function_identity_arguments\([^)]*\)\s*=\s*'/.test(body);
     });
   assert.deepStrictEqual(offenders, [], 'use to_regprocedure(<signature>) instead');
