@@ -51,13 +51,20 @@ function rawStatus(status) {
 
 /**
  * Terminal outcomes, keyed by the stored status values that both tables use.
- * Production succeeds as 'approved' (the admin approval is its final state);
- * the sandbox lifecycle succeeds as 'completed'. 'rejected' is the failed
- * terminal state in both.
+ *
+ * `approved` maps to the historical 'completed' KIND: production used to treat
+ * the admin approval as its final state, and the claim key `<id>:completed` is
+ * already in customer inboxes, so the wording and the key stay as they were.
+ *
+ * `completed` maps to its own kind, 'paid' (migration 069). It MUST be distinct:
+ * the approval email already claimed `<id>:completed`, so reusing that kind for
+ * the real payout would be deduped as a duplicate and the customer would never
+ * learn that the money actually left. 'rejected' is the failed terminal state in
+ * both lifecycles.
  */
 const TERMINAL_OUTCOMES = {
     approved: 'completed',
-    completed: 'completed',
+    completed: 'paid',
     rejected: 'rejected'
 };
 
@@ -243,7 +250,7 @@ function buildWithdrawalStatusEmail(input) {
     const reference = withdrawalReference(opts.id);
     const status = rawStatus(opts.status);
     const outcome = terminalOutcome(status) || 'completed';
-    const success = outcome === 'completed';
+    const success = outcome !== 'rejected';
     const statusText = STATUS_LABELS[status] || (success ? 'Completed' : 'Rejected');
     const requestedAt = formatUtcDateTime(opts.createdAt || new Date());
     const destination = maskAddress(opts.address);
@@ -270,12 +277,13 @@ function buildWithdrawalStatusEmail(input) {
         ? heading + ' (' + reference + ') - ' + BRAND.name
         : 'Withdrawal not completed (' + reference + ') - ' + BRAND.name;
 
-    // 'approved' is this platform's terminal SUCCESS state for a production
-    // withdrawal, but it is an AUTHORISATION, not proof of settlement: the payout
-    // is executed after approval and nothing in the stored model reports delivery.
-    // The copy therefore states exactly what happened (approved for payout, the
-    // balance was debited at request time) and explicitly does not claim the funds
-    // have reached the wallet. 'completed' (the sandbox lifecycle) is final.
+    // 'approved' is an AUTHORISATION, not proof of settlement: the payout is
+    // executed afterwards and, historically, nothing in the stored model reported
+    // delivery. The copy therefore states exactly what happened (approved for
+    // payout, the balance was debited at request time) and explicitly does not
+    // claim the funds have reached the wallet. 'completed' (migration 069 on the
+    // production row, and the sandbox lifecycle) IS final: the admin recorded the
+    // payout reference before this email was dispatched.
     const intro = !success
         ? 'Your withdrawal request was not completed, so no funds were sent. ' +
           'The amount has been returned to your available balance. The details are below.'
