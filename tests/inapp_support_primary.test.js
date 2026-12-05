@@ -669,8 +669,11 @@ test('14. Telegram stays an INTERNAL agent channel and the bridge is untouched',
         '062_users_preferred_language.sql',
         '063_telegram_support_language_vietnamese.sql',
         '064_telegram_support_language_source.sql',
-        '065_support_conversations_language_vietnamese.sql'
-    ], 'only the multilingual language migrations follow 061');
+        '065_support_conversations_language_vietnamese.sql',
+        // 066 is the withdrawal-email claim table: unrelated to support and it
+        // must not touch the human-only message store (asserted in the loop).
+        '066_withdrawal_email_log.sql'
+    ], 'only the multilingual language migrations and the withdrawal-email claim table follow 061');
     assert.ok(migrations.some((f) => /^061_human_only_support/.test(f)), 'migration 061 is the human-only contract');
     // They may extend the Telegram conversation vocabulary (063) or record how the
     // language was chosen (064), but the human-only message store stays untouched.
