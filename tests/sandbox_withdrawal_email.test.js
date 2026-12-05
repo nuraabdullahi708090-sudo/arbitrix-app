@@ -413,6 +413,23 @@ async function waitFor(captureFile, count, timeoutMs) {
   return waitForCapture(captureFile, count, timeoutMs || 15000);
 }
 
+/**
+ * Wait for a line the server writes to its own stdout/stderr.
+ *
+ * The capture file is written synchronously by the fake transport, but the log
+ * line goes through the child's pipe, so polling the file can observe the email
+ * BEFORE the log has been flushed - a race that only shows up on a loaded CI
+ * runner. Poll the output instead of snapshotting it once.
+ */
+async function waitForOutput(server, pattern, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 15000);
+  while (Date.now() < deadline) {
+    if (pattern.test(server.output())) return true;
+    await sleep(60);
+  }
+  return pattern.test(server.output());
+}
+
 test('9. a claim abandoned by a crash is reclaimed by the boot sweep and delivered', async function () {
   const stale = minutesAgo(10);
   const server = await boot({
@@ -436,7 +453,8 @@ test('9. a claim abandoned by a crash is reclaimed by the boot sweep and deliver
     assert.match(emails[0].html, /55\.00 USDT/);
     assert.match(emails[0].html, /Processing/, 'the retry reports the current status');
     assert.strictEqual(emails[0].idempotencyKey, 'sandbox_withdrawal:77');
-    assert.match(server.output(), /withdrawal_email_retry_pass/);
+    assert.ok(await waitForOutput(server, /withdrawal_email_retry_pass/),
+      'the sweeper logs its pass (polled: the log travels over the child pipe)');
   } finally {
     await server.stop();
   }

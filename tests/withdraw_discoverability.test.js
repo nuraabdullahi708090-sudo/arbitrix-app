@@ -176,9 +176,11 @@ test('both wallet actions follow the same display rule', () => {
     assert.strictEqual(production.availableDepositBtn.style.display, 'flex', 'production shows Deposit');
     assert.strictEqual(production.availableWithdrawBtn.style.display, 'flex', 'production shows Withdraw');
 
+    // Both environments share ONE rule (there is no environment branch any
+    // more): the sandbox needs these entry points for its simulated flows.
     const sandboxShown = runDisplayRule('MARKETING_SANDBOX');
-    assert.strictEqual(sandboxShown.availableDepositBtn.style.display, 'none', 'sandbox hides Deposit');
-    assert.strictEqual(sandboxShown.availableWithdrawBtn.style.display, 'none', 'sandbox hides Withdraw too');
+    assert.strictEqual(sandboxShown.availableDepositBtn.style.display, 'flex', 'sandbox shows Deposit');
+    assert.strictEqual(sandboxShown.availableWithdrawBtn.style.display, 'flex', 'sandbox shows Withdraw too');
 
     const fn = extractFunction('updateAvailableDepositButton');
     assert.ok(/'availableWithdrawBtn'/.test(fn), 'the withdraw id is part of that rule');
