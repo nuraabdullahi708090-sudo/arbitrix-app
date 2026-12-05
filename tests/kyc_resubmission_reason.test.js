@@ -114,6 +114,17 @@ function writeScenario() {
       documentFor(42, 501, 602, 'selfie_with_id')
     ],
     history: [
+      // Seeded OLDEST FIRST. The route asks for created_at descending and the
+      // offline Supabase honours `order=`, so a correct implementation reports
+      // the newer reason below (the resolver also guards against unsorted input).
+      {
+        id: 700,
+        user_id: 54,
+        previous_status: 'pending_review',
+        new_status: 'resubmission_required',
+        rejection_reason: 'Older attempt: the document was cropped.',
+        created_at: '2026-09-01T10:00:00.000Z'
+      },
       {
         id: 701,
         user_id: 54,
@@ -422,6 +433,25 @@ test('9b. the reason falls back to the newest matching history row for older rec
   assert.strictEqual(
     resolveReviewReason({ status: VERIFICATION_STATUS.RESUBMISSION_REQUIRED, rejection_reason: null }, []),
     null);
+  // getVerificationHistory() returns newest first; the FIRST match must win so a
+  // resubmission is described by its own reason, never by an older attempt's.
+  assert.strictEqual(
+    resolveReviewReason({ status: VERIFICATION_STATUS.RESUBMISSION_REQUIRED, rejection_reason: null }, [
+      { new_status: 'resubmission_required', rejection_reason: 'newest attempt' },
+      { new_status: 'resubmission_required', rejection_reason: 'older attempt' }
+    ]),
+    'newest attempt');
+  // ...and the timestamp decides when the caller's list is NOT in that order.
+  assert.strictEqual(
+    resolveReviewReason({ status: VERIFICATION_STATUS.RESUBMISSION_REQUIRED, rejection_reason: null }, [
+      { new_status: 'resubmission_required', rejection_reason: 'older attempt', created_at: '2026-09-01T10:00:00.000Z' },
+      { new_status: 'resubmission_required', rejection_reason: 'newest attempt', created_at: '2026-10-01T10:00:00.000Z' }
+    ]),
+    'newest attempt', 'an unsorted list still resolves to the newest review');
+  // A missing history (not just an empty one) must not throw.
+  assert.strictEqual(
+    resolveReviewReason({ status: VERIFICATION_STATUS.RESUBMISSION_REQUIRED, rejection_reason: null }, null),
+    null);
 });
 
 test('10. the Verification Center keeps the profile editable for resubmission_required', function () {
@@ -583,13 +613,24 @@ function makeElement(id) {
 
 function renderVerification(profile, options) {
   const opts = options || {};
-  const elements = new Map();
+  // `elements` lets a test render twice into the same page, which is how a
+  // status change (or an account switch) is observed.
+  const elements = opts.elements instanceof Map ? opts.elements : new Map();
   // The markup ships these two nodes hidden; pre-create them so an untouched
   // element still reports the default it has on the real page.
-  const reasonBox = makeElement('kycResubmissionReason');
-  reasonBox.style.display = 'none';
-  elements.set('kycResubmissionReason', reasonBox);
-  elements.set('kycResubmissionReasonText', makeElement('kycResubmissionReasonText'));
+  if (!elements.has('kycResubmissionReason')) {
+    const reasonBox = makeElement('kycResubmissionReason');
+    reasonBox.style.display = 'none';
+    elements.set('kycResubmissionReason', reasonBox);
+  }
+  if (!elements.has('kycResubmissionReasonText')) {
+    elements.set('kycResubmissionReasonText', makeElement('kycResubmissionReasonText'));
+  }
+  if (opts.seedReason !== undefined) {
+    // Reproduce the state left behind by an earlier render in this page.
+    elements.get('kycResubmissionReason').style.display = 'block';
+    elements.get('kycResubmissionReasonText').textContent = opts.seedReason;
+  }
   const documentStub = {
     getElementById: function (id) {
       if (!elements.has(id)) elements.set(id, makeElement(id));
@@ -664,6 +705,27 @@ test('18. the block is hidden for every other status', function () {
   assert.strictEqual(none.get('kycResubmissionReason').style.display, 'none');
 });
 
+test('18b. without a profile the block is cleared, so nothing leaks to the next account', function () {
+  // A previous account (or an earlier render in this tab) left a reason on screen.
+  const els = renderVerification(null, { seedReason: 'Reason from the previous account' });
+
+  assert.strictEqual(els.get('kycResubmissionReason').style.display, 'none');
+  assert.strictEqual(els.get('kycResubmissionReasonText')._text, '');
+});
+
+test('18c. a live status change hides and clears the block in the same page', function () {
+  const elements = new Map();
+  renderVerification(
+    { status: 'resubmission_required', rejectionReason: REASON, resubmissionReason: REASON },
+    { elements });
+  assert.strictEqual(elements.get('kycResubmissionReason').style.display, 'block');
+
+  // The customer resubmitted and an admin approved it: no stale instruction.
+  renderVerification({ status: 'approved', rejectionReason: null }, { elements });
+  assert.strictEqual(elements.get('kycResubmissionReason').style.display, 'none');
+  assert.strictEqual(elements.get('kycResubmissionReasonText')._text, '');
+});
+
 test('19. HTML in the reason cannot inject markup into the Verification Center', function () {
   const els = renderVerification({
     status: 'resubmission_required',
@@ -736,6 +798,8 @@ test('25. a request made before the fix still shows its reason (history fallback
   assert.strictEqual(res.json.profile.status, 'resubmission_required');
   assert.strictEqual(res.json.profile.resubmissionReason, LEGACY_REASON);
   assert.strictEqual(res.json.profile.rejectionReason, LEGACY_REASON);
+  assert.notStrictEqual(res.json.profile.resubmissionReason,
+    'Older attempt: the document was cropped.', 'the newest matching review must win');
 });
 
 test('26. the history fallback stays owner-scoped', async function () {

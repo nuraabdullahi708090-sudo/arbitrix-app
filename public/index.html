@@ -28059,28 +28059,31 @@ function populateVerificationUI() {
             // Admin-entered free text: escaped, never treated as markup.
             statusBanner.innerHTML += '<br><small style="margin-top:4px;display:block;">' + escapeHtml(profile.rejectionReason) + '</small>';
         }
-
-        // Resubmission reason. Shown for resubmission_required only, so a stale
-        // value can never appear as an instruction under another status.
-        const resubmissionBox = document.getElementById('kycResubmissionReason');
-        const resubmissionText = document.getElementById('kycResubmissionReasonText');
-        if (resubmissionBox && resubmissionText) {
-            const resubmissionReason = profile.status === 'resubmission_required'
-                ? String(profile.resubmissionReason || profile.rejectionReason || '').trim()
-                : '';
-            if (resubmissionReason) {
-                // textContent: the reason is admin-entered free text.
-                resubmissionText.textContent = resubmissionReason;
-                resubmissionBox.style.display = 'block';
-            } else {
-                resubmissionText.textContent = '';
-                resubmissionBox.style.display = 'none';
-            }
-        }
     } else {
         statusBanner.style.display = 'block';
         statusBanner.className = 'verification-status-resubmission';
         statusBanner.innerHTML = '<i class="fas fa-exclamation-circle"></i> ' + t('kyc.status.required');
+    }
+
+    // Resubmission reason. Shown for resubmission_required only, so a stale value
+    // can never appear as an instruction under another status. Deliberately
+    // outside the `if (profile)` branch: with no profile (a different account in
+    // this tab, or a removed profile) the block must be cleared, not left showing
+    // the previous account's text.
+    const resubmissionBox = document.getElementById('kycResubmissionReason');
+    const resubmissionText = document.getElementById('kycResubmissionReasonText');
+    if (resubmissionBox && resubmissionText) {
+        const resubmissionReason = profile && profile.status === 'resubmission_required'
+            ? String(profile.resubmissionReason || profile.rejectionReason || '').trim()
+            : '';
+        if (resubmissionReason) {
+            // textContent: the reason is admin-entered free text.
+            resubmissionText.textContent = resubmissionReason;
+            resubmissionBox.style.display = 'block';
+        } else {
+            resubmissionText.textContent = '';
+            resubmissionBox.style.display = 'none';
+        }
     }
 
     // Status-specific modal title + supporting subtitle (render-time, raw status)

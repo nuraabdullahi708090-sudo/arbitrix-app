@@ -112,8 +112,28 @@ function matches(row, parsed) {
   return true;
 }
 
+function compareValues(left, right) {
+  if (left === right) return 0;
+  if (left === null || left === undefined) return -1;
+  if (right === null || right === undefined) return 1;
+  return left < right ? -1 : 1;
+}
+
+/** Apply PostgREST `order=column.desc` so reads mirror production queries. */
+function ordered(rows, parsed) {
+  const order = parsed.searchParams.get('order');
+  if (!order) return rows;
+  const parts = order.split('.');
+  const column = parts[0];
+  const descending = parts[1] === 'desc';
+  return rows.slice().sort(function (a, b) {
+    const result = compareValues(a[column], b[column]);
+    return descending ? -result : result;
+  });
+}
+
 function pick(list, parsed, init, decorate) {
-  const rows = list.filter(function (row) { return matches(row, parsed); })
+  const rows = ordered(list.filter(function (row) { return matches(row, parsed); }), parsed)
     .map(function (row) { return decorate ? decorate(row) : row; });
   if (wantsSingle(init)) return rows.length ? json(200, rows[0]) : noRows();
   return json(200, rows);

@@ -56,15 +56,22 @@ const VERIFICATION_STATUS = {
 // Older resubmission reviews stored the reason only in verification_history,
 // while verification_profiles.rejection_reason stayed null. Prefer the profile
 // column, then fall back to the latest matching history row for those records.
-function resolveReviewReason(profile, history = []) {
+function resolveReviewReason(profile, history) {
     if (!profile) return null;
     if (profile.status !== VERIFICATION_STATUS.REJECTED &&
         profile.status !== VERIFICATION_STATUS.RESUBMISSION_REQUIRED) {
         return null;
     }
     if (profile.rejection_reason) return profile.rejection_reason;
-    const latest = history.find(h => h.new_status === profile.status);
-    return latest && latest.rejection_reason ? latest.rejection_reason : null;
+    const matches = (Array.isArray(history) ? history : [])
+        .filter(h => h && h.new_status === profile.status && h.rejection_reason);
+    if (!matches.length) return null;
+    // getVerificationHistory() is newest-first, but do not depend on the caller's
+    // ordering: an older attempt's reason must never describe the current one.
+    return matches.reduce((latest, row) => {
+        if (!latest.created_at || !row.created_at) return latest;
+        return String(row.created_at) > String(latest.created_at) ? row : latest;
+    }).rejection_reason;
 }
 
 // Verification levels (for progress display)
