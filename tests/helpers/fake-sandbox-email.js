@@ -12,9 +12,12 @@
  *     users: [{ id, name, email, is_admin, environment }],
  *     sandbox_wallets: [{ user_id, balance }],
  *     sandbox_withdrawals: [],
+ *     withdrawals: [],                  // production rows (admin approve/reject)
  *     withdrawal_email_log: [],
  *     resend: 'ok' | 'fail',            // provider behaviour
- *     emailLogTable: 'present' | 'missing'
+ *     emailLogTable: 'present' | 'missing',
+ *     backdateWithdrawalsSeconds: 90    // fixture: age new rows so the lazy
+ *                                       // sandbox lifecycle advances at once
  *   }
  *
  * Resend requests are appended to SANDBOX_EMAIL_CAPTURE_FILE as one JSON line
@@ -42,8 +45,13 @@ const db = {
   sandbox_wallets: Array.isArray(seed.sandbox_wallets) ? seed.sandbox_wallets.slice() : [],
   sandbox_withdrawals: Array.isArray(seed.sandbox_withdrawals) ? seed.sandbox_withdrawals.slice() : [],
   withdrawal_email_log: Array.isArray(seed.withdrawal_email_log) ? seed.withdrawal_email_log.slice() : [],
+  withdrawals: Array.isArray(seed.withdrawals) ? seed.withdrawals.slice() : [],
+  transactions: [],
   email_change_requests: Array.isArray(seed.email_change_requests) ? seed.email_change_requests.slice() : []
 };
+// Fixture knob: age a newly created sandbox withdrawal so the lazy lifecycle
+// (pending -> processing -> completed) advances on the next read without a wait.
+const backdateWithdrawalsSeconds = Math.max(0, Number(seed.backdateWithdrawalsSeconds) || 0);
 const resendMode = seed.resend === 'fail' ? 'fail' : 'ok';
 const emailLogTable = seed.emailLogTable === 'missing' ? 'missing' : 'present';
 let nextWithdrawalId = db.sandbox_withdrawals.reduce(function (max, row) {
@@ -228,7 +236,7 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
       address: address,
       status: 'pending',
       is_simulated: true,
-      created_at: new Date().toISOString()
+      created_at: new Date(Date.now() - backdateWithdrawalsSeconds * 1000).toISOString()
     };
     db.sandbox_withdrawals.push(row);
     return json(200, { success: true, id: row.id, amount: row.amount, status: 'pending', new_balance: wallet.balance });
@@ -259,6 +267,34 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
 
   if (table === 'sandbox_withdrawals') {
     if (method === 'GET') return pick(db.sandbox_withdrawals, parsed, init);
+    if (method === 'PATCH') return applyPatch(db.sandbox_withdrawals, parsed, init);
+  }
+
+  if (table === 'rpc/sandbox_set_withdrawal_status') {
+    const body = parseBody(init) || {};
+    const userId = Number(body.p_user_id);
+    const withdrawalId = Number(body.p_withdrawal_id);
+    const status = String(body.p_status || '');
+    if (['pending', 'processing', 'completed', 'rejected'].indexOf(status) === -1) {
+      return json(200, { success: false, error: 'Invalid status' });
+    }
+    const row = db.sandbox_withdrawals.find(function (entry) {
+      return Number(entry.id) === withdrawalId && Number(entry.user_id) === userId;
+    });
+    if (!row) return json(200, { success: false, error: 'Withdrawal not found' });
+    row.status = status;
+    return json(200, { success: true, status: status });
+  }
+
+  if (table === 'withdrawals') {
+    if (method === 'GET') return pick(db.withdrawals, parsed, init);
+    if (method === 'PATCH') return applyPatch(db.withdrawals, parsed, init);
+    if (method === 'POST') return insertRow(db.withdrawals, init);
+  }
+
+  if (table === 'transactions') {
+    if (method === 'POST') return insertRow(db.transactions, init);
+    if (method === 'GET') return pick(db.transactions, parsed, init);
   }
 
   if (table === 'email_change_requests') {

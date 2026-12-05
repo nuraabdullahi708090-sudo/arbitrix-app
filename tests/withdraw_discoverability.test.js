@@ -171,14 +171,16 @@ function runDisplayRule(environment) {
     return shown;
 }
 
-test('both wallet actions follow the same display rule', () => {
+test('both wallet actions follow the same display rule in every environment', () => {
     const production = runDisplayRule('PRODUCTION');
     assert.strictEqual(production.availableDepositBtn.style.display, 'flex', 'production shows Deposit');
     assert.strictEqual(production.availableWithdrawBtn.style.display, 'flex', 'production shows Withdraw');
 
+    // The sandbox dashboard is deliberately indistinguishable from production;
+    // the click still enters the simulated withdrawal branch of the modal.
     const sandboxShown = runDisplayRule('MARKETING_SANDBOX');
-    assert.strictEqual(sandboxShown.availableDepositBtn.style.display, 'none', 'sandbox hides Deposit');
-    assert.strictEqual(sandboxShown.availableWithdrawBtn.style.display, 'none', 'sandbox hides Withdraw too');
+    assert.strictEqual(sandboxShown.availableDepositBtn.style.display, 'flex', 'sandbox shows Deposit');
+    assert.strictEqual(sandboxShown.availableWithdrawBtn.style.display, 'flex', 'sandbox shows Withdraw');
 
     const fn = extractFunction('updateAvailableDepositButton');
     assert.ok(/'availableWithdrawBtn'/.test(fn), 'the withdraw id is part of that rule');

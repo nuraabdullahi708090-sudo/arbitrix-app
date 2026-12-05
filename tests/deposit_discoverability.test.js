@@ -101,7 +101,10 @@ test('the Deposit action is a >=44px touch target and never overflows narrow scr
     assert.ok(/focus-visible/.test(INDEX), 'a visible keyboard focus ring exists');
 });
 
-test('the Deposit action is visible for production and hidden for MARKETING_SANDBOX', () => {
+test('the Deposit action is visible in EVERY environment, including MARKETING_SANDBOX', () => {
+    // The marketing sandbox must render the same top-level entry points as the
+    // real dashboard (management decision). The handler is the same one, and the
+    // sandbox branch on the server keeps the click inside the simulated flow.
     const els = {};
     const el = (id) => els[id] || (els[id] = makeEl(id));
     const sandbox = {
@@ -115,7 +118,7 @@ test('the Deposit action is visible for production and hidden for MARKETING_SAND
 
     sandbox.APP.environment = 'MARKETING_SANDBOX';
     vm.runInContext('updateAvailableDepositButton()', sandbox);
-    assert.strictEqual(els.availableDepositBtn.style.display, 'none', 'sandbox recordings are unchanged');
+    assert.strictEqual(els.availableDepositBtn.style.display, 'flex', 'the sandbox dashboard matches production');
 
     sandbox.APP.environment = 'PRODUCTION';
     vm.runInContext('updateAvailableDepositButton()', sandbox);

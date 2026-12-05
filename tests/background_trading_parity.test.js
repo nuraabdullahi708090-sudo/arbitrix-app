@@ -360,8 +360,8 @@ test('handover: the yield helper never implies a stop (no pause entry, no pause 
   assert.ok(!/updateStatus\(false\)/.test(helper));
   assert.ok(!/botStop/.test(helper), 'no stop sound on a yield');
   // ...and all worker-owned transitions use it, so they cannot diverge.
-  assert.strictEqual((stripComments(INDEX).match(/adoptWorkerOwnership\(\)/g) || []).length, 5,
-    'definition + 409 yield + fresh-tab adoption + startBot handover + sync-loop worker discovery');
+  assert.strictEqual((stripComments(INDEX).match(/adoptWorkerOwnership\(\)/g) || []).length, 6,
+    'definition + 409 yield + fresh-tab adoption + startBot handover + sync-loop worker discovery + sandbox simulated-session adoption');
 });
 
 test('handover: the server guard is heartbeat-based and fails OPEN', () => {
@@ -429,14 +429,20 @@ test('a FAILED status request leaves exactly one engine, whichever one it is', a
   assert.match(SERVER, /const WORKER_OWNED_CODE = 'WORKER_OWNED_SESSION';/);
   // 2) Only a POSITIVE worker confirmation may drop the tab loop: the guard runs
   //    before the yield helper on both paths.
+  const adoptBody = INDEX.slice(INDEX.indexOf('function adoptServerBotState'), INDEX.indexOf('function startBot()'));
   for (const body of [
-    INDEX.slice(INDEX.indexOf('function adoptServerBotState'), INDEX.indexOf('function startBot()')),
+    adoptBody,
     startBotBody().slice(startBotBody().indexOf("syncBotSessionWithServer('start')")),
   ]) {
     const guardAt = body.indexOf("st.executedBy !== 'worker'");
-    const yieldAt = body.indexOf('adoptWorkerOwnership()');
+    const yieldAt = body.indexOf('adoptWorkerOwnership()', Math.max(0, guardAt));
     assert.ok(guardAt >= 0 && yieldAt > guardAt, 'the worker check must precede dropping the tab loop');
   }
+  // The MARKETING_SANDBOX adoption is a separate, explicit branch: a SIMULATED
+  // session has no worker heartbeat, so it is gated on isRunning alone and can
+  // never be reached by a production account.
+  assert.match(adoptBody, /if \(APP\.environment === 'MARKETING_SANDBOX'\) \{/);
+  assert.match(adoptBody, /if \(st && st\.isRunning\) adoptWorkerOwnership\(\);/);
   // 3) A failed read also never STOPS anything: the handover paths contain no
   //    stopping call (only the explicit 409 yield and user actions do).
   assert.ok(!/stopBot\(/.test(stripComments(startBotBody().slice(startBotBody().indexOf("syncBotSessionWithServer('start')")))));

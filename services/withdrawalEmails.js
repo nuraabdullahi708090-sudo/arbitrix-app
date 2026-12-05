@@ -30,6 +30,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const STATUS_LABELS = {
     pending: 'Pending review',
     processing: 'Processing',
+    approved: 'Approved',
     completed: 'Completed',
     rejected: 'Rejected'
 };
@@ -41,6 +42,33 @@ function normalizeStatus(status) {
 
 function statusLabel(status) {
     return STATUS_LABELS[normalizeStatus(status)];
+}
+
+/** Lower-cased stored value, without the display fallback normalizeStatus applies. */
+function rawStatus(status) {
+    return String(status === null || status === undefined ? '' : status).trim().toLowerCase();
+}
+
+/**
+ * Terminal outcomes, keyed by the stored status values that both tables use.
+ * Production succeeds as 'approved' (the admin approval is its final state);
+ * the sandbox lifecycle succeeds as 'completed'. 'rejected' is the failed
+ * terminal state in both.
+ */
+const TERMINAL_OUTCOMES = {
+    approved: 'completed',
+    completed: 'completed',
+    rejected: 'rejected'
+};
+
+/** 'completed' | 'rejected' | null for a stored status value. */
+function terminalOutcome(status) {
+    const key = rawStatus(status);
+    return Object.prototype.hasOwnProperty.call(TERMINAL_OUTCOMES, key) ? TERMINAL_OUTCOMES[key] : null;
+}
+
+function isTerminalStatus(status) {
+    return terminalOutcome(status) !== null;
 }
 
 /** Fixed 2-decimal amount. Never trusts the caller's formatting. */
@@ -194,6 +222,136 @@ ${detailRow('Requested at', requestedAt)}
     return { subject, html, text };
 }
 
+/**
+ * Terminal-status email: the withdrawal was approved/completed, or it was
+ * rejected.
+ *
+ * It is a SEPARATE message from the "request received" one (its own template and
+ * its own dedupe key), so a customer can receive the request confirmation first
+ * and exactly one final message later. The wording never claims an on-chain
+ * transfer: production's final state is the admin APPROVAL, and a rejection
+ * explicitly says no funds were sent and the amount was returned.
+ *
+ * @param {{ userName?: string, amount?: number|string, id?: number|string,
+ *           status?: string, createdAt?: string|Date, address?: string }} input
+ * @returns {{ subject: string, html: string, text: string }}
+ */
+function buildWithdrawalStatusEmail(input) {
+    const opts = input || {};
+    const userName = String(opts.userName || '').trim() || 'Customer';
+    const amount = formatAmount(opts.amount);
+    const reference = withdrawalReference(opts.id);
+    const status = rawStatus(opts.status);
+    const outcome = terminalOutcome(status) || 'completed';
+    const success = outcome === 'completed';
+    const statusText = STATUS_LABELS[status] || (success ? 'Completed' : 'Rejected');
+    const requestedAt = formatUtcDateTime(opts.createdAt || new Date());
+    const destination = maskAddress(opts.address);
+
+    const pillBackground = success ? '#E7F7EF' : '#FDE8E8';
+    const pillColor = success ? '#047857' : '#B42318';
+
+    const heading = success
+        ? (status === 'approved' ? 'Withdrawal approved' : 'Withdrawal completed')
+        : 'Withdrawal not completed';
+    const subject = success
+        ? heading + ' (' + reference + ') - ' + BRAND.name
+        : 'Withdrawal not completed (' + reference + ') - ' + BRAND.name;
+
+    const intro = success
+        ? 'This is a confirmation that your withdrawal request has been ' +
+          (status === 'approved' ? 'approved' : 'completed') +
+          '. The details are recorded below for your reference.'
+        : 'Your withdrawal request was not completed, so no funds were sent. ' +
+          'The amount has been returned to your available balance. The details are below.';
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f4f4f5;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 600px; margin: 0 auto; padding: 40px 20px;">
+    <tr>
+      <td style="background: linear-gradient(135deg, #101A26 0%, #1B2A3A 100%); border-radius: 16px 16px 0 0; padding: 36px 30px; text-align: center;">
+        <h1 style="margin: 0; color: ${escapeHtml(BRAND.accent)}; font-size: 28px; font-weight: 700;">${escapeHtml(BRAND.name)}</h1>
+        <p style="margin: 8px 0 0; color: #A9B7C7; font-size: 13px;">Multi-Asset Arbitrage Platform</p>
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color: #ffffff; padding: 36px 30px;">
+        <h2 style="margin: 0 0 12px; color: #1f2937; font-size: 22px;">${escapeHtml(heading)}</h2>
+        <p style="margin: 0 0 20px; color: #4b5563; font-size: 15px; line-height: 1.6;">Dear ${escapeHtml(userName)},</p>
+        <p style="margin: 0 0 24px; color: #4b5563; font-size: 15px; line-height: 1.6;">${escapeHtml(intro)}</p>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 24px;">
+          <tr>
+            <td style="padding: 16px 18px; background-color: #f8fafc; border: 1px solid #e5e9f0; border-radius: 12px;">
+              <p style="margin: 0 0 4px; color: #6b7280; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em;">Amount</p>
+              <p style="margin: 0; color: #111827; font-size: 26px; font-weight: 700;">${escapeHtml(amount)} ${WITHDRAWAL_CURRENCY}</p>
+            </td>
+          </tr>
+        </table>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 20px;">
+          <tr>
+            <td style="padding: 10px 0; border-bottom: 1px solid #eef1f5; color: #6b7280; font-size: 13px; width: 45%;">Final status</td>
+            <td style="padding: 10px 0; border-bottom: 1px solid #eef1f5; text-align: right;">
+              <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: ${pillBackground}; color: ${pillColor}; font-size: 12px; font-weight: 600;">${escapeHtml(statusText)}</span>
+            </td>
+          </tr>
+${detailRow('Reference', reference)}
+${detailRow('Currency', WITHDRAWAL_CURRENCY + ' (' + WITHDRAWAL_NETWORK + ')')}
+${detailRow('Destination wallet', destination)}
+${detailRow('Requested at', requestedAt)}
+        </table>
+
+        <p style="margin: 0 0 8px; color: #4b5563; font-size: 14px; line-height: 1.6;">
+          Keep the reference above for any correspondence about this withdrawal. You can also follow its status
+          in your account under Withdrawals.
+        </p>
+        <p style="margin: 0; color: #6b7280; font-size: 13px; line-height: 1.6;">
+          If you have any questions, contact support:
+          <a href="${escapeHtml(BRAND.url('/?support=1'))}" style="color: ${escapeHtml(BRAND.accent)}; text-decoration: none;">${escapeHtml(BRAND.url('/?support=1'))}</a>
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="background-color: #f8fafc; border-radius: 0 0 16px 16px; border-top: 1px solid #e5e9f0; padding: 22px 30px; text-align: center;">
+        <p style="margin: 0 0 6px; color: #6b7280; font-size: 12px;">This is an automated message about your own account.</p>
+        <p style="margin: 0; color: #9ca3af; font-size: 11px; line-height: 1.6;">
+          ${escapeHtml(BRAND.name)} is a trading name of ${escapeHtml(BRAND.legalName)}, registered with the
+          Netherlands Chamber of Commerce (KVK ${escapeHtml(BRAND.kvk)}).
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    const text = [
+        heading,
+        '',
+        'Dear ' + userName + ',',
+        '',
+        intro,
+        '',
+        'Amount: ' + amount + ' ' + WITHDRAWAL_CURRENCY + ' (' + WITHDRAWAL_NETWORK + ')',
+        'Reference: ' + reference,
+        'Final status: ' + statusText,
+        'Destination wallet: ' + destination,
+        'Requested at: ' + requestedAt,
+        '',
+        'Questions? Contact support: ' + BRAND.url('/?support=1'),
+        '',
+        BRAND.name + ' is a trading name of ' + BRAND.legalName + ' (KVK ' + BRAND.kvk + ').'
+    ].join('\n');
+
+    return { subject, html, text };
+}
+
 module.exports = {
     WITHDRAWAL_CURRENCY,
     WITHDRAWAL_NETWORK,
@@ -204,5 +362,10 @@ module.exports = {
     withdrawalReference,
     formatUtcDateTime,
     maskAddress,
-    buildWithdrawalEmail
+    rawStatus,
+    TERMINAL_OUTCOMES,
+    terminalOutcome,
+    isTerminalStatus,
+    buildWithdrawalEmail,
+    buildWithdrawalStatusEmail
 };
