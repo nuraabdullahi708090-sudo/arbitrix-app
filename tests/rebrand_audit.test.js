@@ -186,7 +186,8 @@ test('the reset button keeps AA contrast for its label', () => {
 test('email subjects, titles and the wordmark derive from BRAND', () => {
   assert.ok(SERVER.includes("subject: 'Password Reset Request - ' + BRAND.name"));
   assert.ok(SERVER.includes("subject: 'Confirm your new email - ' + BRAND.name"));
-  assert.ok(SERVER.includes("subject: 'KYC Verification Submitted - ' + BRAND.name"));
+  assert.ok(read('services/kycEmails.js').includes("'KYC Verification Submitted - ' + BRAND.name"),
+    'the KYC subject moved into the template module but still derives from BRAND');
   assert.ok(SERVER.includes("subject: 'Your ' + BRAND.name + ' Verification Code'"));
   assert.ok(SERVER.includes('<title>Password Reset - ${BRAND.name}</title>'));
   assert.ok(SERVER.includes('font-weight: 700;">${BRAND.name}</h1>'));
