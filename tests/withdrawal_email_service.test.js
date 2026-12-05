@@ -406,7 +406,7 @@ test('4b. the sweeper does nothing before the backoff elapses', async function (
     const h = makeService({ sendError: 'provider' });
     await h.service.notifyWithdrawal({ userId: USER.id, environment: SANDBOX_ENV, withdrawal: WITHDRAWAL });
     const pass = await h.service.retryDue();
-    assert.deepStrictEqual(pass, { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0 });
+    assert.deepStrictEqual(pass, { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0, skipped: 0 });
     assert.strictEqual(h.sends.length, 1, 'only the first attempt happened');
 });
 

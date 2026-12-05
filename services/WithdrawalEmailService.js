@@ -31,11 +31,59 @@
  */
 
 const { BRAND, resolveEmailSender } = require('./brand');
-const { buildWithdrawalEmail } = require('./withdrawalEmails');
+const { buildWithdrawalEmail, buildWithdrawalStatusEmail, terminalOutcome } = require('./withdrawalEmails');
 
 const PRODUCTION_ENV = 'PRODUCTION';
 const SANDBOX_ENV = 'MARKETING_SANDBOX';
 const DEDUPE_TABLE = 'withdrawal_email_log';
+
+/**
+ * Notification kinds. `request` is the "we received your withdrawal" message
+ * (event key `<scope>:<id>`, unchanged since the first revision). The two
+ * terminal kinds are SEPARATE events with their own key suffix, so a customer
+ * receives at most one message per transition and never a completion email in
+ * place of the request one (or the reverse).
+ */
+const KIND_REQUEST = 'request';
+const KIND_COMPLETED = 'completed';
+const KIND_REJECTED = 'rejected';
+const TERMINAL_KINDS = [KIND_COMPLETED, KIND_REJECTED];
+
+function normalizeKind(kind) {
+    const value = String(kind || '').trim().toLowerCase();
+    return TERMINAL_KINDS.indexOf(value) !== -1 ? value : KIND_REQUEST;
+}
+
+/** `<scope>:<id>` for a request, `<scope>:<id>:<kind>` for a terminal event. */
+function eventKeyFor(scope, withdrawalId, kind) {
+    const base = String(scope) + ':' + String(withdrawalId);
+    const normalized = normalizeKind(kind);
+    return normalized === KIND_REQUEST ? base : base + ':' + normalized;
+}
+
+/**
+ * Inverse of eventKeyFor. Historical rows have two parts and therefore parse
+ * as `request`; the retry path uses this to pick the right template without a
+ * schema change.
+ */
+function parseEventKey(eventKey) {
+    const parts = String(eventKey || '').split(':');
+    if (parts.length >= 3) {
+        const kind = parts[parts.length - 1];
+        if (TERMINAL_KINDS.indexOf(kind) !== -1) {
+            return {
+                scope: parts.slice(0, parts.length - 2).join(':'),
+                withdrawalId: Number(parts[parts.length - 2]),
+                kind: kind
+            };
+        }
+    }
+    return {
+        scope: parts.slice(0, parts.length - 1).join(':'),
+        withdrawalId: Number(parts[parts.length - 1]),
+        kind: KIND_REQUEST
+    };
+}
 
 /** Send attempts allowed per withdrawal (the first attempt counts as 1). */
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -177,10 +225,6 @@ function createWithdrawalEmailService(options) {
         return now().toISOString();
     }
 
-    function claimKey(scope, withdrawalId) {
-        return scope + ':' + String(withdrawalId);
-    }
-
     /**
      * Take the claim for a NEW withdrawal. The UNIQUE event_key is the duplicate
      * guard: a retried request finds the row and sends nothing.
@@ -315,12 +359,14 @@ function createWithdrawalEmailService(options) {
      * claim row.
      */
     async function attemptDelivery(input) {
+        const kind = normalizeKind(input.kind);
         const context = {
             eventKey: input.eventKey,
             userId: input.userId,
             environment: input.environment,
             withdrawalId: input.withdrawalId,
-            attempts: Number(input.attempts) || 1
+            attempts: Number(input.attempts) || 1,
+            kind: kind
         };
 
         if (!sendEmail) return failAttempt(context, 'no-transport');
@@ -390,14 +436,35 @@ function createWithdrawalEmailService(options) {
             }
         }
 
-        const mail = buildWithdrawalEmail({
-            userName: userName,
-            amount: withdrawal.amount,
-            id: context.withdrawalId,
-            status: withdrawal.status,
-            createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
-            address: withdrawal.address
-        });
+        // A terminal email may only be sent once the record really IS terminal:
+        // a queued completion that finds the row back in flight is skipped, never
+        // rendered as a success.
+        if (kind !== KIND_REQUEST && !terminalOutcome(withdrawal.status)) {
+            await settle(context.eventKey, 'skipped', 'not-terminal');
+            safeLog('warn', 'withdrawal_email_skipped', {
+                environment: context.environment, userId: context.userId,
+                withdrawalId: context.withdrawalId, reason: 'not-terminal'
+            });
+            return { sent: false, reason: 'not-terminal' };
+        }
+
+        const mail = kind === KIND_REQUEST
+            ? buildWithdrawalEmail({
+                userName: userName,
+                amount: withdrawal.amount,
+                id: context.withdrawalId,
+                status: withdrawal.status,
+                createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+                address: withdrawal.address
+            })
+            : buildWithdrawalStatusEmail({
+                userName: userName,
+                amount: withdrawal.amount,
+                id: context.withdrawalId,
+                status: withdrawal.status,
+                createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+                address: withdrawal.address
+            });
 
         try {
             // The Resend SDK RESOLVES with { data, error } on an API error (like
@@ -446,7 +513,7 @@ function createWithdrawalEmailService(options) {
         }
 
         const scope = environment === SANDBOX_ENV ? 'sandbox_withdrawal' : 'withdrawal';
-        const eventKey = claimKey(scope, withdrawalId);
+        const eventKey = eventKeyFor(scope, withdrawalId, KIND_REQUEST);
 
         const claimResult = await claimInitial(eventKey, {
             userId: userId,
@@ -454,11 +521,16 @@ function createWithdrawalEmailService(options) {
             withdrawalId: withdrawalId
         });
 
+        let attempts = 1;
         if (!claimResult.claimed) {
-            safeLog('log', 'withdrawal_email_duplicate', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId
-            });
-            return { sent: false, reason: 'duplicate' };
+            const queued = await takeQueuedForDelivery(eventKey);
+            if (!queued) {
+                safeLog('log', 'withdrawal_email_duplicate', {
+                    environment: environment, userId: userId, withdrawalId: withdrawalId
+                });
+                return { sent: false, reason: 'duplicate' };
+            }
+            attempts = queued.attempts;
         }
 
         return attemptDelivery({
@@ -466,9 +538,115 @@ function createWithdrawalEmailService(options) {
             userId: userId,
             environment: environment,
             withdrawalId: withdrawalId,
-            attempts: 1,
+            attempts: attempts,
+            kind: KIND_REQUEST,
             withdrawal: withdrawal
         });
+    }
+
+    /**
+     * Send the terminal-status email for a withdrawal that has just been marked
+     * approved/completed (success) or rejected (failure).
+     *
+     * Callers invoke this ONLY after the status write succeeded, so a message is
+     * never sent for a transition that did not happen. Duplicate protection is
+     * the same durable claim as the request email, but keyed by kind, so the
+     * request message and the final message are independent and each can be
+     * delivered exactly once even if the handler is retried or two processes run
+     * the same admin action.
+     *
+     * Never throws; resolves with a small result object for tests/telemetry.
+     */
+    async function notifyWithdrawalStatus(input) {
+        const payload = input || {};
+        const supplied = payload.withdrawal || {};
+        const userId = Number(payload.userId);
+        const environment = isSandboxEnvironment(payload.environment) ? SANDBOX_ENV : PRODUCTION_ENV;
+        const withdrawalId = Number(payload.withdrawalId || supplied.id);
+        const status = payload.status !== undefined ? payload.status : supplied.status;
+
+        if (!Number.isFinite(userId) || userId <= 0) {
+            return { sent: false, reason: 'invalid-user' };
+        }
+        if (!Number.isFinite(withdrawalId) || withdrawalId <= 0) {
+            return { sent: false, reason: 'no-reference' };
+        }
+
+        const outcome = terminalOutcome(status);
+        if (!outcome) return { sent: false, reason: 'not-terminal' };
+
+        const scope = environment === SANDBOX_ENV ? 'sandbox_withdrawal' : 'withdrawal';
+        const eventKey = eventKeyFor(scope, withdrawalId, outcome);
+
+        const claimResult = await claimInitial(eventKey, {
+            userId: userId,
+            environment: environment,
+            withdrawalId: withdrawalId
+        });
+
+        let attempts = 1;
+        if (!claimResult.claimed) {
+            // The rejection RPC queues this claim inside the refund transaction;
+            // take it now so the customer is not waiting for the next sweep.
+            const queued = await takeQueuedForDelivery(eventKey);
+            if (!queued) {
+                safeLog('log', 'withdrawal_email_duplicate', {
+                    environment: environment, userId: userId, withdrawalId: withdrawalId, kind: outcome
+                });
+                return { sent: false, reason: 'duplicate' };
+            }
+            attempts = queued.attempts;
+        }
+
+        // A caller that already holds the fresh row may pass it; anything
+        // incomplete (no amount) is re-read so the email can never show 0.00.
+        const withdrawal = supplied && supplied.amount !== undefined ? supplied : null;
+
+        return attemptDelivery({
+            eventKey: eventKey,
+            userId: userId,
+            environment: environment,
+            withdrawalId: withdrawalId,
+            attempts: attempts,
+            kind: outcome,
+            withdrawal: withdrawal
+        });
+    }
+
+    /**
+     * Claim a row that ANOTHER writer already queued (the rejection RPC inserts
+     * the claim inside the refund transaction) so the message goes out now
+     * instead of waiting for the next sweep.
+     *
+     * Returns null when there is nothing to send: the row is terminal, its retry
+     * budget is spent, it is still inside its backoff window, or another process
+     * claimed it first. That is what keeps a retried admin action from sending a
+     * second email or bypassing a backoff.
+     *
+     * @param {string} eventKey
+     * @returns {Promise<{attempts:number}|null>}
+     */
+    async function takeQueuedForDelivery(eventKey) {
+        if (!storeReady()) return null;
+        try {
+            const { data, error } = await admin.from(table).select('*').eq('event_key', eventKey).single();
+            if (error || !data) return null;
+            if (data.status === 'sent' || data.status === 'skipped') return null;
+            if ((Number(data.attempts) || 0) >= maxAttempts) return null;
+
+            const nowMs = now().getTime();
+            const failedDue = data.status === 'failed'
+                && (!data.next_attempt_at || new Date(data.next_attempt_at).getTime() <= nowMs);
+            const abandoned = data.status === 'claimed'
+                && data.updated_at
+                && new Date(data.updated_at).getTime() <= (nowMs - claimLeaseMs);
+            if (!failedDue && !abandoned) return null;
+
+            const attempts = await claimForRetry(data);
+            return attempts === null ? null : { attempts: attempts };
+        } catch (e) {
+            return null;
+        }
     }
 
     /**
@@ -517,7 +695,7 @@ function createWithdrawalEmailService(options) {
      * `sent` and `skipped` rows are terminal and are never selected.
      */
     async function retryDue() {
-        const result = { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0 };
+        const result = { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0, skipped: 0 };
         if (!storeReady()) return result;
 
         const nowIso = isoNow();
@@ -569,14 +747,20 @@ function createWithdrawalEmailService(options) {
             }
 
             result.attempted += 1;
+            const parsedKey = parseEventKey(row.event_key);
             const outcome = await attemptDelivery({
                 eventKey: row.event_key,
                 userId: Number(row.user_id),
                 environment: row.environment,
                 withdrawalId: Number(row.withdrawal_id),
-                attempts: claimedAttempts
+                attempts: claimedAttempts,
+                kind: parsedKey.kind
             });
             if (outcome && outcome.sent) result.sent += 1;
+            // A retry that finds the record no longer terminal (or already
+            // delivered) is a SKIP, not a delivery failure: the claim is settled
+            // and the sweeper will never see it again.
+            else if (outcome && (outcome.reason === 'not-terminal' || outcome.reason === 'duplicate')) result.skipped += 1;
             else result.failed += 1;
         }
 
@@ -616,11 +800,13 @@ function createWithdrawalEmailService(options) {
 
     return {
         notifyWithdrawal: notifyWithdrawal,
+        notifyWithdrawalStatus: notifyWithdrawalStatus,
         retryDue: retryDue,
         startRetryLoop: startRetryLoop,
         stopRetryLoop: stopRetryLoop,
         _internals: {
             claimInitial: claimInitial,
+            takeQueuedForDelivery: takeQueuedForDelivery,
             claimForRetry: claimForRetry,
             attemptDelivery: attemptDelivery,
             safeErrorReason: safeErrorReason,
@@ -633,6 +819,13 @@ module.exports = {
     PRODUCTION_ENV,
     SANDBOX_ENV,
     DEDUPE_TABLE,
+    KIND_REQUEST,
+    KIND_COMPLETED,
+    KIND_REJECTED,
+    TERMINAL_KINDS,
+    normalizeKind,
+    eventKeyFor,
+    parseEventKey,
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_RETRY_BASE_MS,
     DEFAULT_CLAIM_LEASE_MS,

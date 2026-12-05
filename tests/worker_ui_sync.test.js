@@ -167,10 +167,14 @@ test('startWorkerSyncLoop: live + authenticated starts an 8s interval', () => {
     assert.ok(sb.APP.workerSyncInterval, 'interval handle stored');
 });
 
-test('startWorkerSyncLoop: sandbox / unauthenticated are no-ops', () => {
+test('startWorkerSyncLoop: sandbox polls STATE ONLY; unauthenticated is a no-op', () => {
+    // MARKETING_SANDBOX now runs the same 8s loop so its simulated session shows
+    // the production running state, but runWorkerSyncTick() restricts a sandbox
+    // tick to /api/bot/status: no wallet sync, no trade, no write.
     const sandbox = buildSandbox({ environment: 'MARKETING_SANDBOX' });
     sandbox.startWorkerSyncLoop();
-    assert.deepStrictEqual(sandbox.calls.intervals, []);
+    assert.deepStrictEqual(sandbox.calls.intervals, [8000]);
+    assert.ok(sandbox.APP.workerSyncInterval, 'the state-only interval is stored');
 
     const anon = buildSandbox({ token: null });
     anon.startWorkerSyncLoop();

@@ -87,11 +87,24 @@ test('one withdrawal can produce at most one negative ledger entry', () => {
 // Rejection behaviour is untouched
 // ---------------------------------------------------------------------------
 test('rejection still refunds and still records the reversal', () => {
-  assert.match(REJECT, /update\(\{ status: 'rejected' \}\)/, 'status transition preserved');
-  assert.match(REJECT, /updateWallet\(withdrawal\.user_id, 'live_balance', withdrawal\.amount\)/, 'refund preserved');
-  assert.match(REJECT, /addTransaction\(withdrawal\.user_id, 'Withdraw Rejected', withdrawal\.amount/,
-    'the positive reversal row is preserved');
-  assert.match(REJECT, /if \(withdrawal\.status !== 'pending'\)/, 'the pending guard is preserved');
+  // H3 shipped with a JS helper that refunded from the route. The rejection is now
+  // ONE database transaction (migration 067): the credit, the reversal row and the
+  // terminal status commit together, so there is no crash window between them.
+  assert.match(REJECT, /rejectWithdrawalAtomic\(id\)/, 'the refusal runs in the atomic RPC');
+  assert.strictEqual(/update\(\{ status: 'rejected' \}\)/.test(REJECT), false,
+    'the route no longer writes the status outside the transaction');
+  assert.match(REJECT, /notifyWithdrawalStatusChange\(\{/, 'the rejection email is still dispatched');
+  assert.match(REJECT, /if \(result\.success !== true\)/, 'the email is gated on the committed refund');
+
+  const SQL = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '067_withdrawal_reject_refund.sql'), 'utf8');
+  const FN = SQL.slice(SQL.indexOf('CREATE OR REPLACE FUNCTION public.reject_withdrawal_safe'));
+  assert.match(FN, /UPDATE public\.wallets[\s\S]{0,120}live_balance = COALESCE\(live_balance, 0\) \+ v_amount/,
+    'the balance credit is preserved');
+  assert.match(FN, /'Withdraw Rejected', v_amount/, 'the positive reversal row is preserved');
+  assert.match(FN, /'Withdraw Rejected', v_amount/, 'the reversal row still carries the withdrawn amount');
+  assert.match(FN, /AND status = 'pending'/, 'the pending guard is preserved (enforced under the row lock)');
+  assert.match(FN, /FOR UPDATE/, 'the row is locked, so two admins cannot both refund');
+  assert.match(FN, /refunded_at IS NOT NULL/, 'a replay is detected from the durable refund marker');
 });
 
 // ---------------------------------------------------------------------------

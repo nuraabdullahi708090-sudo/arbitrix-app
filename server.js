@@ -1447,6 +1447,42 @@ async function addTransaction(userId, type, amount, detail) {
 }
 
 /**
+ * Reject a production withdrawal through reject_withdrawal_safe() (migration 067).
+ *
+ * WHY: rejecting used to be four separate round-trips (status -> wallet credit ->
+ * ledger row -> compensating status restore), each its own transaction. A process
+ * death between any two of them left a customer with a terminal 'rejected'
+ * withdrawal and no refund - and the route refuses to reject a non-pending row,
+ * so the money could only be repaired by hand. The RPC performs the credit, the
+ * ledger row and the status change in ONE transaction, guarded by
+ * `withdrawals.refunded_at`, so a crash rolls the whole thing back and a replay
+ * is idempotent.
+ *
+ * `missing` marks the deploy-order case (migration 067 not applied); the caller
+ * refuses the rejection rather than falling back to a non-atomic refund.
+ *
+ * @param {number|string} withdrawalId
+ * @returns {Promise<{ok:boolean, missing?:boolean, result?:object, error?:object}>}
+ */
+async function rejectWithdrawalAtomic(withdrawalId) {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('reject_withdrawal_safe', {
+      p_withdrawal_id: Number(withdrawalId)
+    });
+    if (error) {
+      // 42883 (undefined_function) / PGRST202 (schema cache) mean migration 067
+      // has not been applied to this database yet.
+      const missing = error.code === '42883' || error.code === 'PGRST202'
+        || /could not find the function/i.test(error.message || '');
+      return { ok: false, missing: missing, error: error };
+    }
+    return { ok: true, result: data };
+  } catch (error) {
+    return { ok: false, error: error };
+  }
+}
+
+/**
  * Confirm a LEGACY deposit (the `deposits` table) atomically.
  *
  * WHY: the legacy paths used to write, as three separate round-trips,
@@ -1589,6 +1625,30 @@ console.log('[Email] Withdrawal notifications: production=' +
 // than the lease) and retries a failed send after its backoff. `sent` is never
 // retried. The first pass runs shortly after boot so a restart heals itself.
 withdrawalEmailService.startRetryLoop();
+
+/**
+ * Tell the customer that a withdrawal reached a TERMINAL state.
+ *
+ * Callers invoke this only AFTER the status write succeeded, so the email can
+ * never announce a transition that did not happen. The service takes its own
+ * durable claim (keyed by kind + withdrawal id) before sending, so a repeated
+ * admin action, a retried handler or a concurrent process produces exactly one
+ * message per transition. Fire-and-forget: an email problem can never fail the
+ * admin action or alter the withdrawal.
+ *
+ * @param {{id:number, user_id:number, amount:number, status:string, address?:string, created_at?:string}} withdrawal
+ * @param {string} environment - ENV_PRODUCTION or ENV_MARKETING_SANDBOX
+ */
+function notifyWithdrawalStatusChange(withdrawal, environment) {
+  if (!withdrawal || withdrawal.id === undefined || withdrawal.id === null) return;
+  withdrawalEmailService.notifyWithdrawalStatus({
+    userId: withdrawal.user_id,
+    environment: environment,
+    withdrawalId: withdrawal.id,
+    status: withdrawal.status,
+    withdrawal: withdrawal
+  }).catch(function () { /* the service records its own errors */ });
+}
 
 // PLATFORM MINIMUM DEPOSIT (management decision): $50 for BOTH environments.
 // This is the SINGLE SOURCE OF TRUTH for the platform's minimum deposit — it
@@ -2044,7 +2104,7 @@ async function advanceSandboxWithdrawals(userId) {
   const now = Date.now();
   const { data: rows } = await supabaseAdmin
     .from('sandbox_withdrawals')
-    .select('id, status, created_at')
+    .select('id, user_id, amount, status, address, created_at')
     .eq('user_id', userId)
     .in('status', ['pending', 'processing']);
   for (const row of rows || []) {
@@ -2054,8 +2114,16 @@ async function advanceSandboxWithdrawals(userId) {
       row.status = 'processing';
     }
     if (row.status === 'processing' && elapsed > 75 * 1000) {
-      await supabaseAdmin.from('sandbox_withdrawals').update({ status: 'completed' }).eq('id', row.id);
-      row.status = 'completed';
+      const { error: completeError } = await supabaseAdmin
+        .from('sandbox_withdrawals')
+        .update({ status: 'completed' })
+        .eq('id', row.id);
+      // Notify ONLY when the terminal write really committed. The completion
+      // email is a separate, deduped event from the "request received" one.
+      if (!completeError) {
+        row.status = 'completed';
+        notifyWithdrawalStatusChange(row, ENV_MARKETING_SANDBOX);
+      }
     }
   }
 }
@@ -10219,6 +10287,11 @@ app.post('/api/admin/sandbox/:userId/withdrawals/:withdrawalId/status', authMidd
     });
     if (error) throw error;
     if (!data || !data.success) return res.status(400).json({ error: (data && data.error) || 'Invalid status' });
+    // A terminal change made from the admin console notifies exactly like the
+    // lazy lifecycle does (same dedupe key, so it cannot double-send).
+    if (data.status === 'completed' || data.status === 'rejected') {
+      notifyWithdrawalStatusChange({ id: withdrawalId, user_id: targetId, status: data.status }, ENV_MARKETING_SANDBOX);
+    }
     res.json({ success: true, status: data.status });
   } catch (err) {
     console.error('[POST /api/admin/sandbox/withdrawals/status]', err);
@@ -12196,7 +12269,11 @@ app.put('/api/admin/withdrawals/:id/approve', authMiddleware, adminMiddleware, a
   const { data: withdrawal, error } = await supabaseAdmin.from('withdrawals').select('*').eq('id', id).single();
   if (error || !withdrawal) return res.status(404).json({ error: 'Withdrawal not found' });
   if (withdrawal.status !== 'pending') return res.status(400).json({ error: 'Already ' + withdrawal.status });
-  await supabaseAdmin.from('withdrawals').update({ status: 'approved' }).eq('id', id);
+  const { error: approveError } = await supabaseAdmin.from('withdrawals').update({ status: 'approved' }).eq('id', id);
+  if (approveError) throw approveError;
+  // The approval is committed: NOW (and only now) send the completion email.
+  // Its own dedupe key means a repeated approve/retry cannot send a second one.
+  notifyWithdrawalStatusChange(Object.assign({}, withdrawal, { status: 'approved' }), ENV_PRODUCTION);
   // NO ledger row here. The request already recorded the financial debit
   // ('Withdraw', -amount) when the balance was deducted, so writing a second
   // negative row on approval double-counted every payout in the transaction
@@ -12209,13 +12286,78 @@ app.put('/api/admin/withdrawals/:id/approve', authMiddleware, adminMiddleware, a
 
 app.put('/api/admin/withdrawals/:id/reject', authMiddleware, adminMiddleware, async (req, res) => {
   const { id } = req.params;
-  const { data: withdrawal, error } = await supabaseAdmin.from('withdrawals').select('*').eq('id', id).single();
-  if (error || !withdrawal) return res.status(404).json({ error: 'Withdrawal not found' });
-  if (withdrawal.status !== 'pending') return res.status(400).json({ error: 'Already ' + withdrawal.status });
-  await supabaseAdmin.from('withdrawals').update({ status: 'rejected' }).eq('id', id);
-  await updateWallet(withdrawal.user_id, 'live_balance', withdrawal.amount);
-  await addTransaction(withdrawal.user_id, 'Withdraw Rejected', withdrawal.amount, 'Rejected withdrawal refund');
-  res.json({ success: true });
+
+  // ONE database transaction does the refund, the ledger row and the terminal
+  // status (migration 067). A crash anywhere inside it rolls everything back, so
+  // there is no window in which a customer is debited by a rejected withdrawal.
+  const outcome = await rejectWithdrawalAtomic(id);
+
+  if (!outcome.ok) {
+    if (outcome.missing) {
+      console.error('[withdrawals] reject_withdrawal_safe is missing; apply migration 067 '
+        + '(the withdrawal was NOT changed)');
+      return res.status(503).json({
+        error: 'Refund processing is unavailable. The withdrawal was not changed.',
+        code: 'REFUND_ENGINE_UNAVAILABLE',
+        retryable: true
+      });
+    }
+    console.error('[withdrawals] reject RPC failed', {
+      withdrawalId: id,
+      code: outcome.error && outcome.error.code
+    });
+    // The transaction rolled back: nothing was applied, so a retry is safe.
+    return res.status(502).json({
+      error: 'The refund could not be processed; nothing was changed. Please retry.',
+      code: 'REFUND_FAILED',
+      retryable: true
+    });
+  }
+
+  const result = (outcome.result && typeof outcome.result === 'object')
+    ? outcome.result
+    : { success: false, reason: 'invalid-response' };
+
+  if (result.success !== true) {
+    if (result.reason === 'not-found') {
+      return res.status(404).json({ error: 'Withdrawal not found' });
+    }
+    if (result.reason === 'not-pending') {
+      // Preserves the historical message/flow for an approved (or otherwise
+      // non-pending) row: it can never be rejected or refunded.
+      return res.status(400).json({ error: 'Already ' + (result.status || 'processed') });
+    }
+    if (result.reason === 'refund-state-unknown') {
+      // Rejected by the pre-067 code with no refund marker: refunding again could
+      // pay twice, so it stops here for a human audit.
+      console.error('[withdrawals] rejected withdrawal has no refund record', { withdrawalId: id });
+      return res.status(409).json({
+        error: 'This withdrawal is rejected but has no refund on record. No money was moved; it needs an audit.',
+        code: 'REFUND_STATE_UNKNOWN'
+      });
+    }
+    console.error('[withdrawals] reject refused', { withdrawalId: id, reason: result.reason });
+    return res.status(500).json({
+      error: 'The refund could not be processed.',
+      code: 'REFUND_FAILED'
+    });
+  }
+
+  // The refund and the status change are committed together. Only now may the
+  // customer be told the amount was returned. The RPC queued the rejection email
+  // in the same transaction; this call delivers it immediately (and claims it
+  // when the queue was unavailable). A crash before this line is recovered by
+  // the email sweeper, never by a second refund.
+  notifyWithdrawalStatusChange({
+    id: Number(result.withdrawal_id || id),
+    user_id: Number(result.user_id),
+    amount: Number(result.amount),
+    status: 'rejected',
+    address: result.address,
+    created_at: result.created_at
+  }, ENV_PRODUCTION);
+
+  res.json({ success: true, duplicate: result.duplicate === true, refunded: true });
 });
 
 app.get('/api/admin/transactions', authMiddleware, adminMiddleware, async (req, res) => {

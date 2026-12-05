@@ -26042,8 +26042,11 @@ const WORKER_SYNC_INTERVAL_MS = 8000;
 
 function startWorkerSyncLoop() {
     if (APP.workerSyncInterval) return;                   // already running
-    if (APP.environment === 'MARKETING_SANDBOX') return;  // simulated session
     if (!localStorage.getItem('jwt_token')) return;       // authenticated only
+    // MARKETING_SANDBOX participates too, so the dashboard can reflect its
+    // SIMULATED server-side session with the SAME state the production widget
+    // shows. runWorkerSyncTick() restricts a sandbox tick to the bot state: it
+    // never syncs a wallet, never trades and never writes anything.
     APP.workerSyncInterval = setInterval(runWorkerSyncTick, WORKER_SYNC_INTERVAL_MS);
 }
 
@@ -26059,6 +26062,26 @@ async function runWorkerSyncTick() {
     // Never overlap an in-flight sync (a slow round trip must not stack).
     if (APP.workerSyncInFlight) return;
     if (!APP.botRunning) { stopWorkerSyncLoop(); return; }
+    // MARKETING SANDBOX: the session lives on the server (started from the
+    // sandbox console) but everything it does is simulated. Only the bot STATE is
+    // polled, so the widget stays truthful without a wallet sync, an equity
+    // refresh, a profit-pause check or any write. A sandbox bot started from the
+    // dashboard itself runs in this tab (botExecutedBy !== 'worker') and is left
+    // entirely alone.
+    if (APP.environment === 'MARKETING_SANDBOX') {
+        APP.workerSyncInFlight = true;
+        try {
+            if (APP.botExecutedBy === 'worker') {
+                const sandboxState = await fetchBotExecutionStatus();
+                if (sandboxState && sandboxState.isRunning === false) handleServerSessionEnded();
+            }
+        } catch (e) {
+            // Non-fatal: keep the last known state; the next tick retries.
+        } finally {
+            APP.workerSyncInFlight = false;
+        }
+        return;
+    }
     APP.workerSyncInFlight = true;
     try {
         const st = await fetchBotExecutionStatus();
@@ -26131,8 +26154,16 @@ function adoptWorkerOwnership() {
  * "stopped". Non-blocking and silent on failure.
  */
 function adoptServerBotState() {
-    if (APP.environment === 'MARKETING_SANDBOX') return;
     fetchBotExecutionStatus().then(function (st) {
+        // MARKETING SANDBOX: a simulated session started from the sandbox console
+        // runs on the server, so the dashboard adopts it through the SAME
+        // renderer production uses (green "running" pill + card state). Nothing
+        // is executed here: adoptWorkerOwnership() clears the tab interval and
+        // only reads state, and sandbox /api/trade stays the simulated branch.
+        if (APP.environment === 'MARKETING_SANDBOX') {
+            if (st && st.isRunning) adoptWorkerOwnership();
+            return;
+        }
         // TEMPORARY management test: surface the profit pause on entry.
         maybeShowProfitPauseModal(st);
         if (st && (st.executedBy === 'worker' || st.executedBy === 'browser')) {
@@ -27469,14 +27500,20 @@ function dismissStartHere() {
 }
 
 // The Available-balance card carries the deposit + withdraw entry points that
-// are on screen at every width without opening the drawer. Hidden for
-// MARKETING_SANDBOX so the sandbox recorder screens are unchanged.
+// are on screen at every width without opening the drawer. Rendered in EVERY
+// environment: the marketing sandbox must show the same top-level actions as the
+// real dashboard (the routes themselves stay simulated server-side).
 function updateAvailableDepositButton() {
-    const isSandbox = (typeof APP !== 'undefined') && APP.environment === 'MARKETING_SANDBOX';
+    // The Available card carries the same TOP-LEVEL deposit and withdraw entry
+    // points in EVERY environment, including MARKETING_SANDBOX: a marketing
+    // dashboard must be indistinguishable from the real one. The handlers are
+    // the existing ones (openDepositModal / openWithdrawModal), and both routes
+    // branch server-side, so a sandbox click still only ever touches the
+    // simulated flow - never a production wallet or a payment provider.
     ['availableDepositBtn', 'availableWithdrawBtn'].forEach(function (id) {
         const btn = document.getElementById(id);
         if (!btn) return;
-        btn.style.display = isSandbox ? 'none' : 'flex';
+        btn.style.display = 'flex';
     });
 }
 
