@@ -102,6 +102,13 @@ const {
   buildChannelIntroRow
 } = require('./services/MarketingOnboarding');
 const { checkContent } = require('./services/ContentGuard');
+// Withdrawal notification email: the SAME template and the SAME rules in both
+// environments; only the transport (credentials) can differ. Never rewrites the
+// recipient and never touches a withdrawal row.
+const {
+  resolveWithdrawalEmailConfig,
+  createWithdrawalEmailService
+} = require('./services/WithdrawalEmailService');
 const { resolveStaleHeartbeatMs } = require('./services/WorkerConfig');
 // BRAND: single source of the customer-visible product name (see services/brand.js
 // for the deny-list of identifiers that must never follow a rename).
@@ -533,9 +540,15 @@ function readJsonBody(req) {
 // Create Resend client
 let resendClient = null;
 
+// Single construction site for every Resend client (the platform one and the
+// optional sandbox-credential one), so an audit only has to look here.
+function createResendClient(apiKey) {
+  return new Resend(apiKey);
+}
+
 function getResendClient() {
   if (!resendClient && EMAIL_CONFIG.apiKey) {
-    resendClient = new Resend(EMAIL_CONFIG.apiKey);
+    resendClient = createResendClient(EMAIL_CONFIG.apiKey);
   }
   return resendClient;
 }
@@ -1530,6 +1543,53 @@ async function confirmLegacyDeposit(deposit) {
 const ENV_PRODUCTION = 'PRODUCTION';
 const ENV_MARKETING_SANDBOX = 'MARKETING_SANDBOX';
 
+// Withdrawal notification email configuration, resolved per ENVIRONMENT.
+// PRODUCTION reads RESEND_API_KEY / EMAIL_FROM. MARKETING_SANDBOX prefers its
+// own SANDBOX_RESEND_API_KEY / SANDBOX_EMAIL_FROM and falls back to the platform
+// pair, so the sandbox delivers REAL mail with no simulation and an operator can
+// still give it separate credentials. Nothing here is ever printed with a key.
+const WITHDRAWAL_EMAIL_CONFIG = {
+  [ENV_PRODUCTION]: resolveWithdrawalEmailConfig(process.env, ENV_PRODUCTION),
+  [ENV_MARKETING_SANDBOX]: resolveWithdrawalEmailConfig(process.env, ENV_MARKETING_SANDBOX)
+};
+const withdrawalResendClients = {};
+
+// One client per environment. Production reuses the shared client; the sandbox
+// gets its own ONLY when SANDBOX_RESEND_API_KEY is set.
+function getWithdrawalResendClient(environment) {
+  const env = environment === ENV_MARKETING_SANDBOX ? ENV_MARKETING_SANDBOX : ENV_PRODUCTION;
+  const cfg = WITHDRAWAL_EMAIL_CONFIG[env];
+  if (!cfg || !cfg.apiKey) return null;
+  if (env === ENV_PRODUCTION) return getResendClient();
+  if (!withdrawalResendClients[env]) {
+    withdrawalResendClients[env] = createResendClient(cfg.apiKey);
+  }
+  return withdrawalResendClients[env];
+}
+
+const withdrawalEmailService = createWithdrawalEmailService({
+  admin: supabaseAdmin,
+  configFor: function (environment) {
+    return WITHDRAWAL_EMAIL_CONFIG[environment] || WITHDRAWAL_EMAIL_CONFIG[ENV_PRODUCTION];
+  },
+  sendEmail: async function (payload, sendOptions, environment) {
+    const client = getWithdrawalResendClient(environment);
+    if (!client) throw new Error('email-not-configured');
+    return client.emails.send(payload, sendOptions);
+  }
+});
+
+console.log('[Email] Withdrawal notifications: production=' +
+  (WITHDRAWAL_EMAIL_CONFIG[ENV_PRODUCTION].configured ? 'on' : 'off') +
+  ', sandbox=' + (WITHDRAWAL_EMAIL_CONFIG[ENV_MARKETING_SANDBOX].configured
+    ? 'on (' + (WITHDRAWAL_EMAIL_CONFIG[ENV_MARKETING_SANDBOX].sandboxCredentials ? 'sandbox credentials' : 'platform credentials') + ')'
+    : 'off'));
+
+// Retry sweeper: recovers a claim abandoned by a crash (a `claimed` row older
+// than the lease) and retries a failed send after its backoff. `sent` is never
+// retried. The first pass runs shortly after boot so a restart heals itself.
+withdrawalEmailService.startRetryLoop();
+
 // PLATFORM MINIMUM DEPOSIT (management decision): $50 for BOTH environments.
 // This is the SINGLE SOURCE OF TRUTH for the platform's minimum deposit — it
 // gates production invoice creation (/api/payment/create-invoice), the sandbox
@@ -2480,6 +2540,11 @@ async function handleSandboxWithdrawRequest(req, res) {
   if (error) throw error;
   const result = (data && typeof data === 'object') ? data : { success: false, error: 'Invalid response' };
   if (!result.success) return res.status(400).json({ error: result.error || 'Withdrawal failed' });
+
+  // The withdrawal row exists now (the RPC committed it). Everything below is
+  // notification only: it never throws, never touches the withdrawal and can
+  // never change this response.
+  const createdAt = new Date().toISOString();
   res.json({
     id: result.id,
     amount: Number(result.amount),
@@ -2488,6 +2553,18 @@ async function handleSandboxWithdrawRequest(req, res) {
     newBalance: Number(result.new_balance),
     message: 'Withdrawal submitted.',
   });
+
+  withdrawalEmailService.notifyWithdrawal({
+    userId: userId,
+    environment: ENV_MARKETING_SANDBOX,
+    withdrawal: {
+      id: result.id,
+      amount: Number(result.amount),
+      status: 'pending',
+      address: address || '',
+      createdAt: createdAt
+    }
+  }).catch(function () { /* notifyWithdrawal already contains its own errors */ });
 }
 
 async function handleSandboxWithdrawHistory(req, res) {
