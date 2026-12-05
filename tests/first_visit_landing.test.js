@@ -266,10 +266,10 @@ test('5b. server.js untouched: no /login or /signup routes, "/" still serves ind
         'root still serves index.html (through the origin-templating layer)');
 });
 
-test('5c. i18n dictionary size is pinned (1583 keys/locale)', () => {
+test('5c. i18n dictionary size is pinned (1586 keys/locale)', () => {
     LANGS.forEach((l) => {
         assert.ok(T[l], 'locale ' + l + ' must exist');
-        assert.strictEqual(Object.keys(T[l]).length, 1583, l + ' must still have 1583 keys');
+        assert.strictEqual(Object.keys(T[l]).length, 1586, l + ' must still have 1586 keys');
     });
 });
 

@@ -100,16 +100,33 @@ test('7. all subjects derive from BRAND, never a literal product name', () => {
     const subjects = SERVER.match(/subject:\s*[^,\n]+/g) || [];
     assert.ok(subjects.length >= 6, 'the six transactional subjects are present');
     subjects.forEach((line) => {
-        assert.ok(line.includes('BRAND.name'), 'a subject is not brand-derived: ' + line.trim());
+        // A subject is either built inline from BRAND.name or comes from the KYC
+        // template module (`subject: mail.subject`), whose subjects are checked
+        // below. Neither may carry a literal product name.
+        assert.ok(
+            line.includes('BRAND.name') || /subject:\s*mail\.subject/.test(line),
+            'a subject is not brand-derived: ' + line.trim());
         assert.ok(!/Arbitrix AI/.test(line), 'no retired product name in a subject');
     });
+
+    // The four KYC subjects moved into services/kycEmails.js (the reason is
+    // escaped there); they must still derive from BRAND.
+    const KYC_EMAILS = fs.readFileSync(path.join(ROOT, 'services', 'kycEmails.js'), 'utf8');
+    for (const prefix of ['KYC Verification Submitted', 'KYC Verification Approved',
+        'KYC Verification Rejected', 'KYC Resubmission Required']) {
+        assert.ok(KYC_EMAILS.includes("'" + prefix + " - ' + BRAND.name"),
+            'KYC subject must be brand-derived: ' + prefix);
+    }
 });
 
 test('8. the templates carry the brand in the wordmark, the footer and the sign-off', () => {
     // Wordmark + title use ${BRAND.name}; the sign-off and footer no longer ship a
     // hardcoded product name (a future rename would leave them behind).
     assert.ok(!/Best regards,<br>Kalderix Team/.test(SERVER), 'sign-off is brand-derived');
-    assert.match(SERVER, /Best regards,<br>\$\{BRAND\.name\} Team/);
+    // The KYC templates (which carry the sign-off) live in services/kycEmails.js.
+    const KYC_EMAILS = fs.readFileSync(path.join(ROOT, 'services', 'kycEmails.js'), 'utf8');
+    assert.ok(!/Best regards,<br>Kalderix Team/.test(KYC_EMAILS), 'KYC sign-off is brand-derived');
+    assert.match(KYC_EMAILS, /Best regards,<br>\$\{escapeHtml\(BRAND\.name\)\} Team/);
     assert.ok(!/automated message from Kalderix/.test(SERVER), 'footer is brand-derived');
     assert.match(SERVER, /automated message from \$\{BRAND\.name\}/);
     assert.ok(!/© \$\{new Date\(\)\.getFullYear\(\)\} Kalderix\./.test(SERVER), 'copyright is brand-derived');

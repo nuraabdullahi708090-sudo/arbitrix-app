@@ -22,7 +22,13 @@ const {
 } = require('./services/q8qpaySettlement');
 
 // KYC Verification Service
-const { KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS } = require('./services/KYCService');
+const { KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS, resolveReviewReason } = require('./services/KYCService');
+const {
+  buildResubmissionEmail,
+  buildRejectionEmail,
+  buildApprovedEmail,
+  buildSubmittedEmail
+} = require('./services/kycEmails');
 
 // TOTP 2FA Service (RFC 6238 compliant)
 // NOTE: TOTP is currently DISABLED in favor of Email 2FA
@@ -8306,6 +8312,10 @@ app.get('/api/kyc/status', authMiddleware, async (req, res) => {
     const completion = await kycService.checkDocumentCompletion(userId);
     const history = await kycService.getVerificationHistory(userId);
     const level = await kycService.getVerificationLevel(userId);
+    // Prefer the profile column and fall back to the newest matching history
+    // row, so a resubmission requested before the reason was persisted still
+    // shows the reason it was sent back for.
+    const reviewReason = resolveReviewReason(profile, history);
     
     res.json({
       profile: profile ? {
@@ -8317,7 +8327,12 @@ app.get('/api/kyc/status', authMiddleware, async (req, res) => {
         status: profile.status,
         submittedAt: profile.submitted_at,
         reviewedAt: profile.reviewed_at,
-        rejectionReason: profile.rejection_reason,
+        rejectionReason: reviewReason,
+        // The same stored reason under a name that says what it is for. Populated
+        // ONLY while a resubmission is outstanding, so a stale value can never be
+        // rendered as an instruction for another status.
+        resubmissionReason: profile.status === VERIFICATION_STATUS.RESUBMISSION_REQUIRED
+          ? reviewReason : null,
         createdAt: profile.created_at,
         updatedAt: profile.updated_at
       } : null,
@@ -8496,17 +8511,12 @@ app.post('/api/kyc/submit', authMiddleware, async (req, res) => {
     const user = await getUser(userId);
     if (user && getResendClient()) {
       try {
+        const mail = buildSubmittedEmail({ userName: user.name });
         await getResendClient().emails.send({
           from: EMAIL_CONFIG.from,
           to: user.email,
-          subject: 'KYC Verification Submitted - ' + BRAND.name,
-          html: `
-            <h2>Verification Submitted</h2>
-            <p>Dear ${user.name || 'User'},</p>
-            <p>Your identity verification has been submitted and is now pending review.</p>
-            <p>Our team will review your documents within 24-48 hours. You'll receive an email notification once the review is complete.</p>
-            <p>Best regards,<br>${BRAND.name} Team</p>
-          `
+          subject: mail.subject,
+          html: mail.html
         });
       } catch (emailError) {
         console.error('[KYC] Email error:', emailError);
@@ -8716,18 +8726,12 @@ app.post('/api/admin/kyc/verification/:id/approve', authMiddleware, adminMiddlew
     const user = await getUser(details.user_id);
     if (user && getResendClient()) {
       try {
+        const mail = buildApprovedEmail({ userName: user.name });
         await getResendClient().emails.send({
           from: EMAIL_CONFIG.from,
           to: user.email,
-          subject: 'KYC Verification Approved - ' + BRAND.name,
-          html: `
-            <h2>Verification Approved</h2>
-            <p>Dear ${user.name || 'User'},</p>
-            <p>Great news! Your identity verification has been approved.</p>
-            <p>You can now proceed with your withdrawals and access all platform features.</p>
-            <p>Thank you for completing the verification process.</p>
-            <p>Best regards,<br>${BRAND.name} Team</p>
-          `
+          subject: mail.subject,
+          html: mail.html
         });
       } catch (emailError) {
         console.error('[Admin KYC] Email error:', emailError);
@@ -8745,7 +8749,7 @@ app.post('/api/admin/kyc/verification/:id/approve', authMiddleware, adminMiddlew
 app.post('/api/admin/kyc/verification/:id/reject', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason } = req.body;
+    const reason = String((req.body && req.body.reason) || '').trim();
     const adminId = req.user.id;
     const ipAddress = req.ip || req.connection.remoteAddress;
     const userAgent = req.headers['user-agent'];
@@ -8761,23 +8765,12 @@ app.post('/api/admin/kyc/verification/:id/reject', authMiddleware, adminMiddlewa
     const user = await getUser(details.user_id);
     if (user && getResendClient()) {
       try {
+        const mail = buildRejectionEmail({ userName: user.name, reason: reason });
         await getResendClient().emails.send({
           from: EMAIL_CONFIG.from,
           to: user.email,
-          subject: 'KYC Verification Rejected - ' + BRAND.name,
-          html: `
-            <h2>Verification Rejected</h2>
-            <p>Dear ${user.name || 'User'},</p>
-            <p>Unfortunately, your identity verification has been rejected.</p>
-            <p><strong>Reason:</strong> ${reason}</p>
-            <p>You can resubmit your verification with corrected documents. Please ensure:</p>
-            <ul>
-              <li>Documents are clear and readable</li>
-              <li>All information matches your submitted details</li>
-              <li>Selfie clearly shows your face holding the ID</li>
-            </ul>
-            <p>Best regards,<br>${BRAND.name} Team</p>
-          `
+          subject: mail.subject,
+          html: mail.html
         });
       } catch (emailError) {
         console.error('[Admin KYC] Email error:', emailError);
@@ -8795,7 +8788,7 @@ app.post('/api/admin/kyc/verification/:id/reject', authMiddleware, adminMiddlewa
 app.post('/api/admin/kyc/verification/:id/resubmission', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason } = req.body;
+    const reason = String((req.body && req.body.reason) || '').trim();
     const adminId = req.user.id;
     const ipAddress = req.ip || req.connection.remoteAddress;
     const userAgent = req.headers['user-agent'];
@@ -8811,18 +8804,12 @@ app.post('/api/admin/kyc/verification/:id/resubmission', authMiddleware, adminMi
     const user = await getUser(details.user_id);
     if (user && getResendClient()) {
       try {
+        const mail = buildResubmissionEmail({ userName: user.name, reason: reason });
         await getResendClient().emails.send({
           from: EMAIL_CONFIG.from,
           to: user.email,
-          subject: 'KYC Resubmission Required - ' + BRAND.name,
-          html: `
-            <h2>Additional Information Required</h2>
-            <p>Dear ${user.name || 'User'},</p>
-            <p>We need additional information to complete your identity verification.</p>
-            <p><strong>Details:</strong> ${reason}</p>
-            <p>Please log in to the Verification Center to submit the requested documents.</p>
-            <p>Best regards,<br>${BRAND.name} Team</p>
-          `
+          subject: mail.subject,
+          html: mail.html
         });
       } catch (emailError) {
         console.error('[Admin KYC] Email error:', emailError);
