@@ -115,6 +115,9 @@ const { resolveStaleHeartbeatMs } = require('./services/WorkerConfig');
 const {
   BRAND, emailSender, resolveEmailSender, resolveEmailSenderWithReason, EMAIL_SENDER_MIGRATION_ENV
 } = require('./services/brand');
+// Public withdrawal receipts: unguessable token -> six safe fields. Creates no
+// money movement, writes only public.withdrawal_receipts (migration 068).
+const WithdrawalReceipts = require('./services/WithdrawalReceipts');
 // Payhip one-time Live Mode activation (Option A). Records verified sales and
 // lets an account claim exactly one entitlement. Moves NO money: funding stays a
 // separate Q8Pay deposit.
@@ -1630,6 +1633,20 @@ const withdrawalEmailService = createWithdrawalEmailService({
     const client = getWithdrawalResendClient(environment);
     if (!client) throw new Error('email-not-configured');
     return client.emails.send(payload, sendOptions);
+  },
+  // The completion email carries a "View / Share Receipt" link. Resolution is
+  // idempotent, so a retry re-uses the same token; a failure returns null and the
+  // email is still sent (the link is a convenience, not a delivery dependency).
+  resolveReceipt: async function (input) {
+    const ctx = input || {};
+    if (ctx.environment !== ENV_PRODUCTION) return null;
+    if (String(ctx.status || '').trim().toLowerCase() !== 'completed') return null;
+    const created = await WithdrawalReceipts.createWithdrawalReceipt({
+      admin: supabaseAdmin,
+      withdrawalId: ctx.withdrawalId
+    });
+    if (!created.ok) return null;
+    return { url: created.url, reference: created.reference };
   }
 });
 
@@ -8495,7 +8512,58 @@ app.get('/api/withdraw/history', authMiddleware, async (req, res) => {
   if (await sandboxHandled(req, res, handleSandboxWithdrawHistory)) return;
   const { data, error } = await supabaseAdmin.from('withdrawals').select('*').eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(20);
   if (error) throw error;
-  res.json(data);
+  // `receiptAvailable` is the ONLY signal the dashboard needs to decide whether to
+  // show Share / Copy Receipt. The public token is never part of this response: the
+  // client asks for the link (POST below) only when the customer clicks.
+  const rows = Array.isArray(data) ? data : [];
+  res.set('Cache-Control', 'no-store');
+  res.json(rows.map((row) => Object.assign({}, row, {
+    receiptAvailable: WithdrawalReceipts.isReceiptEligible(row, ENV_PRODUCTION)
+  })));
+});
+
+/**
+ * Create (or fetch) the shareable receipt link for one of the caller's own
+ * withdrawals. Idempotent by construction, so the buttons can be clicked twice.
+ *
+ * Only a COMPLETED withdrawal qualifies: 'approved' is an authorisation, not a
+ * payment, and publishing a receipt for it would contradict our own email.
+ * Scoped to req.user.id, so it can never mint a link for someone else's row.
+ */
+app.post('/api/withdrawals/:id/receipt', authMiddleware, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
+  }
+  const { data, error } = await supabaseAdmin.from('withdrawals')
+    .select('id, user_id, status, amount, created_at')
+    .eq('id', id)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    // Same answer whether the row belongs to someone else or does not exist.
+    return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
+  }
+  if (String(data.status || '').trim().toLowerCase() !== 'completed') {
+    return res.status(409).json({
+      error: 'A receipt is available only after the withdrawal is completed.',
+      code: 'RECEIPT_NOT_AVAILABLE'
+    });
+  }
+  const created = await WithdrawalReceipts.createWithdrawalReceipt({
+    admin: supabaseAdmin,
+    withdrawalId: id
+  });
+  if (!created.ok) {
+    return res.status(created.missing ? 503 : 404).json({
+      error: 'Receipt is not available.',
+      code: 'RECEIPT_UNAVAILABLE',
+      retryable: Boolean(created.missing)
+    });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, url: created.url, reference: created.reference, status: 'completed' });
 });
 
 // ---------- KYC Verification ----------
@@ -13545,6 +13613,52 @@ app.get('/ref/:code', (req, res) => {
   } else {
     res.redirect('/');
   }
+});
+
+// ---------------------------------------------------------------------------
+// PUBLIC WITHDRAWAL RECEIPT  /receipt/<token>
+// ---------------------------------------------------------------------------
+// A completed withdrawal can be shared as a link. The token is the only access
+// key (24 random bytes), the page is rendered by the server from a SAFE
+// projection (amount, currency, status, date, public reference), and it contains
+// no session, no cookie, no client JavaScript and no API call.
+//
+// Registered BEFORE the SPA fallback so the URL always resolves here, including
+// for an unknown token - which answers the SAME page as a revoked one, so a
+// visitor cannot learn whether a token ever existed.
+//
+// DELIBERATELY NOT RATE LIMITED. The token is 192 bits of randomness (it cannot
+// be enumerated), the lookup is one indexed query, and the page reveals nothing
+// beyond the amount and a public reference. A per-IP limit would add no security
+// here while, behind a shared proxy address, it could serve "not available" to a
+// legitimate customer following their own link - a customer-facing failure with
+// no upside.
+app.get('/receipt/:token', async (req, res) => {
+  res.set({
+    // A receipt can be revoked, so it must never be cached by a proxy or browser.
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    // A full URL is never sent to a third party (the token is in the path).
+    'Referrer-Policy': 'no-referrer',
+    // The page needs inline CSS only: no script, no font, no image, no frame.
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+      + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'X-Frame-Options': 'DENY'
+  });
+
+  const token = String(req.params.token || '');
+  let found = { ok: false };
+  try {
+    found = await WithdrawalReceipts.loadWithdrawalReceipt({ admin: supabaseAdmin, token });
+  } catch (error) {
+    found = { ok: false };
+  }
+  if (!found.ok) {
+    // Never log the token or the URL: only the outcome.
+    if (found.missing) console.warn('[receipt] receipt storage unavailable; apply migration 068');
+    return res.status(404).type('html').send(WithdrawalReceipts.renderReceiptNotFoundPage());
+  }
+  return res.status(200).type('html').send(WithdrawalReceipts.renderReceiptPage(found.receipt));
 });
 
 // Media assets must 404 when the file is missing. Without this, a request for an

@@ -183,6 +183,10 @@ function retryDelayMs(attempts, baseMs, maxDelayMs) {
  * @param {number} [options.claimLeaseMs]
  * @param {number} [options.retryIntervalMs]
  * @param {number} [options.retryBatch]
+ * @param {function} [options.resolveReceipt] - ({environment, withdrawalId, status})
+ *        => {url, reference} | null. Called only for a COMPLETED withdrawal, on
+ *        every attempt (so a retry carries the same link: creation is idempotent).
+ *        A failure here never blocks the email - it is sent without the button.
  */
 function createWithdrawalEmailService(options) {
     const opts = options || {};
@@ -197,6 +201,7 @@ function createWithdrawalEmailService(options) {
     const claimLeaseMs = Number(opts.claimLeaseMs) > 0 ? Number(opts.claimLeaseMs) : DEFAULT_CLAIM_LEASE_MS;
     const retryIntervalMs = Number(opts.retryIntervalMs) > 0 ? Number(opts.retryIntervalMs) : DEFAULT_RETRY_INTERVAL_MS;
     const retryBatch = Number(opts.retryBatch) > 0 ? Number(opts.retryBatch) : DEFAULT_RETRY_BATCH;
+    const resolveReceipt = typeof opts.resolveReceipt === 'function' ? opts.resolveReceipt : null;
     const warned = Object.create(null);
     let retryTimer = null;
     let startTimer = null;
@@ -448,6 +453,24 @@ function createWithdrawalEmailService(options) {
             return { sent: false, reason: 'not-terminal' };
         }
 
+        // A receipt link belongs to a COMPLETED withdrawal only. Resolved here, at
+        // build time, so the first send and every retry embed the SAME URL (the
+        // receipt is created idempotently). A receipt failure must never stop the
+        // customer from being told the withdrawal finished.
+        let receipt = null;
+        if (kind !== KIND_REQUEST && resolveReceipt
+            && String(withdrawal.status || '').trim().toLowerCase() === 'completed') {
+            try {
+                receipt = await resolveReceipt({
+                    environment: context.environment,
+                    withdrawalId: context.withdrawalId,
+                    status: withdrawal.status
+                });
+            } catch (error) {
+                receipt = null;
+            }
+        }
+
         const mail = kind === KIND_REQUEST
             ? buildWithdrawalEmail({
                 userName: userName,
@@ -463,7 +486,9 @@ function createWithdrawalEmailService(options) {
                 id: context.withdrawalId,
                 status: withdrawal.status,
                 createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
-                address: withdrawal.address
+                address: withdrawal.address,
+                receiptUrl: receipt && receipt.url,
+                receiptReference: receipt && receipt.reference
             });
 
         try {

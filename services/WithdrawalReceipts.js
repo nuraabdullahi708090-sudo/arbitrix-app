@@ -1,0 +1,359 @@
+'use strict';
+
+/**
+ * Shareable withdrawal receipts.
+ *
+ * A customer whose withdrawal is COMPLETED can hand a counterparty a URL that
+ * proves the platform's own record of that withdrawal. The URL carries an
+ * unguessable token; the page it opens shows six safe fields and nothing else.
+ *
+ * DESIGN CONSTRAINTS (all enforced here or in migration 068):
+ *   - only `status = 'completed'` qualifies. 'approved' authorises a payout but
+ *     does not confirm it, and the email says so - it must never produce a
+ *     receipt that claims otherwise;
+ *   - marketing-sandbox withdrawals are simulated, so they never produce a
+ *     public receipt (no fabricated proof of a payout);
+ *   - the token is 24 random bytes (192 bits), base64url, generated per receipt
+ *     and stored once. It is never derived from the withdrawal id, never logged,
+ *     and the lookup answers exactly the same for an unknown token, a revoked
+ *     token and a withdrawal that stopped being completed;
+ *   - creation is idempotent: the UNIQUE withdrawal_id plus the RPC's row lock
+ *     mean a retried completion event, a page reload and two concurrent workers
+ *     all end up with the SAME link;
+ *   - revocation is a timestamp, so a corrected/reversed withdrawal stops
+ *     resolving without deleting the audit trail.
+ *
+ * This module moves NO money and writes no withdrawal, wallet or transaction row.
+ */
+
+const crypto = require('crypto');
+const { BRAND } = require('./brand');
+
+/** 24 bytes -> 32 base64url characters (192 bits, far beyond guessing). */
+const RECEIPT_TOKEN_BYTES = 24;
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
+const RECEIPT_PATH = '/receipt/';
+/** Stable, machine-readable reasons. Never rendered to a customer. */
+const REASONS = Object.freeze({
+    NOT_FOUND: 'not-found',
+    NOT_COMPLETED: 'not-completed',
+    REVOKED: 'revoked',
+    SANDBOX: 'sandbox-account',
+    UNAVAILABLE: 'unavailable',
+    INVALID_TOKEN: 'invalid-token'
+});
+
+/** A fresh token. Rejection sampling is unnecessary: base64url is byte-faithful. */
+function generateReceiptToken() {
+    return crypto.randomBytes(RECEIPT_TOKEN_BYTES).toString('base64url');
+}
+
+function isValidReceiptToken(token) {
+    return typeof token === 'string' && TOKEN_PATTERN.test(token);
+}
+
+/**
+ * The public receipt reference. Derived from the token, so it is stable, has no
+ * internal withdrawal id in it, and is not sequential. 40 bits of a SHA-256 of a
+ * 192-bit secret - enough to be quoted in support, not enough to reconstruct it.
+ */
+function receiptReferenceFor(token) {
+    if (!isValidReceiptToken(token)) return '';
+    const digest = crypto.createHash('sha256').update(String(token)).digest('hex');
+    return 'RCPT-' + digest.slice(0, 10).toUpperCase();
+}
+
+/** The public URL on the canonical origin (BRAND.origin, never a request Host). */
+function receiptUrlFor(token) {
+    if (!isValidReceiptToken(token)) return '';
+    return BRAND.url(RECEIPT_PATH + token);
+}
+
+function isSandboxEnvironment(environment) {
+    return String(environment || '').toUpperCase() === 'MARKETING_SANDBOX';
+}
+
+/**
+ * Eligibility, mirrored from migration 068. Used by the API to tell the client
+ * whether a Share button belongs on a row, and by the email resolver. The
+ * database check remains authoritative: this only avoids pointless calls.
+ */
+function isReceiptEligible(withdrawal, environment) {
+    if (!withdrawal) return false;
+    if (isSandboxEnvironment(environment || withdrawal.environment)) return false;
+    return String(withdrawal.status || '').trim().toLowerCase() === 'completed';
+}
+
+function isMissingFunctionError(error) {
+    if (!error) return false;
+    const code = String(error.code || '');
+    if (code === '42883' || code === 'PGRST202' || code === 'PGRST205') return true;
+    const message = String(error.message || '');
+    return /ensure_withdrawal_receipt|get_withdrawal_receipt|revoke_withdrawal_receipt/.test(message)
+        && /does not exist|could not find|schema cache/i.test(message);
+}
+
+/**
+ * Create (or fetch) the receipt for a withdrawal.
+ *
+ * @param {{ admin: object, withdrawalId: number|string }} input
+ * @returns {Promise<{ok: boolean, token?: string, url?: string, reference?: string,
+ *                    created?: boolean, reason?: string, missing?: boolean}>}
+ */
+async function createWithdrawalReceipt(input) {
+    const opts = input || {};
+    const withdrawalId = Number(opts.withdrawalId);
+    if (!Number.isFinite(withdrawalId) || withdrawalId <= 0) {
+        return { ok: false, reason: REASONS.NOT_FOUND };
+    }
+    if (!opts.admin || typeof opts.admin.rpc !== 'function') {
+        return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+    }
+
+    const token = generateReceiptToken();
+    let data;
+    let error;
+    try {
+        const result = await opts.admin.rpc('ensure_withdrawal_receipt', {
+            p_withdrawal_id: withdrawalId,
+            p_token: token
+        });
+        data = result && result.data;
+        error = result && result.error;
+    } catch (e) {
+        return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+    }
+
+    if (error) {
+        if (isMissingFunctionError(error)) {
+            return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+        }
+        return { ok: false, reason: REASONS.UNAVAILABLE };
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row !== 'object') {
+        return { ok: false, reason: REASONS.UNAVAILABLE };
+    }
+    if (row.token && isValidReceiptToken(row.token)) {
+        return {
+            ok: true,
+            token: row.token,
+            url: receiptUrlFor(row.token),
+            reference: receiptReferenceFor(row.token),
+            created: row.created === true
+        };
+    }
+    // A refused creation: 'not-completed', 'not-found', 'sandbox-account',
+    // 'invalid-token' or 'conflict'. Never a customer-facing sentence.
+    return { ok: false, reason: String(row.reason || REASONS.NOT_FOUND) };
+}
+
+/**
+ * Resolve a public token into the safe receipt projection.
+ *
+ * Returns `{ ok:false, reason }` for a malformed/unknown/revoked token or a
+ * withdrawal that is no longer completed - the SAME shape in every case, so the
+ * caller cannot distinguish them.
+ *
+ * @param {{ admin: object, token: string }} input
+ */
+async function loadWithdrawalReceipt(input) {
+    const opts = input || {};
+    const token = typeof opts.token === 'string' ? opts.token : '';
+    if (!isValidReceiptToken(token)) {
+        return { ok: false, reason: REASONS.INVALID_TOKEN };
+    }
+    if (!opts.admin || typeof opts.admin.rpc !== 'function') {
+        return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+    }
+
+    let data;
+    let error;
+    try {
+        const result = await opts.admin.rpc('get_withdrawal_receipt', { p_token: token });
+        data = result && result.data;
+        error = result && result.error;
+    } catch (e) {
+        return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+    }
+
+    if (error) {
+        if (isMissingFunctionError(error)) {
+            return { ok: false, reason: REASONS.UNAVAILABLE, missing: true };
+        }
+        return { ok: false, reason: REASONS.UNAVAILABLE };
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || row.found !== true) {
+        return { ok: false, reason: REASONS.NOT_FOUND };
+    }
+
+    const amount = Number(row.amount);
+    return {
+        ok: true,
+        receipt: {
+            reference: receiptReferenceFor(token),
+            amount: Number.isFinite(amount) ? amount : 0,
+            currency: 'USDT',
+            network: 'TRC20',
+            status: 'completed',
+            recordedAt: row.recorded_at || null
+        }
+    };
+}
+
+/* ------------------------------------------------------------------ *
+ * Rendering
+ * ------------------------------------------------------------------ */
+
+function escapeHtml(value) {
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/** "05 Dec 2026, 09:15 UTC" - locale independent, so a test can assert it. */
+function formatRecordedAt(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return pad(date.getUTCDate()) + ' ' + months[date.getUTCMonth()] + ' ' + date.getUTCFullYear()
+        + ', ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ' UTC';
+}
+
+function formatAmount(value) {
+    const amount = Number(value);
+    return (Number.isFinite(amount) ? amount : 0).toFixed(2);
+}
+
+/** The Kalderix symbol, drawn inline so the page needs no external asset. */
+function brandMark() {
+    const symbol = BRAND.symbol || { viewBox: '0 0 512 512', strokeWidth: 62, legs: [], node: '' };
+    const legs = (symbol.legs || []).map((d) => '<path d="' + d + '"/>').join('');
+    return '<svg class="mark" viewBox="' + symbol.viewBox + '" width="40" height="40" aria-hidden="true"'
+        + ' fill="none" stroke="' + escapeHtml(BRAND.accent) + '" stroke-width="' + symbol.strokeWidth + '"'
+        + ' stroke-linecap="round" stroke-linejoin="round">' + legs
+        + '<path d="' + symbol.node + '" fill="' + escapeHtml(BRAND.accent) + '" stroke="none"/></svg>';
+}
+
+const PAGE_CSS = `
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 16px 40px; background: #0E141C; color: #E8EEF7;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      -webkit-font-smoothing: antialiased; }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .brand { display: flex; align-items: center; gap: 10px; justify-content: center; margin: 8px 0 22px; }
+    .brand .name { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+    .card { background: #101828; border: 1px solid #26344F; border-radius: 16px; overflow: hidden; }
+    .card-head { padding: 22px 22px 18px; border-bottom: 1px solid #26344F; }
+    .eyebrow { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #9AA8C6; }
+    .amount { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 800;
+      font-variant-numeric: tabular-nums; }
+    .amount small { font-size: 14px; font-weight: 600; color: #9AA8C6; margin-left: 6px; }
+    .pill { display: inline-block; margin-top: 12px; padding: 5px 12px; border-radius: 999px;
+      background: rgba(46,189,133,0.10); border: 1px solid rgba(46,189,133,0.28);
+      color: #5FD3A6; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+    dl { margin: 0; padding: 18px 22px 6px; }
+    .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0;
+      border-bottom: 1px solid rgba(38,52,79,0.6); font-size: 14px; }
+    .row:last-child { border-bottom: 0; }
+    dt { color: #9AA8C6; margin: 0; }
+    dd { margin: 0; text-align: right; font-weight: 600; word-break: break-word; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+    .note { margin: 0; padding: 16px 22px 22px; color: #9AA8C6; font-size: 12.5px; line-height: 1.6; }
+    footer { margin: 18px 4px 0; color: #7E8CAB; font-size: 11.5px; line-height: 1.6; text-align: center; }
+    a { color: ${escapeHtml(BRAND.accent)}; }
+    @media (max-width: 360px) { .amount { font-size: 28px; } .row { font-size: 13px; } }
+`;
+
+function pageShell(title, body) {
+    return '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+        + '  <meta charset="utf-8">\n'
+        + '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        + '  <meta name="robots" content="noindex, nofollow">\n'
+        + '  <meta name="referrer" content="no-referrer">\n'
+        + '  <meta name="theme-color" content="#0E141C">\n'
+        + '  <title>' + escapeHtml(title) + '</title>\n'
+        + '  <style>' + PAGE_CSS + '  </style>\n'
+        + '</head>\n<body>\n  <div class="wrap">\n'
+        + '    <div class="brand">' + brandMark() + '<span class="name">' + escapeHtml(BRAND.name) + '</span></div>\n'
+        + body
+        + '\n  </div>\n</body>\n</html>\n';
+}
+
+/**
+ * The public receipt page.
+ *
+ * Renders ONLY: brand, amount + currency, status, date, public reference and the
+ * statement that it confirms the recorded status. No name, email, user id,
+ * destination address, internal withdrawal id or history - the projection has
+ * none of those fields to begin with.
+ */
+function renderReceiptPage(receipt) {
+    const data = receipt || {};
+    const amount = formatAmount(data.amount);
+    const currency = escapeHtml(data.currency || 'USDT');
+    const network = escapeHtml(data.network || 'TRC20');
+    const reference = escapeHtml(data.reference || '');
+    const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt));
+    const body = '    <main class="card" role="main">\n'
+        + '      <div class="card-head">\n'
+        + '        <p class="eyebrow">Withdrawal receipt</p>\n'
+        + '        <p class="amount">' + amount + '<small>' + currency + '</small></p>\n'
+        + '        <span class="pill">&#10003; Completed</span>\n'
+        + '      </div>\n'
+        + '      <dl>\n'
+        + '        <div class="row"><dt>Status</dt><dd>Completed</dd></div>\n'
+        + (recordedAt ? '        <div class="row"><dt>Date</dt><dd>' + recordedAt + '</dd></div>\n' : '')
+        + '        <div class="row"><dt>Network</dt><dd>' + network + '</dd></div>\n'
+        + (reference ? '        <div class="row"><dt>Receipt reference</dt><dd class="mono">' + reference + '</dd></div>\n' : '')
+        + '      </dl>\n'
+        + '      <p class="note">This receipt confirms the recorded status of the withdrawal shown above at the '
+        + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
+        + 'account, wallet or personal details.</p>\n'
+        + '    </main>\n'
+        + '    <footer>' + escapeHtml(BRAND.name) + ' &middot; <a href="' + escapeHtml(BRAND.origin) + '">'
+        + escapeHtml(BRAND.domain) + '</a></footer>';
+    return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body);
+}
+
+/** The one answer for every failure: it never confirms whether a token existed. */
+function renderReceiptNotFoundPage() {
+    const body = '    <main class="card" role="main">\n'
+        + '      <div class="card-head">\n'
+        + '        <p class="eyebrow">Withdrawal receipt</p>\n'
+        + '        <p class="amount" style="font-size:24px;">Receipt not available</p>\n'
+        + '      </div>\n'
+        + '      <p class="note" style="padding-top:18px;">This link is not valid, or the withdrawal it refers to is '
+        + 'no longer recorded as completed. Check the link with the person who sent it to you.</p>\n'
+        + '    </main>\n'
+        + '    <footer>' + escapeHtml(BRAND.name) + ' &middot; <a href="' + escapeHtml(BRAND.origin) + '">'
+        + escapeHtml(BRAND.domain) + '</a></footer>';
+    return pageShell(BRAND.name + ' - Withdrawal receipt', body);
+}
+
+module.exports = {
+    RECEIPT_TOKEN_BYTES,
+    RECEIPT_PATH,
+    REASONS,
+    TOKEN_PATTERN,
+    generateReceiptToken,
+    isValidReceiptToken,
+    receiptReferenceFor,
+    receiptUrlFor,
+    isReceiptEligible,
+    isSandboxEnvironment,
+    createWithdrawalReceipt,
+    loadWithdrawalReceipt,
+    renderReceiptPage,
+    renderReceiptNotFoundPage,
+    formatRecordedAt,
+    formatAmount
+};
