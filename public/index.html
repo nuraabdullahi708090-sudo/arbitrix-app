@@ -27469,14 +27469,21 @@ function dismissStartHere() {
 }
 
 // The Available-balance card carries the deposit + withdraw entry points that
-// are on screen at every width without opening the drawer. Hidden for
-// MARKETING_SANDBOX so the sandbox recorder screens are unchanged.
+// are on screen at every width without opening the drawer.
+/**
+ * The Available card always offers both actions.
+ *
+ * MARKETING_SANDBOX used to hide them, which left a sandbox operator with only
+ * the sidebar entries. The sandbox has fully simulated deposit and withdrawal
+ * flows behind the same buttons (both endpoints branch to the sandbox handlers
+ * server-side), so the actions are shown everywhere; nothing here decides what
+ * happens after the click.
+ */
 function updateAvailableDepositButton() {
-    const isSandbox = (typeof APP !== 'undefined') && APP.environment === 'MARKETING_SANDBOX';
     ['availableDepositBtn', 'availableWithdrawBtn'].forEach(function (id) {
         const btn = document.getElementById(id);
         if (!btn) return;
-        btn.style.display = isSandbox ? 'none' : 'flex';
+        btn.style.display = 'flex';
     });
 }
 

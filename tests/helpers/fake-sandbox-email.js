@@ -259,6 +259,37 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
 
   if (table === 'sandbox_withdrawals') {
     if (method === 'GET') return pick(db.sandbox_withdrawals, parsed, init);
+    if (method === 'PATCH') return applyPatch(db.sandbox_withdrawals, parsed, init);
+  }
+
+  // Terminal status transitions for a simulated withdrawal (admin marketing
+  // control). Mirrors migration 013: completed cannot be rejected, a rejected
+  // withdrawal is final, and a rejection never refunds twice.
+  if (table === 'rpc/sandbox_set_withdrawal_status') {
+    const body = parseBody(init) || {};
+    const userId = Number(body.p_user_id);
+    const withdrawalId = Number(body.p_withdrawal_id);
+    const next = String(body.p_status || '').toLowerCase();
+    if (['pending', 'processing', 'completed', 'rejected'].indexOf(next) === -1) {
+      return json(200, { success: false, error: 'Invalid status' });
+    }
+    const row = db.sandbox_withdrawals.find(function (item) {
+      return Number(item.id) === withdrawalId && Number(item.user_id) === userId;
+    });
+    if (!row) return json(200, { success: false, error: 'Withdrawal not found' });
+    if (row.status === 'rejected' && next !== 'rejected') {
+      return json(200, { success: false, error: 'Rejected withdrawals are final' });
+    }
+    if (next === 'rejected' && row.status === 'completed') {
+      return json(200, { success: false, error: 'Cannot reject a completed withdrawal' });
+    }
+    const wallet = db.sandbox_wallets.find(function (item) { return Number(item.user_id) === userId; });
+    if (next === 'rejected' && row.status !== 'rejected' && wallet) {
+      wallet.balance = Math.round((Number(wallet.balance) + Number(row.amount)) * 100) / 100;
+    }
+    row.status = next;
+    row.updated_at = new Date().toISOString();
+    return json(200, { success: true, status: next });
   }
 
   if (table === 'email_change_requests') {

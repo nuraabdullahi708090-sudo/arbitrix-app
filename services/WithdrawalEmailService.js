@@ -31,11 +31,33 @@
  */
 
 const { BRAND, resolveEmailSender } = require('./brand');
-const { buildWithdrawalEmail } = require('./withdrawalEmails');
+const { buildWithdrawalEmail, buildWithdrawalStatusEmail, STATUS_EVENTS } = require('./withdrawalEmails');
 
 const PRODUCTION_ENV = 'PRODUCTION';
 const SANDBOX_ENV = 'MARKETING_SANDBOX';
 const DEDUPE_TABLE = 'withdrawal_email_log';
+
+/**
+ * Event kinds. `request` is the receipt sent when the withdrawal is created;
+ * the status events are sent only when the database has already committed that
+ * transition (see notifyWithdrawalStatus). Each event has its OWN claim key, so
+ * a completion can never be suppressed by - or suppress - the receipt.
+ */
+const EVENT_REQUEST = 'request';
+const EVENT_STATUSES = STATUS_EVENTS;
+/** The only stored status each status event may be sent for. */
+const EVENT_ALLOWED_STATUS = {
+    approved: ['approved'],
+    completed: ['completed'],
+    rejected: ['rejected']
+};
+
+/** Recover the event kind from a claim key: '<scope>:<id>[:<event>]'. */
+function eventFromKey(eventKey) {
+    const parts = String(eventKey || '').split(':');
+    const candidate = parts.length >= 3 ? parts[parts.length - 1] : '';
+    return EVENT_STATUSES.indexOf(candidate) !== -1 ? candidate : EVENT_REQUEST;
+}
 
 /** Send attempts allowed per withdrawal (the first attempt counts as 1). */
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -315,12 +337,14 @@ function createWithdrawalEmailService(options) {
      * claim row.
      */
     async function attemptDelivery(input) {
+        const event = input.event || eventFromKey(input.eventKey);
         const context = {
             eventKey: input.eventKey,
             userId: input.userId,
             environment: input.environment,
             withdrawalId: input.withdrawalId,
-            attempts: Number(input.attempts) || 1
+            attempts: Number(input.attempts) || 1,
+            event: event
         };
 
         if (!sendEmail) return failAttempt(context, 'no-transport');
@@ -371,16 +395,18 @@ function createWithdrawalEmailService(options) {
         }
 
         // The caller passes the freshly created row; a retry re-reads the record
-        // so the email reports the CURRENT amount and status.
+        // so the email reports the CURRENT amount and status. A STATUS event
+        // always re-reads: the email must describe the committed row, and a
+        // queued retry must never announce an outcome the row no longer holds.
         let withdrawal = input.withdrawal;
-        if (!withdrawal) {
+        if (event !== EVENT_REQUEST || !withdrawal) {
             try {
                 const loaded = await loadWithdrawal(context.environment, context.withdrawalId);
                 if (loaded.missing) {
                     await settle(context.eventKey, 'skipped', 'withdrawal-missing');
                     safeLog('warn', 'withdrawal_email_skipped', {
                         environment: context.environment, userId: context.userId,
-                        withdrawalId: context.withdrawalId, reason: 'withdrawal-missing'
+                        withdrawalId: context.withdrawalId, event: event, reason: 'withdrawal-missing'
                     });
                     return { sent: false, reason: 'withdrawal-missing' };
                 }
@@ -390,14 +416,39 @@ function createWithdrawalEmailService(options) {
             }
         }
 
-        const mail = buildWithdrawalEmail({
-            userName: userName,
-            amount: withdrawal.amount,
-            id: context.withdrawalId,
-            status: withdrawal.status,
-            createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
-            address: withdrawal.address
-        });
+        if (event !== EVENT_REQUEST) {
+            const allowed = EVENT_ALLOWED_STATUS[event] || [];
+            const stored = String(withdrawal && withdrawal.status || '').trim().toLowerCase();
+            if (allowed.indexOf(stored) === -1) {
+                // The row moved on (or never reached that state): sending would
+                // be a false claim, so nothing goes out and nothing retries.
+                await settle(context.eventKey, 'skipped', 'status-changed');
+                safeLog('warn', 'withdrawal_email_skipped', {
+                    environment: context.environment, userId: context.userId,
+                    withdrawalId: context.withdrawalId, event: event, reason: 'status-changed'
+                });
+                return { sent: false, reason: 'status-changed' };
+            }
+        }
+
+        const mail = event === EVENT_REQUEST
+            ? buildWithdrawalEmail({
+                userName: userName,
+                amount: withdrawal.amount,
+                id: context.withdrawalId,
+                status: withdrawal.status,
+                createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+                address: withdrawal.address
+            })
+            : buildWithdrawalStatusEmail({
+                userName: userName,
+                amount: withdrawal.amount,
+                id: context.withdrawalId,
+                status: withdrawal.status,
+                createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+                processedAt: input.processedAt || now(),
+                address: withdrawal.address
+            });
 
         try {
             // The Resend SDK RESOLVES with { data, error } on an API error (like
@@ -468,6 +519,64 @@ function createWithdrawalEmailService(options) {
             withdrawalId: withdrawalId,
             attempts: 1,
             withdrawal: withdrawal
+        });
+    }
+
+    /**
+     * Send the "your withdrawal was approved / completed / rejected" email.
+     *
+     * Call this ONLY after the transition has been committed - this method does
+     * not decide anything, and the delivery itself re-reads the row and refuses
+     * to send unless the stored status still matches the event.
+     *
+     * Idempotency is per (withdrawal, event): the claim key is
+     * '<scope>:<id>:<event>', so a repeated status write, a retried request or a
+     * second instance can never produce a duplicate - and the receipt event
+     * ('<scope>:<id>') is untouched by it.
+     *
+     * Never throws; resolves with a small result object for tests/telemetry.
+     */
+    async function notifyWithdrawalStatus(input) {
+        const payload = input || {};
+        const userId = Number(payload.userId);
+        const event = String(payload.event || '').trim().toLowerCase();
+        const environment = isSandboxEnvironment(payload.environment) ? SANDBOX_ENV : PRODUCTION_ENV;
+        const supplied = payload.withdrawal || {};
+        const withdrawalId = Number(payload.withdrawalId || supplied.id);
+
+        if (EVENT_STATUSES.indexOf(event) === -1) {
+            return { sent: false, reason: 'invalid-event' };
+        }
+        if (!Number.isFinite(userId) || userId <= 0) {
+            return { sent: false, reason: 'invalid-user' };
+        }
+        if (!Number.isFinite(withdrawalId) || withdrawalId <= 0) {
+            return { sent: false, reason: 'no-reference' };
+        }
+
+        const scope = environment === SANDBOX_ENV ? 'sandbox_withdrawal' : 'withdrawal';
+        const eventKey = claimKey(scope, withdrawalId) + ':' + event;
+
+        const claimResult = await claimInitial(eventKey, {
+            userId: userId,
+            environment: environment,
+            withdrawalId: withdrawalId
+        });
+
+        if (!claimResult.claimed) {
+            safeLog('log', 'withdrawal_email_duplicate', {
+                environment: environment, userId: userId, withdrawalId: withdrawalId, event: event
+            });
+            return { sent: false, reason: 'duplicate' };
+        }
+
+        return attemptDelivery({
+            eventKey: eventKey,
+            userId: userId,
+            environment: environment,
+            withdrawalId: withdrawalId,
+            attempts: 1,
+            event: event
         });
     }
 
@@ -616,6 +725,7 @@ function createWithdrawalEmailService(options) {
 
     return {
         notifyWithdrawal: notifyWithdrawal,
+        notifyWithdrawalStatus: notifyWithdrawalStatus,
         retryDue: retryDue,
         startRetryLoop: startRetryLoop,
         stopRetryLoop: stopRetryLoop,
@@ -644,5 +754,9 @@ module.exports = {
     isMissingTableError,
     safeErrorReason,
     retryDelayMs,
-    createWithdrawalEmailService
+    createWithdrawalEmailService,
+    EVENT_REQUEST,
+    EVENT_STATUSES,
+    EVENT_ALLOWED_STATUS,
+    eventFromKey
 };

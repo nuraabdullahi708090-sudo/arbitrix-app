@@ -101,7 +101,7 @@ test('the Deposit action is a >=44px touch target and never overflows narrow scr
     assert.ok(/focus-visible/.test(INDEX), 'a visible keyboard focus ring exists');
 });
 
-test('the Deposit action is visible for production and hidden for MARKETING_SANDBOX', () => {
+test('the Deposit action is visible for production AND for MARKETING_SANDBOX', () => {
     const els = {};
     const el = (id) => els[id] || (els[id] = makeEl(id));
     const sandbox = {
@@ -113,9 +113,12 @@ test('the Deposit action is visible for production and hidden for MARKETING_SAND
     vm.runInContext('updateAvailableDepositButton()', sandbox);
     assert.strictEqual(els.availableDepositBtn.style.display, 'flex');
 
+    // A sandbox account now gets the action too: its deposit flow is fully
+    // simulated behind the same dialog (the server branches before any
+    // production gate), so hiding the entry point only cost discoverability.
     sandbox.APP.environment = 'MARKETING_SANDBOX';
     vm.runInContext('updateAvailableDepositButton()', sandbox);
-    assert.strictEqual(els.availableDepositBtn.style.display, 'none', 'sandbox recordings are unchanged');
+    assert.strictEqual(els.availableDepositBtn.style.display, 'flex', 'the sandbox can reach the simulated deposit flow');
 
     sandbox.APP.environment = 'PRODUCTION';
     vm.runInContext('updateAvailableDepositButton()', sandbox);

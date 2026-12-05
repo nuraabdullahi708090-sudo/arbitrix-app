@@ -1590,6 +1590,33 @@ console.log('[Email] Withdrawal notifications: production=' +
 // retried. The first pass runs shortly after boot so a restart heals itself.
 withdrawalEmailService.startRetryLoop();
 
+/**
+ * Notify the account owner that a withdrawal reached a TERMINAL state. Call it
+ * only AFTER the transition (and, for a rejection, the refund) has committed.
+ *
+ * The service re-reads the row and refuses to send unless the stored status
+ * still matches the event, takes one claim per (withdrawal, event) so a repeated
+ * status write or a retried handler cannot email twice, and always sends to the
+ * address currently registered on the account. Fire-and-forget on purpose: a
+ * notification can never fail, delay or roll back a withdrawal.
+ *
+ * @param {number} userId owner of the withdrawal
+ * @param {'approved'|'completed'|'rejected'} event terminal transition
+ * @param {number} withdrawalId row id in withdrawals / sandbox_withdrawals
+ * @param {string} environment ENV_PRODUCTION | ENV_MARKETING_SANDBOX
+ */
+function notifyWithdrawalTransition(userId, event, withdrawalId, environment) {
+  try {
+    withdrawalEmailService.notifyWithdrawalStatus({
+      userId: userId,
+      event: event,
+      withdrawalId: withdrawalId,
+      environment: environment === ENV_MARKETING_SANDBOX ? ENV_MARKETING_SANDBOX : ENV_PRODUCTION
+    }).catch(function () { /* notifyWithdrawalStatus never rejects; guard anyway */ });
+  } catch (e) { /* never let a notification break a withdrawal */ }
+}
+
+
 // PLATFORM MINIMUM DEPOSIT (management decision): $50 for BOTH environments.
 // This is the SINGLE SOURCE OF TRUTH for the platform's minimum deposit — it
 // gates production invoice creation (/api/payment/create-invoice), the sandbox
@@ -2056,6 +2083,9 @@ async function advanceSandboxWithdrawals(userId) {
     if (row.status === 'processing' && elapsed > 75 * 1000) {
       await supabaseAdmin.from('sandbox_withdrawals').update({ status: 'completed' }).eq('id', row.id);
       row.status = 'completed';
+      // Terminal success: one email per withdrawal (the claim is keyed by
+      // withdrawal + event, so a later read of the same row sends nothing).
+      notifyWithdrawalTransition(userId, 'completed', row.id, ENV_MARKETING_SANDBOX);
     }
   }
 }
@@ -10219,6 +10249,13 @@ app.post('/api/admin/sandbox/:userId/withdrawals/:withdrawalId/status', authMidd
     });
     if (error) throw error;
     if (!data || !data.success) return res.status(400).json({ error: (data && data.error) || 'Invalid status' });
+    // Terminal transitions notify the account owner (the RPC has already
+    // committed the status - and the refund, for a rejection). Intermediate
+    // states (pending/processing) send nothing.
+    const finalStatus = String(data.status || status || '').toLowerCase();
+    if (finalStatus === 'completed' || finalStatus === 'rejected') {
+      notifyWithdrawalTransition(targetId, finalStatus, withdrawalId, ENV_MARKETING_SANDBOX);
+    }
     res.json({ success: true, status: data.status });
   } catch (err) {
     console.error('[POST /api/admin/sandbox/withdrawals/status]', err);
@@ -12196,7 +12233,7 @@ app.put('/api/admin/withdrawals/:id/approve', authMiddleware, adminMiddleware, a
   const { data: withdrawal, error } = await supabaseAdmin.from('withdrawals').select('*').eq('id', id).single();
   if (error || !withdrawal) return res.status(404).json({ error: 'Withdrawal not found' });
   if (withdrawal.status !== 'pending') return res.status(400).json({ error: 'Already ' + withdrawal.status });
-  await supabaseAdmin.from('withdrawals').update({ status: 'approved' }).eq('id', id);
+  const { error: updateError } = await supabaseAdmin.from('withdrawals').update({ status: 'approved' }).eq('id', id);
   // NO ledger row here. The request already recorded the financial debit
   // ('Withdraw', -amount) when the balance was deducted, so writing a second
   // negative row on approval double-counted every payout in the transaction
@@ -12204,6 +12241,8 @@ app.put('/api/admin/withdrawals/:id/approve', authMiddleware, adminMiddleware, a
   // on the withdrawals row (plus its amount/address/timestamps) is the audit
   // record for the approval itself. Historical 'Withdraw Approved' rows are
   // deliberately left in place - they are not rewritten or deleted here.
+  // Notification only, and only once the transition really committed.
+  if (!updateError) notifyWithdrawalTransition(withdrawal.user_id, 'approved', withdrawal.id, ENV_PRODUCTION);
   res.json({ success: true });
 });
 
@@ -12212,9 +12251,12 @@ app.put('/api/admin/withdrawals/:id/reject', authMiddleware, adminMiddleware, as
   const { data: withdrawal, error } = await supabaseAdmin.from('withdrawals').select('*').eq('id', id).single();
   if (error || !withdrawal) return res.status(404).json({ error: 'Withdrawal not found' });
   if (withdrawal.status !== 'pending') return res.status(400).json({ error: 'Already ' + withdrawal.status });
-  await supabaseAdmin.from('withdrawals').update({ status: 'rejected' }).eq('id', id);
+  const { error: rejectError } = await supabaseAdmin.from('withdrawals').update({ status: 'rejected' }).eq('id', id);
   await updateWallet(withdrawal.user_id, 'live_balance', withdrawal.amount);
   await addTransaction(withdrawal.user_id, 'Withdraw Rejected', withdrawal.amount, 'Rejected withdrawal refund');
+  // Sent AFTER the refund, so "the amount has been returned" is true, and only
+  // when the status write committed (the service also re-checks the row).
+  if (!rejectError) notifyWithdrawalTransition(withdrawal.user_id, 'rejected', withdrawal.id, ENV_PRODUCTION);
   res.json({ success: true });
 });
 
