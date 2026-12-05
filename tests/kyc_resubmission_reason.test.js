@@ -665,16 +665,16 @@ function renderVerification(profile, options) {
     },
     updateVerificationModalHeader: function () {},
     updateVerificationReview: function () {},
-    showVerificationTab: function () {},
-    // Pre-existing undeclared globals in this function (unrelated to this fix).
-    hasPersonalInfo: true,
-    isApproved: profile && profile.status === 'approved',
-    isSubmitted: profile && profile.status === 'pending_review',
-    hasIdentityDoc: false,
-    hasSelfieDoc: false
+    showVerificationTab: function () {}
+    // The tab-rule values are derived inside populateVerificationUI (see
+    // tests/kyc_verification_tabs.test.js); they are deliberately NOT provided
+    // here, so a regression to the old ReferenceError fails this suite too.
   };
   vm.createContext(sandbox);
-  vm.runInContext(functionSource('populateVerificationUI') + '\npopulateVerificationUI();', sandbox);
+  vm.runInContext(
+    functionSource('hasCompletePersonalInfo') + '\n' +
+    functionSource('populateVerificationUI') + '\npopulateVerificationUI();',
+    sandbox);
   return elements;
 }
 

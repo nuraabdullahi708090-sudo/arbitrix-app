@@ -28028,6 +28028,19 @@ function updateVerificationModalHeader() {
     } catch(e) { console.error('updateVerificationModalHeader error:', e); }
 }
 
+// Personal information is complete when it satisfies the SAME rules the
+// /api/kyc/personal-info endpoint enforces (name >= 2 chars, date of birth,
+// country, address >= 5 chars). The Documents tab is gated on this, so a blank
+// or partial profile must not unlock it.
+function hasCompletePersonalInfo(profile) {
+    if (!profile) return false;
+    const name = String(profile.fullLegalName || '').trim();
+    const dateOfBirth = String(profile.dateOfBirth || '').trim();
+    const country = String(profile.country || '').trim();
+    const address = String(profile.residentialAddress || '').trim();
+    return name.length >= 2 && !!dateOfBirth && !!country && address.length >= 5;
+}
+
 function populateVerificationUI() {
     const statusBanner = document.getElementById('verificationStatusBanner');
     const checklistItems = document.getElementById('verificationChecklistItems');
@@ -28175,6 +28188,15 @@ function populateVerificationUI() {
     // Enable/disable tabs based on status
     const tabs = ['personal', 'documents', 'review'];
     const canEdit = !profile || ['not_started', 'rejected', 'resubmission_required'].includes(profile.status);
+
+    // Values the tab rules below are written in terms of. They used to be
+    // referenced without ever being declared, which threw a ReferenceError and
+    // stopped this function before any tab was enabled or selected.
+    const hasPersonalInfo = hasCompletePersonalInfo(profile);
+    const isApproved = !!profile && profile.status === 'approved';
+    const isSubmitted = !!profile && profile.status === 'pending_review';
+    const hasIdentityDoc = !!identityDoc;
+    const hasSelfieDoc = !!selfieDoc;
     
     document.getElementById('verificationTabDocuments').disabled = !hasPersonalInfo;
     document.getElementById('verificationTabReview').disabled = !profile;
