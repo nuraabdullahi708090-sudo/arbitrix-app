@@ -81,7 +81,15 @@ test('server: promotional-credit / first-deposit restriction is unchanged', () =
 
 test('server: the withdrawal API route set is unchanged (no new/bypassed endpoints)', () => {
     const routes = [...SERVER.matchAll(/app\.(?:get|post)\('(\/api\/withdraw[^']*)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(routes.sort(), ['/api/withdraw/history', '/api/withdraw/request']);
+    // ADDITIVE, 2026-12: /api/withdrawals/:id/receipt mints a public receipt for
+    // one of the CALLER'S OWN completed withdrawals (idempotent, no status change).
+    // It reads and writes nothing in the withdrawal/wallet/ledger path, so the
+    // request and history endpoints above remain the whole money-moving surface.
+    assert.deepStrictEqual(routes.sort(), [
+        '/api/withdraw/history',
+        '/api/withdraw/request',
+        '/api/withdrawals/:id/receipt'
+    ]);
     // Sandbox withdrawal handling must remain wired (never bypassed).
     assert.ok(/handleSandboxWithdrawRequest/.test(SERVER), 'sandbox withdrawal handler preserved');
     assert.ok(/sandbox_request_withdrawal/.test(SERVER), 'sandbox withdrawal RPC preserved');

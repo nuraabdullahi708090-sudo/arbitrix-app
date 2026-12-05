@@ -225,9 +225,10 @@ test('no new environment variable or migration was added for assets', () => {
   // CHECK. Vocabulary only: no row is rewritten and no money object is involved.
   // 066 is the withdrawal-email claim table: an idempotency anchor for the
   // notification email (event key, status, ids only). It moves no money.
-  assert.strictEqual(migrations.length, 66, 'only approved migrations may be added (052/053 = financial RPC privileges, 054 = grandfathering, 055 = promo cap $30, 056 = users email uniqueness, 057 = $50 minimum sync, 058 = notifications feed, 060 = Telegram language vocabulary, 061 = human-only support bookkeeping, 062/063/064 = the multilingual account-language and support-language work, 065 = the native support vocabulary, 066 = the withdrawal-email claim log, 067 = the atomic withdrawal-refund RPC)');
+  assert.strictEqual(migrations.length, 67, 'only approved migrations may be added (052/053 = financial RPC privileges, 054 = grandfathering, 055 = promo cap $30, 056 = users email uniqueness, 057 = $50 minimum sync, 058 = notifications feed, 060 = Telegram language vocabulary, 061 = human-only support bookkeeping, 062/063/064 = the multilingual account-language and support-language work, 065 = the native support vocabulary, 066 = the withdrawal-email claim log, 067 = the atomic withdrawal-refund RPC, 068 = public withdrawal receipts)');
   assert.ok(migrations.includes('065_support_conversations_language_vietnamese.sql'), '065 widens the native support vocabulary by Vietnamese');
   assert.ok(migrations.includes('066_withdrawal_email_log.sql'), '066 is the withdrawal-email claim log');
+  assert.ok(migrations.includes('068_withdrawal_receipts.sql'), '068 is the public withdrawal-receipt table');
   assert.ok(migrations.includes('063_telegram_support_language_vietnamese.sql'), '063 widens the support vocabulary to include Vietnamese');
   assert.ok(migrations.includes('064_telegram_support_language_source.sql'), '064 records how a language was chosen');
   assert.ok(migrations.includes('060_telegram_support_language_six.sql'), '060 is the Telegram language vocabulary');

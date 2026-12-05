@@ -55,6 +55,7 @@ const db = {
   sandbox_withdrawals: Array.isArray(seed.sandbox_withdrawals) ? seed.sandbox_withdrawals.slice() : [],
   withdrawal_email_log: Array.isArray(seed.withdrawal_email_log) ? seed.withdrawal_email_log.slice() : [],
   withdrawals: Array.isArray(seed.withdrawals) ? seed.withdrawals.slice() : [],
+  withdrawal_receipts: Array.isArray(seed.withdrawal_receipts) ? seed.withdrawal_receipts.slice() : [],
   wallets: Array.isArray(seed.wallets) ? seed.wallets.slice() : [],
   transactions: [],
   email_change_requests: Array.isArray(seed.email_change_requests) ? seed.email_change_requests.slice() : []
@@ -374,6 +375,92 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
 
   if (table === 'rpc/reject_withdrawal_safe') {
     return rejectWithdrawalSafe(init);
+  }
+
+  // ---- migration 068: public withdrawal receipts (mirrors the SQL exactly) ----
+  if (table === 'rpc/ensure_withdrawal_receipt') {
+    const body = parseBody(init) || {};
+    const withdrawalId = Number(body.p_withdrawal_id);
+    const token = String(body.p_token || '');
+    if (seed.rpcMissing === 'receipts') {
+      return json(404, {
+        code: 'PGRST202',
+        message: 'Could not find the public.ensure_withdrawal_receipt(p_withdrawal_id, p_token) function in the schema cache'
+      });
+    }
+    if (!(withdrawalId > 0)) return json(200, { created: false, reason: 'invalid-withdrawal' });
+    if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return json(200, { created: false, reason: 'invalid-token' });
+    const row = db.withdrawals.find(function (entry) { return Number(entry.id) === withdrawalId; });
+    if (!row) return json(200, { created: false, reason: 'not-found' });
+    if (String(row.status || '').toLowerCase() !== 'completed') {
+      return json(200, { created: false, reason: 'not-completed' });
+    }
+    const owner = db.users.find(function (entry) { return Number(entry.id) === Number(row.user_id); });
+    if (owner && String(owner.environment || 'PRODUCTION').toUpperCase() === 'MARKETING_SANDBOX') {
+      return json(200, { created: false, reason: 'sandbox-account' });
+    }
+    let existing = db.withdrawal_receipts.find(function (entry) {
+      return Number(entry.withdrawal_id) === withdrawalId;
+    });
+    if (existing) {
+      return json(200, {
+        created: false, token: existing.token, withdrawal_id: withdrawalId,
+        revoked: Boolean(existing.revoked_at)
+      });
+    }
+    existing = {
+      id: db.withdrawal_receipts.length + 1,
+      withdrawal_id: withdrawalId,
+      token: token,
+      created_at: new Date().toISOString(),
+      revoked_at: null
+    };
+    db.withdrawal_receipts.push(existing);
+    return json(200, { created: true, token: token, withdrawal_id: withdrawalId, revoked: false });
+  }
+
+  if (table === 'rpc/get_withdrawal_receipt') {
+    const body = parseBody(init) || {};
+    const token = String(body.p_token || '');
+    if (seed.rpcMissing === 'receipts') {
+      return json(404, { code: 'PGRST202', message: 'Could not find public.get_withdrawal_receipt in the schema cache' });
+    }
+    if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return json(200, { found: false });
+    const receipt = db.withdrawal_receipts.find(function (entry) { return entry.token === token; });
+    if (!receipt) return json(200, { found: false });
+    const row = db.withdrawals.find(function (entry) {
+      return Number(entry.id) === Number(receipt.withdrawal_id);
+    });
+    if (!row) return json(200, { found: false });
+    if (receipt.revoked_at || String(row.status || '').toLowerCase() !== 'completed') {
+      return json(200, { found: false });
+    }
+    return json(200, {
+      found: true,
+      amount: Number(row.amount),
+      currency: 'USDT',
+      network: 'TRC20',
+      status: 'completed',
+      recorded_at: row.created_at
+    });
+  }
+
+  if (table === 'rpc/revoke_withdrawal_receipt') {
+    const body = parseBody(init) || {};
+    const withdrawalId = Number(body.p_withdrawal_id);
+    const receipt = db.withdrawal_receipts.find(function (entry) {
+      return Number(entry.withdrawal_id) === withdrawalId;
+    });
+    if (!receipt) return json(200, { revoked: false, reason: 'not-found' });
+    if (receipt.revoked_at) return json(200, { revoked: true, already_revoked: true });
+    receipt.revoked_at = new Date().toISOString();
+    return json(200, { revoked: true, already_revoked: false });
+  }
+
+  if (table === 'withdrawal_receipts') {
+    if (method === 'GET') return pick(db.withdrawal_receipts, parsed, init);
+    if (method === 'PATCH') return applyPatch(db.withdrawal_receipts, parsed, init);
+    if (method === 'POST') return insertRow(db.withdrawal_receipts, init);
   }
 
   if (table === 'users') {
