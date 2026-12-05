@@ -19,6 +19,7 @@
 
 const crypto = require('crypto');
 const path = require('path');
+const downloadHelpers = require('./kycDocumentDownload');
 
 // Configuration
 const CONFIG = {
@@ -621,6 +622,103 @@ class KYCService {
             ...data,
             signed_url: signedUrl,
             signed_url_expires_in: CONFIG.SIGNED_URL_EXPIRY_SECONDS
+        };
+    }
+
+    /**
+     * Resolve one document of a SPECIFIC verification submission for download.
+     *
+     * Security: the caller supplies ids only. The row must match both ids and be
+     * active, its document type must be one this service supports, and its
+     * storage path must look like one uploadDocument() wrote for that user.
+     * Every mismatch reports "not found", so an admin cannot probe for document
+     * ids that belong to a different submission or a different customer.
+     *
+     * @param {string|number} verificationId - Submission currently under review
+     * @param {string|number} documentId - Document id from that submission
+     * @returns {Promise<{buffer: Buffer, mimeType: string, filename: string, contentDisposition: string, document: object}>}
+     */
+    async getDocumentForDownload(verificationId, documentId) {
+        const { data, error } = await this.supabase
+            .from('verification_documents')
+            .select('id, user_id, verification_id, document_type, original_filename, mime_type, storage_path, is_active, file_size')
+            .eq('id', documentId)
+            .eq('verification_id', verificationId)
+            .maybeSingle();
+
+        if (error) throw error;
+
+        const notFound = () => {
+            const err = new Error('Document not found');
+            err.status = 404;
+            err.code = 'DOCUMENT_NOT_FOUND';
+            return err;
+        };
+
+        if (!data || !data.is_active) throw notFound();
+        if (String(data.verification_id) !== String(verificationId)) throw notFound();
+
+        if (!this.config.DOCUMENT_TYPES[data.document_type]) {
+            const err = new Error('Unsupported document type');
+            err.status = 400;
+            err.code = 'UNSUPPORTED_DOCUMENT_TYPE';
+            throw err;
+        }
+
+        if (!this.storage) {
+            const err = new Error('Document storage unavailable');
+            err.status = 503;
+            throw err;
+        }
+
+        if (!downloadHelpers.isSafeStoragePath(data.storage_path, data.user_id)) {
+            console.error('[KYCService] Refusing download: unexpected storage path on document ' + data.id);
+            throw notFound();
+        }
+
+        let blob = null;
+        try {
+            const result = await this.storage
+                .from(CONFIG.STORAGE_BUCKET)
+                .download(data.storage_path);
+            if (result && result.error) throw result.error;
+            blob = result && result.data;
+        } catch (storageError) {
+            console.error('[KYCService] Document download failed:', storageError && storageError.message);
+            const err = new Error('Failed to download document');
+            err.status = 500;
+            err.code = 'DOCUMENT_DOWNLOAD_FAILED';
+            throw err;
+        }
+
+        if (!blob) {
+            const err = new Error('Failed to download document');
+            err.status = 500;
+            err.code = 'DOCUMENT_DOWNLOAD_FAILED';
+            throw err;
+        }
+
+        const buffer = Buffer.isBuffer(blob)
+            ? blob
+            : Buffer.from(await blob.arrayBuffer());
+        const extension = downloadHelpers.extensionOf(data.storage_path);
+        const filename = downloadHelpers.sanitizeDownloadFilename(data.original_filename, {
+            documentType: data.document_type,
+            documentId: data.id,
+            extension: extension
+        });
+
+        return {
+            buffer: buffer,
+            mimeType: downloadHelpers.trustedMimeType(data.mime_type, extension),
+            filename: filename,
+            contentDisposition: downloadHelpers.buildContentDisposition(filename),
+            document: {
+                id: data.id,
+                userId: data.user_id,
+                verificationId: data.verification_id,
+                type: data.document_type
+            }
         };
     }
 

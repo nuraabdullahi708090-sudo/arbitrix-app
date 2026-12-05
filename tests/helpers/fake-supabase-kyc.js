@@ -45,6 +45,11 @@ const db = {
   documents: Array.isArray(seed.documents) ? seed.documents.slice() : [],
   history: Array.isArray(seed.history) ? seed.history.slice() : []
 };
+
+// Private KYC bucket contents for the download tests:
+//   storage: { "<bucket>/<path>": { base64, contentType } }
+// Anything not listed answers 404, exactly like a missing object.
+const storage = seed.storage && typeof seed.storage === 'object' ? seed.storage : {};
 let nextId = 9000;
 
 function log(line) {
@@ -185,6 +190,34 @@ globalThis.fetch = async function fakeKycFetch(input, init) {
       }) + '\n');
     }
     return json(200, { id: 'fake-email-' + Date.now() });
+  }
+
+  // Supabase Storage (private KYC bucket): only the two calls the app makes.
+  if (parsed.pathname.indexOf('/storage/v1/') === 0) {
+    const rest = parsed.pathname.slice('/storage/v1/'.length);
+    log('STORAGE ' + method + ' ' + rest);
+
+    if (rest.indexOf('object/sign/') === 0) {
+      const key = rest.slice('object/sign/'.length).split('?')[0];
+      if (!storage[key]) {
+        return json(404, { statusCode: '404', error: 'not_found', message: 'Object not found' });
+      }
+      return json(200, { signedURL: '/object/sign/' + key + '?token=fake-signed-token' });
+    }
+
+    if (rest.indexOf('object/') === 0 && method === 'GET') {
+      const key = rest.slice('object/'.length).split('?')[0];
+      const entry = storage[key];
+      if (!entry) {
+        return json(404, { statusCode: '404', error: 'not_found', message: 'Object not found' });
+      }
+      return new Response(Buffer.from(String(entry.base64 || ''), 'base64'), {
+        status: 200,
+        headers: { 'content-type': entry.contentType || 'application/octet-stream' }
+      });
+    }
+
+    return json(400, { error: 'unsupported-storage-call' });
   }
 
   if (!/\/rest\/v1\//.test(parsed.pathname)) {
