@@ -28019,8 +28019,14 @@ function populateVerificationUI() {
         statusBanner.className = statusClass;
         statusBanner.innerHTML = '<i class="fas ' + statusIcon + '"></i> ' + statusText;
 
-        if (profile.status === 'rejected' && profile.rejectionReason) {
-            statusBanner.innerHTML += '<br><small style="margin-top:4px;display:block;">' + profile.rejectionReason + '</small>';
+        if (profile.status === 'resubmission_required' && profile.rejectionReason) {
+            statusBanner.innerHTML += '<div style="margin-top:8px;text-align:left;">' +
+                '<div style="font-weight:600;margin-bottom:2px;">' + escapeHtml(t('admin.kyc.reason')) + ':</div>' +
+                '<div>' + escapeHtml(profile.rejectionReason) + '</div>' +
+                '<div style="margin-top:6px;">' + escapeHtml(t('kyc.subtitle.resubmission')) + '</div>' +
+                '</div>';
+        } else if (profile.status === 'rejected' && profile.rejectionReason) {
+            statusBanner.innerHTML += '<br><small style="margin-top:4px;display:block;">' + escapeHtml(profile.rejectionReason) + '</small>';
         }
     } else {
         statusBanner.style.display = 'block';

@@ -22,7 +22,7 @@ const {
 } = require('./services/q8qpaySettlement');
 
 // KYC Verification Service
-const { KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS } = require('./services/KYCService');
+const { KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS, resolveReviewReason } = require('./services/KYCService');
 
 // TOTP 2FA Service (RFC 6238 compliant)
 // NOTE: TOTP is currently DISABLED in favor of Email 2FA
@@ -8306,6 +8306,7 @@ app.get('/api/kyc/status', authMiddleware, async (req, res) => {
     const completion = await kycService.checkDocumentCompletion(userId);
     const history = await kycService.getVerificationHistory(userId);
     const level = await kycService.getVerificationLevel(userId);
+    const rejectionReason = resolveReviewReason(profile, history);
     
     res.json({
       profile: profile ? {
@@ -8317,7 +8318,7 @@ app.get('/api/kyc/status', authMiddleware, async (req, res) => {
         status: profile.status,
         submittedAt: profile.submitted_at,
         reviewedAt: profile.reviewed_at,
-        rejectionReason: profile.rejection_reason,
+        rejectionReason,
         createdAt: profile.created_at,
         updatedAt: profile.updated_at
       } : null,
@@ -8587,6 +8588,17 @@ app.get('/api/kyc/can-withdraw', authMiddleware, async (req, res) => {
 });
 
 // ---------- Admin KYC Management ----------
+// Review reasons are operator-authored text. Escape them before interpolating
+// into an HTML email so a reason cannot inject markup into the message.
+function escapeEmailHtml(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // Get KYC verification list
 app.get('/api/admin/kyc/verifications', authMiddleware, adminMiddleware, async (req, res) => {
   try {
@@ -8769,7 +8781,7 @@ app.post('/api/admin/kyc/verification/:id/reject', authMiddleware, adminMiddlewa
             <h2>Verification Rejected</h2>
             <p>Dear ${user.name || 'User'},</p>
             <p>Unfortunately, your identity verification has been rejected.</p>
-            <p><strong>Reason:</strong> ${reason}</p>
+            <p><strong>Reason:</strong> ${escapeEmailHtml(reason)}</p>
             <p>You can resubmit your verification with corrected documents. Please ensure:</p>
             <ul>
               <li>Documents are clear and readable</li>
@@ -8819,7 +8831,7 @@ app.post('/api/admin/kyc/verification/:id/resubmission', authMiddleware, adminMi
             <h2>Additional Information Required</h2>
             <p>Dear ${user.name || 'User'},</p>
             <p>We need additional information to complete your identity verification.</p>
-            <p><strong>Details:</strong> ${reason}</p>
+            <p><strong>Details:</strong> ${escapeEmailHtml(reason)}</p>
             <p>Please log in to the Verification Center to submit the requested documents.</p>
             <p>Best regards,<br>${BRAND.name} Team</p>
           `
