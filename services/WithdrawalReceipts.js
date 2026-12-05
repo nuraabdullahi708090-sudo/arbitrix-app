@@ -135,6 +135,13 @@ async function createWithdrawalReceipt(input) {
     if (!row || typeof row !== 'object') {
         return { ok: false, reason: REASONS.UNAVAILABLE };
     }
+    // A REVOKED receipt is never reissued: revocation is a deliberate correction,
+    // and handing the old token back would put a dead link in an email (or in a
+    // customer's clipboard) that resolves to "not available". Refusing here also
+    // keeps the withdrawal's receipt from being silently resurrected.
+    if (row.revoked === true) {
+        return { ok: false, reason: REASONS.REVOKED };
+    }
     if (row.token && isValidReceiptToken(row.token)) {
         return {
             ok: true,

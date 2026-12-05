@@ -43,7 +43,16 @@ function fakeAdmin(options) {
         }
         if (opts.refuse) return { data: { created: false, reason: opts.refuse }, error: null };
         const existing = state.receipts.find(function (r) { return r.withdrawal_id === id; });
-        if (existing) return { data: { created: false, token: existing.token, withdrawal_id: id, revoked: false }, error: null };
+        if (existing) {
+          return {
+            data: { created: false, token: existing.token, withdrawal_id: id, revoked: Boolean(existing.revoked_at) },
+            error: null
+          };
+        }
+        if (opts.revoked) {
+          // Models a withdrawal whose receipt was revoked before this call.
+          return { data: { created: false, token: 'R'.repeat(31) + 'v', withdrawal_id: id, revoked: true }, error: null };
+        }
         state.receipts.push({ withdrawal_id: id, token: args.p_token });
         return { data: { created: true, token: args.p_token, withdrawal_id: id, revoked: false }, error: null };
       }
@@ -152,6 +161,15 @@ describe('creation', function () {
     assert.strictEqual(admin.state.receipts.length, 1);
     assert.strictEqual(new Set(results.map(function (r) { return r.token; })).size, 1);
     results.forEach(function (r) { assert.strictEqual(r.ok, true); });
+  });
+
+  test('a REVOKED receipt is never reissued (no dead link in an email)', async function () {
+    const admin = fakeAdmin({ revoked: true });
+    const result = await R.createWithdrawalReceipt({ admin: admin, withdrawalId: 31 });
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.reason, 'revoked');
+    assert.strictEqual(result.url, undefined, 'a revoked token must never be returned');
+    assert.strictEqual(admin.state.receipts.length, 0, 'nothing is minted');
   });
 
   test('a refused creation reports the machine reason and mints nothing', async function () {

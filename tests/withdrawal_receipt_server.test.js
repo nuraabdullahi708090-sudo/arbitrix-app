@@ -113,6 +113,15 @@ describe('creating a receipt', function () {
       'a refused status must not touch the database function');
   });
 
+  test('a revoked receipt cannot be re-minted through the API', async function () {
+    // 9105 is completed but its receipt was revoked (see the scenario).
+    const res = await createReceipt(PROCESSING_ID);
+    const body = await res.json();
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(body.code, 'RECEIPT_UNAVAILABLE');
+    assert.strictEqual(body.url, undefined);
+  });
+
   test('another customer\'s withdrawal answers the same 404 as a missing one', async function () {
     const foreign = await createReceipt(9200);
     const missing = await createReceipt(999999);
