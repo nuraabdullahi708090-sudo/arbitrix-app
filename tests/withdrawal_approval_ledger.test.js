@@ -136,5 +136,12 @@ test('the withdrawal status vocabulary is unchanged', () => {
   for (const status of ["'pending'", "'approved'", "'rejected'"]) {
     assert.ok(SERVER.includes('status: ' + status) || SERVER.includes('status: ' + status.replace(/'/g, '')), status);
   }
-  assert.ok(!/status: 'completed'/.test(APPROVE + REJECT + REQUEST), 'no invented completion state');
+  // `completed` is now a REAL terminal state (migration 069), but it belongs to
+  // ONE route. approve/reject/request must never write or claim it, otherwise an
+  // authorisation would be reported as a settled payout.
+  const COMPLETE = block("app.post('/api/admin/withdrawals/:id/complete'", "app.get('/api/admin/transactions'");
+  const REJECT_ONLY = REJECT.slice(0, REJECT.indexOf("app.post('/api/admin/withdrawals/:id/complete'"));
+  assert.ok(!/status: 'completed'/.test(APPROVE + REQUEST), 'approve/request never claim completion');
+  assert.ok(!/status: 'completed'/.test(REJECT_ONLY), 'reject never claims completion');
+  assert.match(COMPLETE, /status: 'completed'/, 'only the payout route records completion');
 });

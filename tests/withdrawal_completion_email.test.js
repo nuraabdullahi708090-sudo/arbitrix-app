@@ -65,7 +65,10 @@ test('1a. the request and terminal keys are distinct and round-trip', function (
 
 test('1b. terminal outcome follows the stored status, per environment vocabulary', function () {
   assert.strictEqual(terminalOutcome('approved'), 'completed');
-  assert.strictEqual(terminalOutcome('completed'), 'completed');
+  // 'completed' is the REAL payout (migration 069): its own kind and key, so it
+  // is not deduped against the approval email that already claimed
+  // `<id>:completed`.
+  assert.strictEqual(terminalOutcome('completed'), 'paid');
   assert.strictEqual(terminalOutcome('rejected'), 'rejected');
   assert.strictEqual(terminalOutcome('pending'), null);
   assert.strictEqual(terminalOutcome('processing'), null);
@@ -377,7 +380,7 @@ test('3a. sandbox lifecycle: request email, then exactly one completion email', 
     assert.match(completion.html, /125\.50 USDT/);
     assert.match(completion.html, new RegExp('WD-' + created.id));
     assert.match(completion.html, /Completed/);
-    assert.strictEqual(completion.idempotencyKey, 'sandbox_withdrawal:' + created.id + ':completed');
+    assert.strictEqual(completion.idempotencyKey, 'sandbox_withdrawal:' + created.id + ':paid');
   } finally {
     await server.stop();
   }
@@ -674,8 +677,20 @@ test('4a. every terminal notification is issued only after a committed status wr
     'the terminal write is guarded on the state it locked');
 
   // The request path notifies only its own event.
-  assert.strictEqual((SERVER.match(/notifyWithdrawalStatusChange\(/g) || []).length, 5,
-    'helper definition + approve + reject + sandbox lazy advance + admin sandbox status');
+  // COMPLETION (migration 069): the RPC settles the row first; only a successful,
+  // non-duplicate result notifies - so a replayed click cannot re-email.
+  const complete = SERVER.indexOf("app.post('/api/admin/withdrawals/:id/complete'");
+  assert.ok(complete > 0, 'complete route exists');
+  const completeEnd = SERVER.indexOf('app.get(' + "'/api/admin/transactions'", complete);
+  const completeCode = SERVER.slice(complete, completeEnd);
+  assert.ok(completeCode.indexOf("rpc('complete_withdrawal_safe'") > 0 || completeCode.indexOf('completeWithdrawalAtomic(') > 0,
+    'complete: goes through the atomic RPC');
+  assert.ok(completeCode.indexOf('if (result.success !== true)') < completeCode.indexOf('notifyWithdrawalStatusChange({'),
+    'complete: the email call is after the success check');
+  assert.match(completeCode, /if \(!duplicate\) \{/, 'complete: a duplicate never notifies');
+
+  assert.strictEqual((SERVER.match(/notifyWithdrawalStatusChange\(/g) || []).length, 6,
+    'helper definition + approve + reject + complete + sandbox lazy advance + admin sandbox status');
 });
 
 test('4b. the completion email uses the existing template/service and no new dependency', function () {

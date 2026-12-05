@@ -221,6 +221,57 @@ function restoreDb(snapshot) {
   });
 }
 
+/** The completion RPC (migration 069): approved -> completed, idempotent. */
+function completeWithdrawalSafe(init) {
+  const body = parseBody(init) || {};
+  const id = Number(body.p_withdrawal_id);
+  const reference = String(body.p_payout_reference || '').trim();
+
+  if (seed.completionRpcMissing === true) {
+    return json(404, {
+      code: 'PGRST202',
+      message: 'Could not find the public.complete_withdrawal_safe(p_withdrawal_id, p_payout_reference, p_admin_id) function in the schema cache'
+    });
+  }
+  if (seed.failCompleteRpc === true) {
+    return json(500, { code: '08006', message: 'connection terminated unexpectedly' });
+  }
+  if (!(id > 0)) return json(200, { success: false, reason: 'invalid-id' });
+  if (reference.length < 4 || reference.length > 200) {
+    return json(200, { success: false, reason: 'invalid-reference' });
+  }
+
+  const row = db.withdrawals.find(function (entry) { return Number(entry.id) === id; });
+  if (!row) return json(200, { success: false, reason: 'not-found' });
+
+  if (row.status === 'completed') {
+    if (String(row.payout_reference || '') === reference) {
+      return json(200, {
+        success: true, duplicate: true, withdrawal_id: id, user_id: row.user_id,
+        amount: row.amount, address: row.address, created_at: row.created_at,
+        status: 'completed', payout_reference: row.payout_reference, completed_at: row.completed_at
+      });
+    }
+    return json(200, { success: false, reason: 'already-completed', status: 'completed' });
+  }
+  if (row.status === 'rejected') {
+    return json(200, { success: false, reason: 'already-rejected', status: 'rejected' });
+  }
+  if (row.status !== 'approved') {
+    return json(200, { success: false, reason: 'not-approved', status: row.status });
+  }
+
+  row.status = 'completed';
+  row.completed_at = new Date().toISOString();
+  row.payout_reference = reference;
+  row.completed_by = body.p_admin_id === undefined ? null : Number(body.p_admin_id);
+  return json(200, {
+    success: true, duplicate: false, withdrawal_id: id, user_id: row.user_id,
+    amount: row.amount, address: row.address, created_at: row.created_at,
+    status: 'completed', payout_reference: reference, completed_at: row.completed_at
+  });
+}
+
 /** The reject RPC (migration 067), modelled with real rollback semantics. */
 function rejectWithdrawalSafe(init) {
   const body = parseBody(init) || {};
@@ -375,6 +426,10 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
 
   if (table === 'rpc/reject_withdrawal_safe') {
     return rejectWithdrawalSafe(init);
+  }
+
+  if (table === 'rpc/complete_withdrawal_safe') {
+    return completeWithdrawalSafe(init);
   }
 
   // ---- migration 068: public withdrawal receipts (mirrors the SQL exactly) ----

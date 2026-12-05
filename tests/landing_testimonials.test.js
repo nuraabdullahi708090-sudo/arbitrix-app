@@ -21,7 +21,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
-const DICT_SIZE = 1601; // +3 admin.doc.* keys for the admin KYC document download. History: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 -> 1601 (deposit help card retired; arbOpp tag + footer retired; KYC resubmission keys; admin download keys)
+const DICT_SIZE = 1607; // +3 admin.doc.* keys for the admin KYC document download. History: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 -> 1601 (deposit help card retired; arbOpp tag + footer retired; KYC resubmission keys; admin download keys)
 // +1 license.* key for the operating-license footer link (the four card-only
 // keys left with the card).
 // 1589 keys/locale now = 1557 outside landing.testimonials.* plus the 24
@@ -45,7 +45,7 @@ const DICT_SIZE = 1601; // +3 admin.doc.* keys for the admin KYC document downlo
 // support.human.title) and added two (support.startChat / support.chatHint).
 // Bumped by the 5 read-only admin reconciliation keys added with the Q8QPay
 // settlement work (1590 keys/locale; testimonials keys themselves unchanged).
-const BASE_OUTSIDE_TESTIMONIALS = 1538;
+const BASE_OUTSIDE_TESTIMONIALS = 1544;
   // carries primaryLabel/backupLabel/oliviaBtn/alexBtn/alexNote and dropped the two
   // retired deposit.crypto.* keys (net +3).
 
