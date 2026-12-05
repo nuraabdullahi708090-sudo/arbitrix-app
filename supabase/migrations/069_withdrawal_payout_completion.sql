@@ -204,9 +204,16 @@ BEGIN
                     WHERE schemaname = 'public' AND indexname = 'idx_withdrawals_completed') THEN
         v_missing := v_missing || ' idx_withdrawals_completed';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                    WHERE n.nspname = 'public' AND p.proname = 'complete_withdrawal_safe'
-                      AND pg_get_function_identity_arguments(p.oid) = 'bigint, text, bigint') THEN
+    -- FUNCTION IDENTITY: resolve the signature with to_regprocedure(), never by
+    -- comparing pg_get_function_identity_arguments() to a type list.
+    -- pg_get_function_identity_arguments() renders the DECLARED argument NAMES as
+    -- well as the types - for this function it returns
+    --   'p_withdrawal_id bigint, p_payout_reference text, p_admin_id bigint'
+    -- - so an equality test against 'bigint, text, bigint' is ALWAYS false and the
+    -- check failed on a migration whose function had been created correctly
+    -- (verified on PostgreSQL 17.12). to_regprocedure() identifies a function the
+    -- way the catalog does: types only, no names, and NULL when it does not exist.
+    IF to_regprocedure('public.complete_withdrawal_safe(bigint,text,bigint)') IS NULL THEN
         v_missing := v_missing || ' complete_withdrawal_safe(bigint,text,bigint)';
     END IF;
     IF v_missing <> '' THEN

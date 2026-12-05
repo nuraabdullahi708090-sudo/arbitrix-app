@@ -84,6 +84,76 @@ test('1c. the migration moves no money and is service-role only', function () {
 });
 
 // ===========================================================================
+// 1d. The self-check identifies the function by SIGNATURE, not by a rendered
+//     argument list. This is the exact failure that stopped 069 in production:
+//     pg_get_function_identity_arguments() includes the DECLARED argument names,
+//     so `... = 'bigint, text, bigint'` is always false and the migration raised
+//     "069 self-check failed, missing: complete_withdrawal_safe(...)" on a
+//     database where the function had been created correctly.
+// ===========================================================================
+test('1d. the self-check resolves the function with to_regprocedure', function () {
+  assert.match(SQL,
+    /to_regprocedure\('public\.complete_withdrawal_safe\(bigint,text,bigint\)'\) IS NULL/,
+    'the existence test is to_regprocedure() on the fully-qualified signature');
+  // The comment above the check names the helper on purpose, so only EXECUTABLE
+  // text is inspected (comment lines start with --).
+  const executable = SQL.split('\n')
+    .filter(function (line) { return !line.trim().startsWith('--'); })
+    .join('\n');
+  assert.strictEqual(/pg_get_function_identity_arguments/.test(executable), false,
+    '069 must not use pg_get_function_identity_arguments - it renders names');
+  assert.strictEqual(/'bigint, text, bigint'/.test(executable), false,
+    'the exact string that never matches must not come back');
+  // The failure mode is documented next to the check, with the observed value.
+  assert.match(SQL, /p_withdrawal_id bigint, p_payout_reference text, p_admin_id bigint/,
+    'the comment records what the helper actually returns');
+});
+
+test('1e. the signature in the check cannot drift from the CREATE signature', function () {
+  // Parse the declared parameter types out of the function definition and require
+  // the to_regprocedure() literal to describe EXACTLY them.
+  const create = SQL.slice(SQL.indexOf('CREATE OR REPLACE FUNCTION public.complete_withdrawal_safe('));
+  const open = create.indexOf('(');
+  const close = create.indexOf(')', open);
+  const declared = create.slice(open + 1, close)
+    .split(',')
+    .map(function (line) { return line.trim(); })
+    .filter(Boolean)
+    .map(function (line) {
+      // drop the parameter name, any DEFAULT, and normalise the type
+      return line.replace(/\s+DEFAULT[\s\S]*$/i, '')
+        .trim()
+        .split(/\s+/)
+        .slice(1)
+        .join(' ')
+        .toLowerCase()
+        .replace(/\s+/g, '');
+    });
+  assert.deepStrictEqual(declared, ['bigint', 'text', 'bigint'], 'the function declares three arguments');
+
+  const literal = SQL.match(/to_regprocedure\('public\.complete_withdrawal_safe\(([^)]+)\)'\)/);
+  assert.ok(literal, 'to_regprocedure literal present');
+  assert.deepStrictEqual(literal[1].toLowerCase().replace(/\s+/g, '').split(','), declared,
+    'the check and the definition must describe the same signature');
+});
+
+test('1f. no migration compares a rendered argument list to a quoted literal', function () {
+  // The fragile pattern is `pg_get_function_identity_arguments(...) = '<types>'`:
+  // it fails whenever the function declares argument names (which every function
+  // in this schema does). 069 was the only offender and is fixed; this pin keeps a
+  // future migration from copying it. Comparisons against a VARIABLE (052/053 use
+  // the helper for before/after state capture) are a different, safe use.
+  const dir = path.join(ROOT, 'supabase', 'migrations');
+  const offenders = fs.readdirSync(dir)
+    .filter(function (f) { return f.endsWith('.sql'); })
+    .filter(function (f) {
+      const body = fs.readFileSync(path.join(dir, f), 'utf8');
+      return /pg_get_function_identity_arguments\([^)]*\)\s*=\s*'/.test(body);
+    });
+  assert.deepStrictEqual(offenders, [], 'use to_regprocedure(<signature>) instead');
+});
+
+// ===========================================================================
 // 2. The route: admin only, after the committed transition, never on duplicate
 // ===========================================================================
 test('2a. the route is admin-gated and validates the reference before any call', function () {
