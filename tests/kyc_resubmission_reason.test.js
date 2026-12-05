@@ -453,6 +453,10 @@ test('11. the admin resubmission request persists the reason and emails the same
   assert.ok(sent[0].html.indexOf('<img') === -1, 'the email HTML must not contain the injected tag');
   assert.ok(sent[0].html.indexOf('&lt;img') !== -1);
   assert.ok(sent[0].html.indexOf('The selfie is blurry') === -1, 'no other reason may leak in');
+  // Email and dashboard must show the IDENTICAL text: the endpoint returns the
+  // trimmed reason (test 12) and the email carries that exact string, escaped.
+  assert.ok(sent[0].html.indexOf(kycEmails.escapeHtml(REASON_HTML.trim())) !== -1,
+    'the email body and the dashboard must render the same reason');
 });
 
 test('12. the owner reads the reason from the authenticated KYC status endpoint', async function () {
