@@ -277,12 +277,13 @@ function buildWithdrawalStatusEmail(input) {
         ? heading + ' (' + reference + ') - ' + BRAND.name
         : 'Withdrawal not completed (' + reference + ') - ' + BRAND.name;
 
-    // 'approved' is this platform's terminal SUCCESS state for a production
-    // withdrawal, but it is an AUTHORISATION, not proof of settlement: the payout
-    // is executed after approval and nothing in the stored model reports delivery.
-    // The copy therefore states exactly what happened (approved for payout, the
-    // balance was debited at request time) and explicitly does not claim the funds
-    // have reached the wallet. 'completed' (the sandbox lifecycle) is final.
+    // 'approved' is an AUTHORISATION, not proof of settlement: the payout is
+    // executed afterwards and, historically, nothing in the stored model reported
+    // delivery. The copy therefore states exactly what happened (approved for
+    // payout, the balance was debited at request time) and explicitly does not
+    // claim the funds have reached the wallet. 'completed' (migration 069 on the
+    // production row, and the sandbox lifecycle) IS final: the admin recorded the
+    // payout reference before this email was dispatched.
     const intro = !success
         ? 'Your withdrawal request was not completed, so no funds were sent. ' +
           'The amount has been returned to your available balance. The details are below.'

@@ -173,6 +173,10 @@ test('3b. the completion email carries amount, reference and final status', asyn
   assert.match(mail.payload.html, /WD-42/);
   assert.match(mail.payload.html, /Final status/);
   assert.match(mail.payload.html, /Completed/);
+  // The outcome kind is 'paid', NOT 'completed': a template that only treats
+  // 'completed' as success would render a real payout as a failure.
+  assert.doesNotMatch(mail.payload.subject, /not completed/i);
+  assert.doesNotMatch(mail.payload.text, /no funds were sent/i);
 });
 
 test('3c. a repeated completion is not sent twice', async function () {
