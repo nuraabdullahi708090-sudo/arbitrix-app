@@ -1468,24 +1468,6 @@ async function addTransaction(userId, type, amount, detail) {
 }
 
 /**
- * Reject a production withdrawal through reject_withdrawal_safe() (migration 067).
- *
- * WHY: rejecting used to be four separate round-trips (status -> wallet credit ->
- * ledger row -> compensating status restore), each its own transaction. A process
- * death between any two of them left a customer with a terminal 'rejected'
- * withdrawal and no refund - and the route refuses to reject a non-pending row,
- * so the money could only be repaired by hand. The RPC performs the credit, the
- * ledger row and the status change in ONE transaction, guarded by
- * `withdrawals.refunded_at`, so a crash rolls the whole thing back and a replay
- * is idempotent.
- *
- * `missing` marks the deploy-order case (migration 067 not applied); the caller
- * refuses the rejection rather than falling back to a non-atomic refund.
- *
- * @param {number|string} withdrawalId
- * @returns {Promise<{ok:boolean, missing?:boolean, result?:object, error?:object}>}
- */
-/**
  * Terminal approved -> completed transition (migration 069).
  *
  * `approved` authorises a payout; it does not confirm one. This records the
@@ -1515,6 +1497,24 @@ async function completeWithdrawalAtomic(withdrawalId, reference, adminId) {
   }
 }
 
+/**
+ * Reject a production withdrawal through reject_withdrawal_safe() (migration 067).
+ *
+ * WHY: rejecting used to be four separate round-trips (status -> wallet credit ->
+ * ledger row -> compensating status restore), each its own transaction. A process
+ * death between any two of them left a customer with a terminal 'rejected'
+ * withdrawal and no refund - and the route refuses to reject a non-pending row,
+ * so the money could only be repaired by hand. The RPC performs the credit, the
+ * ledger row and the status change in ONE transaction, guarded by
+ * `withdrawals.refunded_at`, so a crash rolls the whole thing back and a replay
+ * is idempotent.
+ *
+ * `missing` marks the deploy-order case (migration 067 not applied); the caller
+ * refuses the rejection rather than falling back to a non-atomic refund.
+ *
+ * @param {number|string} withdrawalId
+ * @returns {Promise<{ok:boolean, missing?:boolean, result?:object, error?:object}>}
+ */
 async function rejectWithdrawalAtomic(withdrawalId) {
   try {
     const { data, error } = await supabaseAdmin.rpc('reject_withdrawal_safe', {
