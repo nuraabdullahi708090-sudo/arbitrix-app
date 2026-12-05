@@ -4793,6 +4793,26 @@ function isValidEmailFormat(email) {
   return typeof email === 'string' && EMAIL_RE.test(email.trim());
 }
 
+/**
+ * Domains that can never receive mail (RFC 2606 / RFC 6761 reserved names).
+ *
+ * Only the SANDBOX path consults this, because a sandbox account is the only
+ * account created with a placeholder address. Production keeps its existing
+ * behaviour untouched (see the email-change guard).
+ */
+const RESERVED_EMAIL_DOMAINS = ['.invalid', '.test', '.localhost', 'example.com', 'example.net', 'example.org'];
+
+function isUndeliverableEmailDomain(email) {
+  const value = String(email == null ? '' : email).trim().toLowerCase();
+  const at = value.lastIndexOf('@');
+  if (at < 1 || at === value.length - 1) return true;
+  const domain = value.slice(at + 1);
+  return RESERVED_EMAIL_DOMAINS.some(function (entry) {
+    if (entry.charAt(0) === '.') return domain === entry.slice(1) || domain.endsWith(entry);
+    return domain === entry;
+  });
+}
+
 function hashEmailChangeCode(code) {
   return crypto.createHash('sha256').update(String(code)).digest('hex');
 }
@@ -4877,6 +4897,19 @@ app.post('/api/auth/email-change/request', authMiddleware, async (req, res) => {
   if (!currentUser) return res.status(404).json({ error: 'User not found' });
   if (newEmail === String(currentUser.email).toLowerCase()) {
     return res.status(400).json({ error: 'New email must be different from your current email' });
+  }
+
+  // SANDBOX ONLY. A sandbox account is created with a placeholder address
+  // (…@sandbox.arbitrix.invalid) that cannot receive mail. Moving it to another
+  // undeliverable domain would answer "code sent" while making verification
+  // impossible, so the request is refused before a code is generated. Production
+  // accounts are deliberately unaffected: their behaviour is byte-for-byte what
+  // it was.
+  if (currentUser.environment === ENV_MARKETING_SANDBOX && isUndeliverableEmailDomain(newEmail)) {
+    return res.status(400).json({
+      error: 'Enter an email address that can receive mail',
+      code: 'undeliverable_email'
+    });
   }
 
   // Per-user request cooldown (rate limiting). Fail closed on DB error for this
@@ -9886,6 +9919,9 @@ app.post('/api/admin/sandbox/accounts', authMiddleware, adminMiddleware, async (
       account: { id: user.id, name: user.name, email: user.email, environment: user.environment },
       // One-time credential display for the marketing operator.
       credentials: { email, password },
+      // A generated placeholder (…@sandbox.arbitrix.invalid) cannot receive the
+      // withdrawal notification: the operator UI warns instead of guessing.
+      emailDeliverable: !isUndeliverableEmailDomain(email),
       referredBy: referrer ? referrer.id : null,
     });
   } catch (err) {

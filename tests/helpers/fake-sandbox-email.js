@@ -41,7 +41,8 @@ const db = {
   users: Array.isArray(seed.users) ? seed.users.slice() : [],
   sandbox_wallets: Array.isArray(seed.sandbox_wallets) ? seed.sandbox_wallets.slice() : [],
   sandbox_withdrawals: Array.isArray(seed.sandbox_withdrawals) ? seed.sandbox_withdrawals.slice() : [],
-  withdrawal_email_log: Array.isArray(seed.withdrawal_email_log) ? seed.withdrawal_email_log.slice() : []
+  withdrawal_email_log: Array.isArray(seed.withdrawal_email_log) ? seed.withdrawal_email_log.slice() : [],
+  email_change_requests: Array.isArray(seed.email_change_requests) ? seed.email_change_requests.slice() : []
 };
 const resendMode = seed.resend === 'fail' ? 'fail' : 'ok';
 const emailLogTable = seed.emailLogTable === 'missing' ? 'missing' : 'present';
@@ -115,6 +116,16 @@ function matches(row, parsed) {
       if (value !== null && value !== undefined && String(value) <= boundary) continue;
       return false;
     }
+    if (raw.startsWith('gte.')) {
+      const boundary = raw.slice(4);
+      if (value !== null && value !== undefined && String(value) >= boundary) continue;
+      return false;
+    }
+    if (raw.startsWith('ilike.')) {
+      // The application re-filters case-insensitively in JS after this query, so
+      // a permissive match keeps the double simple without hiding a real row.
+      continue;
+    }
     if (raw.startsWith('in.(')) {
       const list = raw.slice(4).replace(/^\(/, '').replace(/\)$/, '').split(',').map(function (v) {
         return v.replace(/^"|"$/g, '');
@@ -129,9 +140,24 @@ function matches(row, parsed) {
 }
 
 function pick(list, parsed, init) {
-  const rows = list.filter(function (row) { return matches(row, parsed); });
+  let rows = list.filter(function (row) { return matches(row, parsed); });
+  const limit = Number(parsed.searchParams.get('limit') || 0);
+  if (limit > 0) rows = rows.slice(0, limit);
   if (wantsSingle(init)) return rows.length ? json(200, rows[0]) : noRows();
   return json(200, rows);
+}
+
+let nextRowId = 7000;
+
+/** Generic insert for the non-financial tables this harness models. */
+function insertRow(list, init) {
+  const body = asArray(parseBody(init));
+  const stored = body.map(function (row) {
+    const copy = Object.assign({ id: nextRowId++, created_at: new Date().toISOString() }, row);
+    list.push(copy);
+    return copy;
+  });
+  return json(201, wantsSingle(init) ? (stored[0] || null) : stored);
 }
 
 function applyPatch(list, parsed, init) {
@@ -218,6 +244,7 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
       return json(200, rows.map(decorate));
     }
     if (method === 'PATCH') return applyPatch(db.users, parsed, init);
+    if (method === 'POST') return insertRow(db.users, init);
   }
 
   if (table === 'revoked_tokens') {
@@ -227,10 +254,22 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
   if (table === 'sandbox_wallets') {
     if (method === 'GET') return pick(db.sandbox_wallets, parsed, init);
     if (method === 'PATCH') return applyPatch(db.sandbox_wallets, parsed, init);
+    if (method === 'POST') return insertRow(db.sandbox_wallets, init);
   }
 
   if (table === 'sandbox_withdrawals') {
     if (method === 'GET') return pick(db.sandbox_withdrawals, parsed, init);
+  }
+
+  if (table === 'email_change_requests') {
+    if (method === 'POST') return insertRow(db.email_change_requests, init);
+    if (method === 'GET') return pick(db.email_change_requests, parsed, init);
+    if (method === 'PATCH') return applyPatch(db.email_change_requests, parsed, init);
+    if (method === 'DELETE') {
+      const before = db.email_change_requests.length;
+      db.email_change_requests = db.email_change_requests.filter(function (row) { return !matches(row, parsed); });
+      return json(200, new Array(before - db.email_change_requests.length).fill({}));
+    }
   }
 
   if (table === 'withdrawal_email_log') {

@@ -6741,6 +6741,9 @@ function openProfileModal() {
         const user = JSON.parse(savedUser);
         document.getElementById('profileDisplayName').value = user.name || 'Trader';
         document.getElementById('profileEmail').value = user.email || '';
+        renderEmailDeliverabilityNotice(user.email || '');
+    } else {
+        renderEmailDeliverabilityNotice('');
     }
     document.getElementById('profileModal').classList.add('open');
     loadSubscriptionStatus();
@@ -9682,6 +9685,7 @@ function toggleFaq(btn) {
                                         <option value="" data-i18n="sandbox.admin.selectAccount">Select account...</option>
                                     </select>
                                     <button type="button" class="btn btn-secondary" onclick="loadSandboxAccounts()" data-i18n="admin.refresh">Refresh</button>
+                                    <input id="sandboxNewEmail" type="email" inputmode="email" autocomplete="off" placeholder="Real email for notifications (optional)..." data-i18n-placeholder="sandbox.admin.emailPlaceholder" style="width:250px;padding:8px;border-radius:8px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border);">
                                     <input id="sandboxReferredByCode" type="text" placeholder="Referred-by code (optional)" data-i18n-placeholder="sandbox.admin.referredByCode" style="width:200px;padding:8px;border-radius:8px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border);">
                                     <button type="button" class="btn btn-primary" onclick="createSandboxAccount()" data-i18n="sandbox.admin.createAccount">New Sandbox Account</button>
                                 </div>
@@ -10801,6 +10805,7 @@ function toggleFaq(btn) {
             <label data-i18n="profile.email">Email</label>
             <input type="email" id="profileEmail" class="input-field" value="you@example.com" readonly style="opacity:0.75;cursor:not-allowed;" aria-readonly="true">
             <div id="emailChangePending" style="display:none;margin-top:8px;font-size:12px;color:var(--gold);background:var(--brand-weak);border:1px solid var(--gold-glow);border-radius:8px;padding:8px 10px;line-height:1.4;"></div>
+            <div id="emailUndeliverableNotice" style="display:none;margin-top:8px;font-size:12px;color:#F58C90;background:rgba(229,72,77,0.12);border:1px solid rgba(229,72,77,0.35);border-radius:8px;padding:8px 10px;line-height:1.4;" data-i18n="emailChange.undeliverableNotice">This address cannot receive email. Change it so account notifications reach you.</div>
             <button type="button" class="btn btn-secondary btn-block" id="changeEmailBtn" onclick="openChangeEmailModal()" style="margin-top:8px;">
                 <i class="fas fa-envelope-pen"></i> <span data-i18n="emailChange.changeButton">Change Email</span>
             </button>
@@ -11990,6 +11995,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'Too many requests. Please wait {{seconds}}s before trying again.',
         'emailChange.success': '✅ Your email has been updated.',
         'emailChange.pendingNotice': 'A change to {{email}} is pending verification.',
+        'emailChange.undeliverableNotice': 'This address cannot receive email. Change it so account notifications reach you.',
         '2fa.title': '2FA Security',
         '2fa.scan': 'Scan this QR code with Google Authenticator.',
         '2fa.enterCode': 'Enter 6-digit code',
@@ -12933,6 +12939,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'Email',
         'sandbox.admin.createdPassword': 'Password',
         'sandbox.admin.createdNote': 'Store these credentials now — they are shown only once.',
+        'sandbox.admin.emailPlaceholder': 'Real email for notifications (optional)...',
+        'sandbox.admin.invalidEmail': 'Enter a valid email address.',
+        'sandbox.admin.emailUnreachable': 'This address cannot receive email. The account owner can change it in Profile > Change Email.',
         'sandbox.admin.createdLog': 'Created sandbox account: {{email}}',
         'sandbox.admin.createFailed': 'Could not create sandbox account',
         'sandbox.admin.accountCount': '{{count}} sandbox account(s)',
@@ -13599,6 +13608,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'Demasiadas solicitudes. Espera {{seconds}}s antes de intentar de nuevo.',
         'emailChange.success': '✅ Tu correo ha sido actualizado.',
         'emailChange.pendingNotice': 'Un cambio a {{email}} está pendiente de verificación.',
+        'emailChange.undeliverableNotice': 'Esta dirección no puede recibir correo. Cámbiala para recibir las notificaciones de tu cuenta.',
         '2fa.title': 'Seguridad 2FA',
         '2fa.scan': 'Escanea este código QR con Google Authenticator.',
         '2fa.enterCode': 'Introduce el código de 6 dígitos',
@@ -14543,6 +14553,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'Correo',
         'sandbox.admin.createdPassword': 'Contraseña',
         'sandbox.admin.createdNote': 'Guarda estas credenciales ahora: se muestran solo una vez.',
+        'sandbox.admin.emailPlaceholder': 'Correo real para notificaciones (opcional)...',
+        'sandbox.admin.invalidEmail': 'Introduce un correo válido.',
+        'sandbox.admin.emailUnreachable': 'Esta dirección no puede recibir correo. El titular puede cambiarla en Perfil > Cambiar correo.',
         'sandbox.admin.createdLog': 'Cuenta sandbox creada: {{email}}',
         'sandbox.admin.createFailed': 'No se pudo crear la cuenta sandbox',
         'sandbox.admin.accountCount': '{{count}} cuenta(s) sandbox',
@@ -15209,6 +15222,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'Muitas solicitações. Aguarde {{seconds}}s antes de tentar novamente.',
         'emailChange.success': '✅ Seu e-mail foi atualizado.',
         'emailChange.pendingNotice': 'Uma alteração para {{email}} está pendente de verificação.',
+        'emailChange.undeliverableNotice': 'Este endereço não pode receber e-mails. Altere-o para receber as notificações da conta.',
         '2fa.title': 'Segurança 2FA',
         '2fa.scan': 'Escaneie este código QR com o Google Authenticator.',
         '2fa.enterCode': 'Insira o código de 6 dígitos',
@@ -16153,6 +16167,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'E-mail',
         'sandbox.admin.createdPassword': 'Senha',
         'sandbox.admin.createdNote': 'Guarde estas credenciais agora — elas são exibidas apenas uma vez.',
+        'sandbox.admin.emailPlaceholder': 'E-mail real para notificações (opcional)...',
+        'sandbox.admin.invalidEmail': 'Informe um e-mail válido.',
+        'sandbox.admin.emailUnreachable': 'Este endereço não pode receber e-mails. O titular pode alterá-lo em Perfil > Alterar e-mail.',
         'sandbox.admin.createdLog': 'Conta sandbox criada: {{email}}',
         'sandbox.admin.createFailed': 'Não foi possível criar a conta sandbox',
         'sandbox.admin.accountCount': '{{count}} conta(s) sandbox',
@@ -16819,6 +16836,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'Trop de demandes. Veuillez patienter {{seconds}}s avant de réessayer.',
         'emailChange.success': '✅ Votre e-mail a été mis à jour.',
         'emailChange.pendingNotice': 'Un changement vers {{email}} est en attente de vérification.',
+        'emailChange.undeliverableNotice': 'Cette adresse ne peut pas recevoir d’e-mails. Modifiez-la pour recevoir les notifications de votre compte.',
         '2fa.title': 'Sécurité 2FA',
         '2fa.scan': 'Scannez ce code QR avec Google Authenticator.',
         '2fa.enterCode': 'Saisissez le code à 6 chiffres',
@@ -17763,6 +17781,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'E-mail',
         'sandbox.admin.createdPassword': 'Mot de passe',
         'sandbox.admin.createdNote': 'Conservez ces identifiants maintenant — ils ne sont affichés qu’une seule fois.',
+        'sandbox.admin.emailPlaceholder': 'E-mail réel pour les notifications (facultatif)...',
+        'sandbox.admin.invalidEmail': 'Saisissez une adresse e-mail valide.',
+        'sandbox.admin.emailUnreachable': 'Cette adresse ne peut pas recevoir d’e-mails. Le titulaire peut la modifier dans Profil > Modifier l’e-mail.',
         'sandbox.admin.createdLog': 'Compte sandbox créé : {{email}}',
         'sandbox.admin.createFailed': 'Impossible de créer le compte sandbox',
         'sandbox.admin.accountCount': '{{count}} compte(s) sandbox',
@@ -18429,6 +18450,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'طلبات كثيرة جدًا. يرجى الانتظار {{seconds}} ثانية قبل المحاولة مرة أخرى.',
         'emailChange.success': '✅ تم تحديث بريدك الإلكتروني.',
         'emailChange.pendingNotice': 'تغيير إلى {{email}} قيد التحقق.',
+        'emailChange.undeliverableNotice': 'لا يمكن لهذا العنوان استلام البريد. غيّره لتستلم إشعارات حسابك.',
         '2fa.title': 'أمان 2FA',
         '2fa.scan': 'امسح رمز QR هذا بتطبيق Google Authenticator.',
         '2fa.enterCode': 'أدخل الرمز المكوّن من 6 أرقام',
@@ -19373,6 +19395,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'البريد الإلكتروني',
         'sandbox.admin.createdPassword': 'كلمة المرور',
         'sandbox.admin.createdNote': 'احفظ هذه البيانات الآن — تُعرض مرة واحدة فقط.',
+        'sandbox.admin.emailPlaceholder': 'بريد إلكتروني حقيقي للإشعارات (اختياري)...',
+        'sandbox.admin.invalidEmail': 'أدخل بريدًا إلكترونيًا صالحًا.',
+        'sandbox.admin.emailUnreachable': 'لا يمكن لهذا العنوان استلام البريد. يمكن لصاحب الحساب تغييره من الملف الشخصي > تغيير البريد.',
         'sandbox.admin.createdLog': 'تم إنشاء حساب تجريبي: {{email}}',
         'sandbox.admin.createFailed': 'تعذّر إنشاء الحساب التجريبي',
         'sandbox.admin.accountCount': '{{count}} حساب/حسابات تجريبية',
@@ -20039,6 +20064,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': '请求过于频繁，请等待 {{seconds}} 秒后再试。',
         'emailChange.success': '✅ 您的邮箱已更新。',
         'emailChange.pendingNotice': '对 {{email}} 的更改正在等待验证。',
+        'emailChange.undeliverableNotice': '该地址无法接收邮件。请更改以接收账户通知。',
         '2fa.title': '2FA 安全',
         '2fa.scan': '使用 Google Authenticator 扫描此二维码。',
         '2fa.enterCode': '输入 6 位验证码',
@@ -20983,6 +21009,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': '邮箱',
         'sandbox.admin.createdPassword': '密码',
         'sandbox.admin.createdNote': '请立即保存这些凭据——仅显示一次。',
+        'sandbox.admin.emailPlaceholder': '用于通知的真实邮箱（可选）...',
+        'sandbox.admin.invalidEmail': '请输入有效的邮箱地址。',
+        'sandbox.admin.emailUnreachable': '该地址无法接收邮件。账户持有人可在“个人资料 > 更改邮箱”中修改。',
         'sandbox.admin.createdLog': '已创建沙盒账户：{{email}}',
         'sandbox.admin.createFailed': '无法创建沙盒账户',
         'sandbox.admin.accountCount': '{{count}} 个沙盒账户',
@@ -21649,6 +21678,7 @@ const TRANSLATIONS = {
         'emailChange.rateLimited': 'Quá nhiều yêu cầu. Vui lòng đợi {{seconds}} giây trước khi thử lại.',
         'emailChange.success': '✅ Email của bạn đã được cập nhật.',
         'emailChange.pendingNotice': 'Yêu cầu thay đổi sang {{email}} đang chờ xác minh.',
+        'emailChange.undeliverableNotice': 'Địa chỉ này không thể nhận email. Hãy đổi để nhận thông báo của tài khoản.',
         '2fa.title': 'Bảo mật 2FA',
         '2fa.scan': 'Quét mã QR này bằng Google Authenticator.',
         '2fa.enterCode': 'Nhập mã 6 chữ số',
@@ -22575,6 +22605,9 @@ const TRANSLATIONS = {
         'sandbox.admin.createdEmail': 'Email',
         'sandbox.admin.createdPassword': 'Mật khẩu',
         'sandbox.admin.createdNote': 'Hãy lưu thông tin đăng nhập này ngay — chúng chỉ hiển thị một lần.',
+        'sandbox.admin.emailPlaceholder': 'Email thật để nhận thông báo (không bắt buộc)...',
+        'sandbox.admin.invalidEmail': 'Vui lòng nhập địa chỉ email hợp lệ.',
+        'sandbox.admin.emailUnreachable': 'Địa chỉ này không thể nhận email. Chủ tài khoản có thể đổi trong Hồ sơ > Đổi email.',
         'sandbox.admin.createdLog': 'Đã tạo tài khoản sandbox: {{email}}',
         'sandbox.admin.createFailed': 'Không thể tạo tài khoản sandbox',
         'sandbox.admin.accountCount': '{{count}} tài khoản sandbox',
@@ -28523,6 +28556,31 @@ function saveProfile() {
 // Identity is always the authenticated JWT (req.user.id). The verification
 // code is never requested by, returned to, or logged by the client.
 
+// Reserved domains (RFC 2606 / RFC 6761) can never receive mail. This mirrors
+// RESERVED_EMAIL_DOMAINS in server.js (pinned by a test) and is DISPLAY ONLY:
+// the sandbox guard on /api/auth/email-change/request is the actual control.
+var UNDELIVERABLE_EMAIL_DOMAINS = ['.invalid', '.test', '.localhost', 'example.com', 'example.net', 'example.org'];
+
+function isUndeliverableEmailClient(email) {
+    var value = String(email == null ? '' : email).trim().toLowerCase();
+    var at = value.lastIndexOf('@');
+    if (at < 1 || at === value.length - 1) return false;
+    var domain = value.slice(at + 1);
+    return UNDELIVERABLE_EMAIL_DOMAINS.some(function (entry) {
+        if (entry.charAt(0) === '.') return domain === entry.slice(1) || domain.endsWith(entry);
+        return domain === entry;
+    });
+}
+
+// Shown under the readonly Profile email when it cannot receive mail (in
+// practice: a sandbox account created with the generated placeholder address).
+function renderEmailDeliverabilityNotice(email) {
+    var notice = document.getElementById('emailUndeliverableNotice');
+    if (!notice) return;
+    var blocked = isUndeliverableEmailClient(email);
+    notice.style.display = blocked ? 'block' : 'none';
+}
+
 function openChangeEmailModal() {
     try {
         const savedUser = localStorage.getItem('arbi_user');
@@ -28605,6 +28663,7 @@ async function verifyEmailChange() {
             }
             getEl('profileEmail').value = data.user.email;
             getEl('changeEmailCurrent').value = data.user.email;
+            renderEmailDeliverabilityNotice(data.user.email);
         }
         getEl('changeEmailModal').classList.remove('open');
         showToast(t('emailChange.success'), 'success');
@@ -28626,6 +28685,7 @@ async function refreshProfileEmailFromServer() {
         const email = data && data.user && data.user.email;
         if (email) {
             getEl('profileEmail').value = email;
+            renderEmailDeliverabilityNotice(email);
             const savedUser = localStorage.getItem('arbi_user');
             if (savedUser) {
                 const user = JSON.parse(savedUser);
@@ -32685,17 +32745,35 @@ async function loadSandboxAccounts() {
 async function createSandboxAccount() {
     const refEl = document.getElementById('sandboxReferredByCode');
     const refCode = refEl && refEl.value ? refEl.value.trim() : '';
-    const out = await sandboxAdminFetch('/api/admin/sandbox/accounts', { method: 'POST', body: JSON.stringify(refCode ? { referralCode: refCode } : {}) });
+    // Optional: a REAL address. When this is blank the server generates a
+    // placeholder on a reserved test domain that cannot receive the withdrawal
+    // notification email (or the email-change verification code).
+    const emailEl = document.getElementById('sandboxNewEmail');
+    const email = emailEl && emailEl.value ? emailEl.value.trim() : '';
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showToast(t('sandbox.admin.invalidEmail'), 'error');
+        return;
+    }
+    const payload = {};
+    if (refCode) payload.referralCode = refCode;
+    if (email) payload.email = email;
+    const out = await sandboxAdminFetch('/api/admin/sandbox/accounts', { method: 'POST', body: JSON.stringify(payload) });
     if (!out.ok) { sandboxLog(t('sandbox.admin.createFailed') + ': ' + (out.data.error || out.status), true); return; }
     const creds = out.data.credentials || {};
     const box = document.getElementById('sandboxAccountCredentials');
     if (box) {
         box.style.display = 'block';
+        const safeEmail = escapeHtml(String(creds.email || ''));
+        const safePassword = escapeHtml(String(creds.password || ''));
         box.innerHTML = '<strong>' + t('sandbox.admin.createdTitle') + '</strong><br>' +
-            t('sandbox.admin.createdEmail') + ': <code>' + creds.email + '</code><br>' +
-            t('sandbox.admin.createdPassword') + ': <code>' + creds.password + '</code><br>' +
-            '<span style="color:var(--text-secondary);">' + t('sandbox.admin.createdNote') + '</span>';
+            t('sandbox.admin.createdEmail') + ': <code>' + safeEmail + '</code><br>' +
+            t('sandbox.admin.createdPassword') + ': <code>' + safePassword + '</code><br>' +
+            '<span style="color:var(--text-secondary);">' + t('sandbox.admin.createdNote') + '</span>' +
+            (out.data.emailDeliverable === false
+                ? '<br><span style="color:#F58C90;">' + t('sandbox.admin.emailUnreachable') + '</span>'
+                : '');
     }
+    if (emailEl) emailEl.value = '';
     sandboxLog(t('sandbox.admin.createdLog', { email: creds.email || '' }));
     loadSandboxAccounts();
 }
