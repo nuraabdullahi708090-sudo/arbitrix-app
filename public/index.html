@@ -24908,32 +24908,36 @@ function initChart() {
         return;
     }
     const ctx = canvas.getContext('2d');
-    const brand = chartColor('--brand', '#5EA0FF');
+    // Equity is money: use the shared success token (#2EBD85) that the running
+    // pill and the P/L figures already use, not the brand accent. One variable
+    // feeds the line, the fill gradient, the hover dot and the tooltip body, so
+    // they can never drift apart.
+    const lineColor = chartColor('--kx-success', '#2EBD85');
     const textColor = chartColor('--kx-text', '#E8EEF7');
     const tooltipBg = chartColor('--kx-surface-2', '#1C2634');
     const gridColor = 'rgba(30, 42, 63, 0.3)';
     const gradient = ctx.createLinearGradient(0, 0, 0, 300);
-    gradient.addColorStop(0, chartRgba(brand, 0.35));
-    gradient.addColorStop(0.5, chartRgba(brand, 0.1));
-    gradient.addColorStop(1, chartRgba(brand, 0));
+    gradient.addColorStop(0, chartRgba(lineColor, 0.35));
+    gradient.addColorStop(0.5, chartRgba(lineColor, 0.1));
+    gradient.addColorStop(1, chartRgba(lineColor, 0));
     APP.chartInstance = new Chart(ctx, {
         type: 'line',
         data: {
             labels: APP.chartData[wallet].labels,
             datasets: [{
                 label: 'Equity', data: APP.chartData[wallet].values,
-                borderColor: brand, backgroundColor: gradient,
+                borderColor: lineColor, backgroundColor: gradient,
                 borderWidth: 2.5, fill: true, tension: 0.35,
                 pointRadius: APP.chartData[wallet].values.length > 1 ? 0 : 3,
                 pointHoverRadius: 5,
-                pointHoverBackgroundColor: brand,
+                pointHoverBackgroundColor: lineColor,
                 pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2
             }]
         },
         options: {
             responsive: true, maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { display: false }, tooltip: { backgroundColor: tooltipBg, titleColor: textColor, bodyColor: brand, borderColor: gridColor, borderWidth: 1, padding: 10, displayColors: false, callbacks: { label: function(ctx) { return formatCurrency(ctx.parsed.y); } } } },
+            plugins: { legend: { display: false }, tooltip: { backgroundColor: tooltipBg, titleColor: textColor, bodyColor: lineColor, borderColor: gridColor, borderWidth: 1, padding: 10, displayColors: false, callbacks: { label: function(ctx) { return formatCurrency(ctx.parsed.y); } } } },
             scales: {
                 x: { grid: { color: gridColor, drawBorder: false }, ticks: { color: chartColor('--text-muted', '#8C9AB8'), font: { size: 9 }, maxRotation: 0, maxTicksLimit: 6 } },
                 y: { grid: { color: gridColor, drawBorder: false }, ticks: { color: chartColor('--text-muted', '#8C9AB8'), font: { size: 9 }, callback: function(v) { return '$' + v.toLocaleString(); } } }

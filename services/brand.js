@@ -11,7 +11,8 @@
  *
  * DENY-LIST - these are IDENTIFIERS, not branding. They must never follow a
  * rename, because changing them breaks customers, credentials or isolation:
- *   - the public domain (arbitrix.pro) and the mail domain (arbitrix.ai)
+ *   - the legacy public hosts (arbitrix.pro) and their mailboxes (arbitrix.ai);
+ *     the SENDER now lives on `domain` (kalderix.co) - see mailDomain
  *   - the Telegram handles (@ArbitrixSupportBot, @Arbitrix_CSA1,
  *     @ArbitrixAnnouncements)
  *   - "Arbitrix Trading" - the legal entity registered at KVK 72923513. A new
@@ -55,8 +56,15 @@ const BRAND = {
   /** Hosts that served the application before the migration. Read-only history:
    *  they must keep working until the redirect is separately approved. */
   legacyDomains: ['arbitrix.pro', 'www.arbitrix.pro'],
-  /** Transactional mail domain. Changing it requires SPF/DKIM re-verification. */
-  mailDomain: 'arbitrix.ai',
+  /** Transactional sending domain.
+   *
+   *  Migrated from 'arbitrix.ai' with the domain cutover: the From header must
+   *  match the domain customers see, otherwise Gmail shows an unrelated host.
+   *  PREREQUISITE: kalderix.co must be added and VERIFIED (SPF + DKIM) in the
+   *  mail provider before the first send, or delivery fails for every type of
+   *  transactional email. Set EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION=false for an
+   *  instant rollback while the DNS records propagate. */
+  mailDomain: 'kalderix.co',
   /** The pre-rename literal. NEVER rewritten: pre-rename transaction details map
    *  through it, and the support bot accepts it as an alias of `name`. */
   source: 'Arbitrix',
@@ -203,10 +211,12 @@ function brandize(text) {
 }
 
 /**
- * The transactional sender. The DISPLAY NAME follows the brand, but the ADDRESS
- * stays on the verified mail domain: swapping the domain before its SPF/DKIM
- * records exist sends password resets to spam, so that is a separate, approved
- * change.
+ * The transactional sender: `<brand> <noreply@mailDomain>`.
+ *
+ * The display name and the domain both follow the brand identity, so a rename or
+ * a domain cutover cannot leave the From header on the previous host. The domain
+ * must exist in the mail provider (SPF/DKIM) before it is used - see
+ * `mailDomain` and EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION for the rollback.
  */
 function emailSender() {
   return BRAND.name + ' <noreply@' + BRAND.mailDomain + '>';
@@ -219,8 +229,7 @@ function emailSender() {
  * EMAIL_FROM value long after the code started deriving the sender from BRAND,
  * so Gmail kept showing it in the inbox. Matching is case-insensitive and also
  * catches the bare "Arbitrix" product token, EXCEPT the LEGAL entity ("Arbitrix
- * Trading"), which is a legitimate legal reference and is left alone. The mail
- * DOMAIN (arbitrix.ai) is never touched either: the address is preserved.
+ * Trading"), which is a legitimate legal reference and is left alone.
  */
 const RETIRED_SENDER_NAME_RE = /\bArbitrix(?:\s+AI\b|\b(?!\s+Trading\b))/i;
 
@@ -236,25 +245,90 @@ function splitSender(raw) {
 }
 
 /**
- * Resolve the transactional From header.
- *
- * ONE place decides the display name, so every email type (password reset,
- * email-change, KYC review outcomes, 2FA codes) agrees:
- *   - an empty/missing value -> `<brand> <noreply@mailDomain>`;
- *   - `Name <addr>` -> the configured ADDRESS is always preserved and the NAME
- *     is branded (an operator's custom name such as "Kalderix Billing" is kept,
- *     but a retired product name is replaced with the current brand);
- *   - a bare address -> the brand becomes the display name.
- * A stale EMAIL_FROM can therefore no longer reintroduce "Arbitrix AI".
+ * Hosts that used to carry transactional mail. A no-reply mailbox on one of them
+ * is still the value in production's EMAIL_FROM, which is why Gmail showed
+ * `noreply@arbitrix.pro` after the product and the site were already Kalderix.
  */
-function resolveEmailSender(raw, brandName) {
+const LEGACY_MAIL_DOMAINS = ['arbitrix.pro', 'www.arbitrix.pro', 'arbitrix.ai'];
+
+/**
+ * Mailboxes that may be moved onto the current mail domain.
+ *
+ * Deliberately limited to no-reply/system mailboxes: rewriting `legal@` or
+ * `billing@` would claim an address that may not exist on the new domain, and a
+ * deliberate custom sender must never be hijacked.
+ */
+const SYSTEM_MAILBOXES = ['noreply', 'no-reply'];
+
+/**
+ * Set to 'false' to stop the migration. It exists as a 30-second rollback: if
+ * the new domain is not yet verified with the mail provider, every send fails,
+ * and an operator can restore the previous address by setting this and the old
+ * EMAIL_FROM - no redeploy required.
+ */
+const EMAIL_SENDER_MIGRATION_ENV = 'EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION';
+
+function isLegacyMailHost(host) {
+  return LEGACY_MAIL_DOMAINS.indexOf(String(host || '').toLowerCase()) !== -1;
+}
+
+function legacySenderMigrationEnabled(env) {
+  const source = env || process.env || {};
+  const value = String(source[EMAIL_SENDER_MIGRATION_ENV] == null ? '' : source[EMAIL_SENDER_MIGRATION_ENV])
+    .trim().toLowerCase();
+  return value !== 'false';
+}
+
+/**
+ * Resolve the transactional From header, with the reason attached.
+ *
+ * ONE place decides the header, so every email type (password reset,
+ * email-change, KYC review outcomes, 2FA codes and the withdrawal status
+ * messages) agrees:
+ *   - an empty/missing value -> `<brand> <noreply@mailDomain>`;
+ *   - `Name <addr>` -> the NAME is branded (an operator's custom name such as
+ *     "Kalderix Billing" is kept; a retired product name is replaced with the
+ *     current brand) and the ADDRESS is preserved UNLESS it is a no-reply
+ *     mailbox on a legacy host, in which case the DOMAIN is moved to
+ *     `mailDomain` (the brand domain customers see);
+ *   - a bare address -> the brand becomes the display name.
+ *
+ * @returns {{from: string, name: string, address: string,
+ *            rewrittenFrom: string|null, rewriteSkipped: boolean}}
+ */
+function resolveEmailSenderWithReason(raw, brandName, env) {
   const brand = brandName || BRAND.name;
   const fallbackAddress = 'noreply@' + BRAND.mailDomain;
   const parsed = splitSender(raw);
-  if (!parsed.address) return brand + ' <' + fallbackAddress + '>';
+  if (!parsed.address) {
+    return {
+      from: brand + ' <' + fallbackAddress + '>',
+      name: brand,
+      address: fallbackAddress,
+      rewrittenFrom: null,
+      rewriteSkipped: false
+    };
+  }
+  const at = parsed.address.lastIndexOf('@');
+  const mailbox = at > 0 ? parsed.address.slice(0, at) : '';
+  const host = at > 0 ? parsed.address.slice(at + 1) : '';
+  const migratable = at > 0 && isLegacyMailHost(host) && SYSTEM_MAILBOXES.indexOf(mailbox.toLowerCase()) !== -1;
+  const migrate = migratable && legacySenderMigrationEnabled(env);
+  const address = migrate ? mailbox + '@' + BRAND.mailDomain : parsed.address;
   const retired = RETIRED_SENDER_NAME_RE.test(parsed.name);
   const name = (!parsed.name || retired) ? brand : parsed.name;
-  return name + ' <' + parsed.address + '>';
+  return {
+    from: name + ' <' + address + '>',
+    name: name,
+    address: address,
+    rewrittenFrom: migrate ? parsed.address : null,
+    rewriteSkipped: migratable && !migrate
+  };
+}
+
+/** The resolved From header as a string (see resolveEmailSenderWithReason). */
+function resolveEmailSender(raw, brandName, env) {
+  return resolveEmailSenderWithReason(raw, brandName, env).from;
 }
 
 /**
@@ -276,4 +350,5 @@ function activeIdentity() {
   };
 }
 
-module.exports = { BRAND, brandize, emailSender, resolveEmailSender, activeIdentity };
+module.exports = { BRAND, brandize, emailSender, resolveEmailSender, resolveEmailSenderWithReason,
+  EMAIL_SENDER_MIGRATION_ENV, LEGACY_MAIL_DOMAINS, activeIdentity };

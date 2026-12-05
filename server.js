@@ -112,7 +112,9 @@ const {
 const { resolveStaleHeartbeatMs } = require('./services/WorkerConfig');
 // BRAND: single source of the customer-visible product name (see services/brand.js
 // for the deny-list of identifiers that must never follow a rename).
-const { BRAND, emailSender, resolveEmailSender } = require('./services/brand');
+const {
+  BRAND, emailSender, resolveEmailSender, resolveEmailSenderWithReason, EMAIL_SENDER_MIGRATION_ENV
+} = require('./services/brand');
 // Payhip one-time Live Mode activation (Option A). Records verified sales and
 // lets an account claim exactly one entitlement. Moves NO money: funding stays a
 // separate Q8Pay deposit.
@@ -251,15 +253,21 @@ const BASE_URL = (() => {
 // Email configuration (use environment variables in production)
 //
 // ONE place decides the From header for EVERY transactional email (password
-// reset, email change, KYC review outcomes, 2FA codes). EMAIL_FROM is still the
-// operator override for the ADDRESS, but its DISPLAY NAME is normalised: a stale
-// value such as "Arbitrix AI <noreply@arbitrix.ai>" (the pre-rename product
-// name that Gmail kept showing) is replaced with BRAND.name, while a deliberate
-// custom name ("Kalderix Billing") and the LEGAL entity ("Arbitrix Trading") are
-// preserved. The sending address itself is never rewritten.
+// reset, email change, KYC review outcomes, 2FA codes and the withdrawal status
+// messages). EMAIL_FROM is the operator override for the ADDRESS, but the header
+// is normalised:
+//   - the DISPLAY NAME is branded, so a stale "Arbitrix AI <noreply@arbitrix.ai>"
+//     (the pre-rename product name Gmail kept showing) becomes Kalderix, while a
+//     deliberate custom name and the LEGAL entity ("Arbitrix Trading") survive;
+//   - a no-reply mailbox on a legacy host (arbitrix.pro / arbitrix.ai) has its
+//     DOMAIN moved to BRAND.mailDomain, so the From header matches the domain
+//     customers use. EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION=false turns that off
+//     (an instant rollback if the new domain is not verified yet).
+// Both the boot log and `resolveEmailSenderWithReason` report what happened.
+const EMAIL_SENDER = resolveEmailSenderWithReason(process.env.EMAIL_FROM);
 const EMAIL_CONFIG = {
   apiKey: process.env.RESEND_API_KEY || '',
-  from: resolveEmailSender(process.env.EMAIL_FROM)
+  from: EMAIL_SENDER.from
 };
 
 // ---------- PRODUCTION STARTUP GUARD ----------
@@ -275,7 +283,17 @@ if (!_prodConfig.ok) {
 }
 // Secret-free: the operator can confirm which From header every email uses.
 console.log('[Email] Transactional sender: ' + EMAIL_CONFIG.from +
-  (process.env.EMAIL_FROM ? ' (from EMAIL_FROM, display name branded)' : ' (default)'));
+  (process.env.EMAIL_FROM ? ' (from EMAIL_FROM, normalised)' : ' (default)'));
+if (EMAIL_SENDER.rewrittenFrom) {
+  // The configured address is on a host that no longer sends mail: say so, and
+  // name the prerequisite (the new domain must exist in the provider).
+  console.log('[Email] Sender domain migrated: ' + EMAIL_SENDER.rewrittenFrom + ' -> ' +
+    EMAIL_SENDER.address + ' (verify ' + BRAND.mailDomain + ' in the mail provider)');
+} else if (EMAIL_SENDER.rewriteSkipped) {
+  console.warn('[Email] EMAIL_FROM still uses a retired mail domain (' + EMAIL_SENDER.address +
+    '); ' + EMAIL_SENDER_MIGRATION_ENV + '=false is keeping it. Unset it once ' +
+    BRAND.mailDomain + ' is verified.');
+}
 
 if (_prodConfig.warnings && _prodConfig.warnings.length > 0) {
   // Advisory: a short signing secret still works, so this must not stop the boot.

@@ -197,14 +197,15 @@ test('the Telegram bot architecture, admin ids and outbound mailer are unchanged
     assert.ok(SERVER.includes('TELEGRAM_ADMIN_IDS'), 'private admin ids config preserved');
     assert.ok(SERVER.includes('TELEGRAM_BOT_TOKEN'), 'bot token config preserved');
     assert.ok(SERVER.includes('@ArbitrixSupportBot'), 'official bot handle preserved in the backend');
-    // The transactional sender is not a support contact and is intentionally kept.
-    // The sender moved into the single BRAND module (the display name follows
-    // the brand, the ADDRESS stays on the verified mail domain). Assert the
-    // address survives in whichever file owns it now.
+    // The transactional sender is not a support contact: it is built from the
+    // brand identity (display name + mail domain) and must never be replaced by a
+    // support address.
     const brandSrc = fs.readFileSync(path.join(ROOT, 'services', 'brand.js'), 'utf8');
-    assert.ok(
-        SERVER.includes('noreply@arbitrix.ai') || brandSrc.includes("noreply@' + BRAND.mailDomain") || brandSrc.includes('noreply@'),
-        'noreply@ sender untouched'
-    );
-    assert.ok(brandSrc.includes("mailDomain: 'arbitrix.ai'"), 'the mail domain is unchanged');
+    assert.ok(brandSrc.includes("noreply@' + BRAND.mailDomain"), 'the sender is brand-derived');
+    assert.ok(brandSrc.includes("mailDomain: 'kalderix.co'"), 'the sender uses the brand domain');
+    // A legacy host may only appear in comments/the migration list, never in a
+    // shipped default (the executable check lives in email_sender_brand.test.js).
+    const brandCode = brandSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.ok(!/['"](?:noreply|no-reply)@arbitrix\.(?:ai|pro)['"]/.test(brandCode),
+        'no legacy sender default in executable code');
 });

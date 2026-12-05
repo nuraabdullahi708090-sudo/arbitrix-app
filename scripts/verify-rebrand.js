@@ -146,10 +146,16 @@ const PROTECTED = [
 check('the support knowledge file kept its name', exists('services/support/arbitrix-knowledge.json'));
 check('the legal entity is unchanged', BRAND.legalName === 'Arbitrix Trading', BRAND.legalName);
 check('KVK is unchanged', BRAND.kvk === '72923513', BRAND.kvk);
-check('the mail domain is unchanged', BRAND.mailDomain === 'arbitrix.ai', BRAND.mailDomain);
+// The transactional sender follows the public domain: a From header on a retired
+// host is what made Gmail show noreply@arbitrix.pro after the product was renamed.
+// The domain must be VERIFIED in the mail provider before the first send; this
+// gate checks the code contract, not the DNS.
+check('the mail domain follows the public domain', BRAND.mailDomain === BRAND.domain, BRAND.mailDomain);
 const sender = require(path.join(ROOT, 'services', 'brand.js')).emailSender();
-check('the outbound sender keeps its verified address',
-  sender === EXPECT + ' <noreply@arbitrix.ai>', sender);
+check('the outbound sender uses the brand mail domain',
+  sender === EXPECT + ' <noreply@' + BRAND.mailDomain + '>', sender);
+check('no legacy host is used as a sender default',
+  !/@arbitrix\.(?:ai|pro)>/.test(sender), sender);
 for (const [file, text, needles] of PROTECTED) {
   const missing = needles.filter(([n]) => !text.includes(n)).map(([n]) => n);
   check(file + ': protected identifiers intact', missing.length === 0, missing.join(', '));
@@ -289,9 +295,12 @@ const legacyColoursFound = LEGACY_EMAIL_COLOURS.filter((c) =>
 check('email templates carry no legacy gold/black brand colours',
   legacyColoursFound.length === 0, legacyColoursFound.join(', '));
 const brandSrc = read('services/brand.js');
-check('email sender derives from BRAND (display name) and keeps the verified mail domain',
+check('email sender derives from BRAND (display name + brand mail domain)',
   /BRAND\.name \+ ' <noreply@' \+ BRAND\.mailDomain/.test(brandSrc),
   'emailSender() in services/brand.js');
+check('a legacy no-reply sender is migrated to the brand domain',
+  /LEGACY_MAIL_DOMAINS/.test(brandSrc) && /SYSTEM_MAILBOXES/.test(brandSrc),
+  'resolveEmailSenderWithReason() in services/brand.js');
 check('email subjects derive from BRAND, not a literal',
   serverSrc.includes("subject: 'Password Reset Request - ' + BRAND.name") &&
   serverSrc.includes("subject: 'Your ' + BRAND.name + ' Verification Code'"),
