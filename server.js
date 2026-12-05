@@ -1447,6 +1447,88 @@ async function addTransaction(userId, type, amount, detail) {
 }
 
 /**
+ * Refund a REJECTED production withdrawal and REPORT whether the money moved.
+ *
+ * WHY THIS EXISTS: the reject path used to call updateWallet()/addTransaction(),
+ * which `await` a supabase-js builder. supabase-js RESOLVES with `{ error }`
+ * instead of throwing, and neither helper inspected it, so a failed refund write
+ * was silently ignored while the withdrawal still became 'rejected' - the
+ * customer stayed debited, could not retry (the route refuses a non-pending row)
+ * and the rejection email would have claimed the amount was returned.
+ *
+ * Every write is inspected here and the balance and the ledger are kept in step:
+ *   - wallet credit fails                    -> nothing moved       -> ok:false
+ *   - wallet credit succeeds, ledger fails   -> the credit is undone -> ok:false
+ *   - the undo fails too                     -> the money IS back;
+ *                                               only the audit row is missing
+ *                                                                    -> ok:true + ledgerMissing
+ * The caller marks the row 'rejected' BEFORE calling this, which is what makes a
+ * retry unable to refund twice; a failure that moved nothing is restored to
+ * 'pending' so the admin can try again.
+ *
+ * @param {{id:number, user_id:number, amount:number}} withdrawal
+ * @returns {Promise<{ok:boolean, reason?:string, balance?:number, ledgerMissing?:boolean}>}
+ */
+async function refundRejectedWithdrawal(withdrawal) {
+  const userId = Number(withdrawal && withdrawal.user_id);
+  const amount = Math.round(Number(withdrawal && withdrawal.amount) * 100) / 100;
+  if (!Number.isFinite(userId) || !(amount > 0)) return { ok: false, reason: 'invalid-amount' };
+
+  let previousBalance = 0;
+  let creditedBalance = 0;
+  try {
+    // Same read-modify-write shape the rejection path always used, but the
+    // result is inspected instead of discarded.
+    const wallet = await getWallet(userId);
+    previousBalance = Math.round((Number(wallet && wallet.live_balance) || 0) * 100) / 100;
+    creditedBalance = Math.round((previousBalance + amount) * 100) / 100;
+    const { error } = await supabaseAdmin
+      .from('wallets')
+      .update({ live_balance: creditedBalance })
+      .eq('user_id', userId);
+    if (error) return { ok: false, reason: 'wallet-write-failed' };
+  } catch (e) {
+    return { ok: false, reason: 'wallet-write-failed' };
+  }
+
+  let ledgerError = null;
+  try {
+    const { error } = await supabaseAdmin.from('transactions').insert({
+      user_id: userId,
+      type: 'Withdraw Rejected',
+      amount: amount,
+      detail: 'Rejected withdrawal refund'
+    });
+    ledgerError = error || null;
+  } catch (e) {
+    ledgerError = e;
+  }
+
+  if (ledgerError) {
+    let undone = false;
+    try {
+      const { error } = await supabaseAdmin
+        .from('wallets')
+        .update({ live_balance: previousBalance })
+        .eq('user_id', userId);
+      undone = !error;
+    } catch (e) {
+      undone = false;
+    }
+    if (!undone) {
+      console.error('[withdrawals] rejection refund applied without a ledger row', {
+        withdrawalId: withdrawal.id,
+        reason: 'ledger-write-failed'
+      });
+      return { ok: true, ledgerMissing: true, balance: creditedBalance };
+    }
+    return { ok: false, reason: 'ledger-write-failed' };
+  }
+
+  return { ok: true, balance: creditedBalance };
+}
+
+/**
  * Confirm a LEGACY deposit (the `deposits` table) atomically.
  *
  * WHY: the legacy paths used to write, as three separate round-trips,
@@ -12253,13 +12335,38 @@ app.put('/api/admin/withdrawals/:id/reject', authMiddleware, adminMiddleware, as
   const { data: withdrawal, error } = await supabaseAdmin.from('withdrawals').select('*').eq('id', id).single();
   if (error || !withdrawal) return res.status(404).json({ error: 'Withdrawal not found' });
   if (withdrawal.status !== 'pending') return res.status(400).json({ error: 'Already ' + withdrawal.status });
+  // Mark rejected FIRST: the 'pending' guard above is what makes a repeated
+  // reject (or a retry after a partial failure) unable to refund twice.
   const { error: rejectError } = await supabaseAdmin.from('withdrawals').update({ status: 'rejected' }).eq('id', id);
   if (rejectError) throw rejectError;
-  await updateWallet(withdrawal.user_id, 'live_balance', withdrawal.amount);
-  await addTransaction(withdrawal.user_id, 'Withdraw Rejected', withdrawal.amount, 'Rejected withdrawal refund');
-  // Rejection is terminal and the refund is recorded above. The email says the
-  // request was NOT completed (never that funds were sent) and that the amount
-  // was returned to the available balance.
+
+  const refund = await refundRejectedWithdrawal(withdrawal);
+  if (!refund.ok) {
+    // No money moved, so the withdrawal must not stay rejected: restore it to
+    // pending so the admin can retry, and never email a refund that did not
+    // happen.
+    const { error: restoreError } = await supabaseAdmin.from('withdrawals').update({ status: 'pending' }).eq('id', id);
+    console.error('[withdrawals] rejection refund failed', {
+      withdrawalId: id,
+      reason: refund.reason,
+      restored: !restoreError
+    });
+    if (restoreError) {
+      return res.status(500).json({
+        error: 'Refund failed and the withdrawal could not be restored. Engineering follow-up required.',
+        code: 'REFUND_FAILED'
+      });
+    }
+    return res.status(502).json({
+      error: 'Refund failed; the withdrawal was not rejected. Please retry.',
+      code: 'REFUND_FAILED',
+      retryable: true
+    });
+  }
+
+  // The refund is committed: the customer may now be told, truthfully, that the
+  // request was NOT completed and the amount was returned. (If only the ledger
+  // row is missing, the money is still back; that gap was logged above.)
   notifyWithdrawalStatusChange(Object.assign({}, withdrawal, { status: 'rejected' }), ENV_PRODUCTION);
   res.json({ success: true });
 });

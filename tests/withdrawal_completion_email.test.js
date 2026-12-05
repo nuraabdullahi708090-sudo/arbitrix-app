@@ -87,6 +87,18 @@ test('1c. a rejection is never rendered as a success', function () {
   assert.strictEqual(/approved|completed successfully/i.test(mail.subject), false);
 });
 
+test('1d. the approval copy is an authorisation, not proof of settlement', function () {
+  const mail = buildWithdrawalStatusEmail({ userName: 'Ana', amount: 640, id: 501, status: 'approved', address: ADDRESS });
+  assert.match(mail.text, /approved for payout/);
+  assert.match(mail.text, /does not confirm that the funds have reached the destination wallet/);
+  assert.match(mail.text, /balance was debited when you submitted the request/);
+  assert.doesNotMatch(mail.text, /funds have been (sent|credited)|successfully transferred|has been paid|payment sent/i);
+  // The sandbox 'completed' state is final, so it keeps the plain copy.
+  const sandbox = buildWithdrawalStatusEmail({ userName: 'Ana', amount: 60, id: 502, status: 'completed', address: ADDRESS });
+  assert.match(sandbox.text, /has been completed/);
+  assert.doesNotMatch(sandbox.text, /approved for payout/);
+});
+
 // ===========================================================================
 // 2. Service level: only after a genuine terminal status, exactly once
 // ===========================================================================
@@ -98,22 +110,46 @@ function makeService(options) {
   const store = createStore({
     users: opts.users || [USER],
     withdrawals: opts.withdrawals || [{ id: 42, user_id: USER.id, amount: 250, status: 'pending', address: ADDRESS, created_at: START }],
-    sandbox_withdrawals: opts.sandboxWithdrawals || [{ id: 43, user_id: USER.id, amount: 60, status: 'pending', address: ADDRESS, created_at: START }]
+    sandbox_withdrawals: opts.sandboxWithdrawals || [{ id: 43, user_id: USER.id, amount: 60, status: 'pending', address: ADDRESS, created_at: START }],
+    withdrawal_email_log: opts.log || []
   });
   const sends = [];
+  let currentTime = new Date(opts.startTime || START);
+  let attemptsSoFar = 0;
+  const logLines = [];
   const service = createWithdrawalEmailService({
     admin: store.client,
     sendEmail: async function (payload, sendOptions, environment) {
       sends.push({ payload: payload, options: sendOptions, environment: environment });
+      attemptsSoFar += 1;
+      if (opts.failSends === true) {
+        return { data: null, error: { statusCode: 500, name: 'internal_server_error', message: 'nope' } };
+      }
+      if (opts.failFirstSend === true && attemptsSoFar === 1) {
+        return { data: null, error: { statusCode: 500, name: 'internal_server_error', message: 'nope' } };
+      }
       return { data: { id: 'mail_1' }, error: null };
     },
     configFor: function (environment) {
       return { configured: true, from: 'Kalderix <noreply@example.test>', environment: environment };
     },
-    logger: { log: function () {}, warn: function () {}, error: function () {} },
-    now: function () { return new Date(START); }
+    logger: {
+      log: function (line) { logLines.push(line); },
+      warn: function (line) { logLines.push(line); },
+      error: function (line) { logLines.push(line); }
+    },
+    now: function () { return currentTime; },
+    claimLeaseMs: opts.claimLeaseMs,
+    retryBaseMs: opts.retryBaseMs,
+    maxAttempts: opts.maxAttempts
   });
-  return { service: service, store: store, sends: sends };
+  return {
+    service: service,
+    store: store,
+    sends: sends,
+    logLines: logLines,
+    advance: function (ms) { currentTime = new Date(currentTime.getTime() + ms); }
+  };
 }
 
 test('2a. a non-terminal status sends nothing', async function () {
@@ -221,6 +257,83 @@ test('2i. a queued completion whose row went back to pending is a SKIP, not a fa
   assert.strictEqual(pass.skipped, 1, 'counted as a skip');
   assert.strictEqual(pass.failed, 0, 'not counted as a delivery failure');
   assert.strictEqual(h.store.log('withdrawal:42:completed').status, 'skipped');
+});
+
+test('2j. a failed terminal send is retried and delivers exactly once', async function () {
+  const h = makeService({
+    withdrawals: [{ id: 42, user_id: USER.id, amount: 250, status: 'approved', address: ADDRESS, created_at: START }],
+    failFirstSend: true
+  });
+  const first = await h.service.notifyWithdrawalStatus({ userId: USER.id, environment: PRODUCTION_ENV, withdrawalId: 42, status: 'approved' });
+  assert.strictEqual(first.sent, false);
+  assert.strictEqual(h.sends.length, 1, 'the first attempt failed');
+  assert.strictEqual(h.store.log('withdrawal:42:completed').status, 'failed');
+  assert.ok(h.store.log('withdrawal:42:completed').next_attempt_at, 'a retry is scheduled');
+
+  // Before the backoff elapses nothing is retried.
+  assert.strictEqual((await h.service.retryDue()).attempted, 0);
+  h.advance(120000);                                 // past the 60s backoff
+  const pass = await h.service.retryDue();
+  assert.strictEqual(pass.sent, 1);
+  assert.strictEqual(h.sends.length, 2, 'one attempt plus one successful retry');
+  assert.strictEqual(h.sends.filter(function (s) { return s.payload.subject.indexOf('Withdrawal approved') !== -1; }).length, 2,
+    'both attempts were the terminal template');
+  assert.strictEqual(h.store.log('withdrawal:42:completed').status, 'sent');
+  assert.strictEqual(h.store.rows('withdrawal_email_log').length, 1, 'still ONE claim row');
+  // A later sweep never re-sends a delivered event.
+  h.advance(3600000);
+  assert.strictEqual((await h.service.retryDue()).attempted, 0);
+  assert.strictEqual(h.sends.length, 2);
+});
+
+test('2k. a claim abandoned by a process crash is recovered after the lease', async function () {
+  const h = makeService({
+    withdrawals: [{ id: 42, user_id: USER.id, amount: 250, status: 'approved', address: ADDRESS, created_at: START }],
+    startTime: '2026-12-05T10:20:00.000Z',
+    log: [{
+      event_key: 'withdrawal:42:completed', user_id: USER.id, environment: PRODUCTION_ENV,
+      withdrawal_id: 42, status: 'claimed', attempts: 1,
+      updated_at: START, next_attempt_at: null
+    }]
+  });
+  // 20 minutes later the 5-minute lease has long expired.
+  const pass = await h.service.retryDue();
+  assert.strictEqual(pass.sent, 1, 'the abandoned claim is reclaimed and delivered');
+  assert.strictEqual(h.sends.length, 1);
+  assert.match(h.sends[0].payload.subject, /Withdrawal approved/);
+  assert.strictEqual(h.store.log('withdrawal:42:completed').status, 'sent');
+});
+
+test('2l. a live lease is NOT stolen from another process', async function () {
+  const h = makeService({
+    withdrawals: [{ id: 42, user_id: USER.id, amount: 250, status: 'approved', address: ADDRESS, created_at: START }],
+    startTime: '2026-12-05T10:02:00.000Z',
+    log: [{
+      event_key: 'withdrawal:42:completed', user_id: USER.id, environment: PRODUCTION_ENV,
+      withdrawal_id: 42, status: 'claimed', attempts: 1,
+      updated_at: START, next_attempt_at: null
+    }]
+  });
+  // Two minutes after the claim the lease (5 min) is still held.
+  const pass = await h.service.retryDue();
+  assert.strictEqual(pass.attempted, 0);
+  assert.strictEqual(h.sends.length, 0);
+});
+
+test('2m. the historical request key still parses as a request event', async function () {
+  const h = makeService({
+    sandboxWithdrawals: [{ id: 43, user_id: USER.id, amount: 60, status: 'pending', address: ADDRESS, created_at: START }],
+    startTime: '2026-12-05T10:20:00.000Z',
+    log: [{
+      event_key: 'sandbox_withdrawal:43', user_id: USER.id, environment: SANDBOX_ENV,
+      withdrawal_id: 43, status: 'failed', attempts: 1,
+      updated_at: START, next_attempt_at: START
+    }]
+  });
+  const pass = await h.service.retryDue();
+  assert.strictEqual(pass.sent, 1);
+  assert.match(h.sends[0].payload.subject, /Withdrawal request received/, 'a legacy key keeps the request template');
+  assert.strictEqual(h.sends[0].options.idempotencyKey, 'sandbox_withdrawal:43');
 });
 
 // ===========================================================================
@@ -494,6 +607,131 @@ test('3e. no completion email exists before the terminal status is written', asy
     assert.strictEqual(list.status, 200);
     await sleep(900);
     assert.deepStrictEqual(readCapture(server.captureFile), [], 'pending is not a terminal state');
+  } finally {
+    await server.stop();
+  }
+});
+
+test('3f. a failed refund restores the withdrawal, moves no money and sends no rejection email', async function () {
+  const server = await boot({
+    scenario: {
+      withdrawals: [{ id: 701, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
+      wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }],
+      failWalletWrites: true
+    }
+  });
+  try {
+    const before = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    const reject = await authFetch(server, ADMIN, '/api/admin/withdrawals/701/reject', { method: 'PUT' });
+    assert.strictEqual(reject.status, 502, 'the admin is told the refund failed');
+    const body = await reject.json();
+    assert.strictEqual(body.code, 'REFUND_FAILED');
+    assert.strictEqual(body.retryable, true);
+
+    const after = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    assert.strictEqual(Number(after.wallet.live_balance), Number(before.wallet.live_balance), 'no money moved');
+
+    const list = await authFetch(server, ADMIN, '/api/admin/withdrawals').then(function (r) { return r.json(); });
+    const row = list.find(function (w) { return Number(w.id) === 701; });
+    assert.strictEqual(row.status, 'pending', 'restored so the admin can retry');
+
+    await sleep(900);
+    assert.deepStrictEqual(readCapture(server.captureFile), [], 'no email claims a refund that did not happen');
+  } finally {
+    await server.stop();
+  }
+});
+
+test('3g. a ledger failure is compensated: the balance is restored and nothing is emailed', async function () {
+  const server = await boot({
+    scenario: {
+      withdrawals: [{ id: 702, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
+      wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }],
+      failTransactionWrites: true
+    }
+  });
+  try {
+    const reject = await authFetch(server, ADMIN, '/api/admin/withdrawals/702/reject', { method: 'PUT' });
+    assert.strictEqual(reject.status, 502);
+    const me = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    assert.strictEqual(Number(me.wallet.live_balance), 100, 'the credit was undone');
+    const list = await authFetch(server, ADMIN, '/api/admin/withdrawals').then(function (r) { return r.json(); });
+    assert.strictEqual(list.find(function (w) { return Number(w.id) === 702; }).status, 'pending');
+    await sleep(900);
+    assert.deepStrictEqual(readCapture(server.captureFile), []);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('3h. a successful rejection refunds exactly once and emails exactly once', async function () {
+  const server = await boot({
+    scenario: {
+      withdrawals: [{ id: 703, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
+      wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }]
+    }
+  });
+  try {
+    const first = await authFetch(server, ADMIN, '/api/admin/withdrawals/703/reject', { method: 'PUT' });
+    assert.strictEqual(first.status, 200);
+
+    const me = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    assert.strictEqual(Number(me.wallet.live_balance), 155, 'the amount was returned');
+
+    const second = await authFetch(server, ADMIN, '/api/admin/withdrawals/703/reject', { method: 'PUT' });
+    assert.strictEqual(second.status, 400, 'a rejected withdrawal cannot be refunded again');
+
+    const me2 = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    assert.strictEqual(Number(me2.wallet.live_balance), 155, 'no double refund');
+
+    const mails = await waitForCapture(server.captureFile, 1);
+    await sleep(800);
+    const all = readCapture(server.captureFile);
+    assert.strictEqual(all.length, 1, 'one rejection email');
+    assert.strictEqual(mails.length >= 1, true);
+    assert.match(all[0].subject, /Withdrawal not completed \(WD-703\)/);
+    assert.strictEqual(recipientOf(all[0]), BUYER.email);
+    assert.match(all[0].text, /no funds were sent/i);
+    assert.match(all[0].text, /returned to your available balance/i);
+    assert.strictEqual(all[0].idempotencyKey, 'withdrawal:703:rejected');
+  } finally {
+    await server.stop();
+  }
+});
+
+test('3i. an ALREADY APPROVED production withdrawal cannot be rejected or refunded', async function () {
+  const server = await boot({
+    scenario: {
+      withdrawals: [{ id: 704, user_id: BUYER.id, amount: 55, status: 'approved', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
+      wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }]
+    }
+  });
+  try {
+    const reject = await authFetch(server, ADMIN, '/api/admin/withdrawals/704/reject', { method: 'PUT' });
+    assert.strictEqual(reject.status, 400, 'the pending guard refuses it');
+    const me = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
+    assert.strictEqual(Number(me.wallet.live_balance), 100, 'no refund for an approved withdrawal');
+    await sleep(900);
+    assert.deepStrictEqual(readCapture(server.captureFile), [], 'no rejection email either');
+  } finally {
+    await server.stop();
+  }
+});
+
+test('3j. a COMPLETED sandbox withdrawal cannot be rejected, so no refund email can be sent', async function () {
+  const server = await boot({
+    scenario: {
+      sandbox_withdrawals: [{ id: 801, user_id: OWNER.id, amount: 40, status: 'completed', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
+      sandbox_wallets: [{ user_id: OWNER.id, balance: 120 }]
+    }
+  });
+  try {
+    const rejected = await authFetch(server, ADMIN, '/api/admin/sandbox/' + OWNER.id + '/withdrawals/801/status', {
+      method: 'POST', body: { status: 'rejected' }
+    });
+    assert.strictEqual(rejected.status, 400, 'migration 013 refuses to reject a completed withdrawal');
+    await sleep(900);
+    assert.deepStrictEqual(readCapture(server.captureFile), [], 'nothing claims a refund that never happened');
   } finally {
     await server.stop();
   }

@@ -15,6 +15,8 @@
  *     withdrawals: [],                  // production rows (admin approve/reject)
  *     withdrawal_email_log: [],
  *     resend: 'ok' | 'fail',            // provider behaviour
+ *     failWalletWrites: true,           // every wallets PATCH answers 500
+ *     failTransactionWrites: true,      // every transactions POST answers 500
  *     emailLogTable: 'present' | 'missing',
  *     backdateWithdrawalsSeconds: 90    // fixture: age new rows so the lazy
  *                                       // sandbox lifecycle advances at once
@@ -46,6 +48,7 @@ const db = {
   sandbox_withdrawals: Array.isArray(seed.sandbox_withdrawals) ? seed.sandbox_withdrawals.slice() : [],
   withdrawal_email_log: Array.isArray(seed.withdrawal_email_log) ? seed.withdrawal_email_log.slice() : [],
   withdrawals: Array.isArray(seed.withdrawals) ? seed.withdrawals.slice() : [],
+  wallets: Array.isArray(seed.wallets) ? seed.wallets.slice() : [],
   transactions: [],
   email_change_requests: Array.isArray(seed.email_change_requests) ? seed.email_change_requests.slice() : []
 };
@@ -282,6 +285,25 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
       return Number(entry.id) === withdrawalId && Number(entry.user_id) === userId;
     });
     if (!row) return json(200, { success: false, error: 'Withdrawal not found' });
+    // Mirror migration 013 exactly: 'rejected' is terminal and a completed
+    // withdrawal cannot be rejected (its simulated funds were already "sent").
+    if (row.status === 'rejected' && status !== 'rejected') {
+      return json(200, { success: false, error: 'Rejected withdrawals are final' });
+    }
+    if (status === 'rejected') {
+      if (row.status === 'completed') {
+        return json(200, { success: false, error: 'Cannot reject a completed withdrawal' });
+      }
+      if (row.status !== 'rejected') {
+        const wallet = db.sandbox_wallets.find(function (entry) { return Number(entry.user_id) === userId; });
+        if (wallet) wallet.balance = Math.round((Number(wallet.balance) + Number(row.amount)) * 100) / 100;
+        db.sandbox_transactions = db.sandbox_transactions || [];
+        db.sandbox_transactions.push({
+          user_id: userId, type: 'Withdraw Rejected', amount: Number(row.amount),
+          detail: 'SIMULATED MARKETING WITHDRAWAL REJECTED - refund', created_at: new Date().toISOString()
+        });
+      }
+    }
     row.status = status;
     return json(200, { success: true, status: status });
   }
@@ -292,8 +314,24 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
     if (method === 'POST') return insertRow(db.withdrawals, init);
   }
 
+  if (table === 'wallets') {
+    if (method === 'GET') return pick(db.wallets, parsed, init);
+    if (method === 'POST') return insertRow(db.wallets, init);
+    if (method === 'PATCH') {
+      if (seed.failWalletWrites === true) {
+        return json(500, { code: 'XX000', message: 'simulated wallet write failure' });
+      }
+      return applyPatch(db.wallets, parsed, init);
+    }
+  }
+
   if (table === 'transactions') {
-    if (method === 'POST') return insertRow(db.transactions, init);
+    if (method === 'POST') {
+      if (seed.failTransactionWrites === true) {
+        return json(500, { code: 'XX000', message: 'simulated ledger write failure' });
+      }
+      return insertRow(db.transactions, init);
+    }
     if (method === 'GET') return pick(db.transactions, parsed, init);
   }
 

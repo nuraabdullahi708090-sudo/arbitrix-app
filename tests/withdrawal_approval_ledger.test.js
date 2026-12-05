@@ -88,9 +88,16 @@ test('one withdrawal can produce at most one negative ledger entry', () => {
 // ---------------------------------------------------------------------------
 test('rejection still refunds and still records the reversal', () => {
   assert.match(REJECT, /update\(\{ status: 'rejected' \}\)/, 'status transition preserved');
-  assert.match(REJECT, /updateWallet\(withdrawal\.user_id, 'live_balance', withdrawal\.amount\)/, 'refund preserved');
-  assert.match(REJECT, /addTransaction\(withdrawal\.user_id, 'Withdraw Rejected', withdrawal\.amount/,
-    'the positive reversal row is preserved');
+  // The refund moved into refundRejectedWithdrawal() so that the writes are
+  // INSPECTED: the old inline updateWallet()/addTransaction() calls resolved on a
+  // database error, which could reject the withdrawal without returning the money
+  // and then email "the amount was returned". The same credit and the same ledger
+  // row are still produced - only the error handling is new.
+  assert.match(REJECT, /refundRejectedWithdrawal\(withdrawal\)/, 'the refund still runs on rejection');
+  const REFUND = block('async function refundRejectedWithdrawal', 'app.put(\'/api/admin/withdrawals/:id/reject');
+  assert.match(REFUND, /update\(\{ live_balance: creditedBalance \}\)/, 'the balance credit is preserved');
+  assert.match(REFUND, /type: 'Withdraw Rejected'/, 'the positive reversal row is preserved');
+  assert.match(REFUND, /amount: amount/, 'the reversal row still carries the withdrawn amount');
   assert.match(REJECT, /if \(withdrawal\.status !== 'pending'\)/, 'the pending guard is preserved');
 });
 

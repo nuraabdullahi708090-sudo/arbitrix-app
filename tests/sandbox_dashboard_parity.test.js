@@ -289,3 +289,62 @@ test('2i. the sandbox sync loop cannot trade or write', function () {
   assert.strictEqual(/executeBotTrade|record_trade|api\/trade|api\/bot\/start|api\/bot\/stop/.test(sandboxBlock), false);
   assert.strictEqual(/syncWalletFromServer/.test(sandboxBlock), false);
 });
+
+// ===========================================================================
+// 3. Server-side isolation of the sandbox controls (not just the UI)
+// ===========================================================================
+function serverFunctionBody(name) {
+  const start = SERVER.indexOf('async function ' + name + '(');
+  assert.ok(start >= 0, name + ' should exist in server.js');
+  let i = SERVER.indexOf('{', start);
+  let depth = 0;
+  for (; i < SERVER.length; i++) {
+    if (SERVER[i] === '{') depth++;
+    else if (SERVER[i] === '}') { depth--; if (depth === 0) return SERVER.slice(start, i + 1); }
+  }
+  assert.fail(name + ' should be brace-matchable');
+}
+
+test('3a. no sandbox handler writes a production financial table or calls a money RPC', function () {
+  const names = Array.from(SERVER.matchAll(/async function (handleSandbox[A-Za-z0-9_]*)\s*\(/g)).map((m) => m[1]);
+  assert.ok(names.length >= 20, 'the sandbox handler set is present');
+  const forbiddenTable = /\.from\('(?:wallets|withdrawals|deposits|payment_invoices|transactions|subscriptions|subscription_charges|referrals|referral_payouts|referral_commissions|bot_sessions|trades|withdrawal_email_log)'\)/;
+  const forbiddenRpc = /\.rpc\('(?:credit_payment_safe|paymento_credit_user_safe|confirm_payment_with_credit|confirm_legacy_deposit_safe|record_trade_safe|charge_subscription_safe|award_referral_qualification_safe|credit_referral_commission_safe|convert_referral_earnings_safe|request_referral_payout_safe|update_referral_payout_safe)'\)/;
+  const forbiddenService = /PaymentService\./;
+  for (const name of names) {
+    const code = stripComments(serverFunctionBody(name));
+    assert.strictEqual(forbiddenTable.test(code), false, name + ' reads/writes a production financial table');
+    assert.strictEqual(forbiddenRpc.test(code), false, name + ' calls a production money RPC');
+    assert.strictEqual(forbiddenService.test(code), false, name + ' reaches PaymentService');
+  }
+});
+
+test('3b. a sandbox handler may only READ the users table (display lookups)', function () {
+  const names = Array.from(SERVER.matchAll(/async function (handleSandbox[A-Za-z0-9_]*)\s*\(/g)).map((m) => m[1]);
+  const writeToUsers = /\.from\('users'\)\s*\.\s*(?:insert|update|upsert|delete)\b|\.from\('users'\)[\s\S]{0,80}?\.(?:insert|update|upsert|delete)\(/;
+  for (const name of names) {
+    const code = stripComments(serverFunctionBody(name));
+    assert.strictEqual(writeToUsers.test(code), false, name + ' must not write the users table');
+  }
+});
+
+test('3c. the sandbox branch is decided server-side from the database, failing closed to production', function () {
+  const env = stripComments(serverFunctionBody('getUserEnvironment'));
+  assert.match(env, /from\('users'\)/, 'the environment is re-read, never taken from the JWT');
+  assert.match(env, /select\('environment'\)/);
+  assert.match(env, /if \(error\) return ENV_PRODUCTION/, 'an unreadable row is treated as production');
+  assert.match(env, /data\.environment === ENV_MARKETING_SANDBOX \? ENV_MARKETING_SANDBOX : ENV_PRODUCTION/);
+  const handled = stripComments(serverFunctionBody('sandboxHandled'));
+  assert.match(handled, /isMarketingSandboxUser\(req\.user\.id\)/, 'the branch keys off the authenticated user id');
+});
+
+test('3d. adopting the sandbox session performs no network write', function () {
+  const adopt = stripComments(extractFunction('adoptWorkerOwnership'));
+  assert.strictEqual(/fetch\(|syncBotSessionWithServer|\/api\/trade|\/api\/bot\/(start|stop)/.test(adopt), false,
+    'adoption only paints state: no request of any kind');
+  const tick = stripComments(extractFunction('runWorkerSyncTick'));
+  const start = tick.indexOf("if (APP.environment === 'MARKETING_SANDBOX')");
+  const sandboxBlock = tick.slice(start, tick.indexOf('return;', start));
+  assert.strictEqual(/stopBot\(|startBot\(|toggleBot\(/.test(sandboxBlock), false,
+    'the sandbox tick never starts or stops the bot');
+});
