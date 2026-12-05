@@ -39,6 +39,11 @@ const CONFIG = {
     }
 };
 
+// verification_profiles has two foreign keys to users (user_id and reviewed_by),
+// so the embedded users resource must name the intended FK or PostgREST rejects
+// the query as ambiguous.
+const PROFILE_WITH_USER_SELECT = '*, users!user_id(name, email, created_at)';
+
 // Verification statuses
 const VERIFICATION_STATUS = {
     NOT_STARTED: 'not_started',
@@ -720,10 +725,7 @@ class KYCService {
     async getPendingVerifications(options = {}) {
         let query = this.supabase
             .from('verification_profiles')
-            .select(`
-                *,
-                users:id(name, email, created_at)
-            `)
+            .select(PROFILE_WITH_USER_SELECT)
             .eq('status', VERIFICATION_STATUS.PENDING_REVIEW)
             .order('submitted_at', { ascending: true });
 
@@ -749,10 +751,7 @@ class KYCService {
     async searchVerifications(filters = {}) {
         let query = this.supabase
             .from('verification_profiles')
-            .select(`
-                *,
-                users:id(name, email, created_at)
-            `)
+            .select(PROFILE_WITH_USER_SELECT)
             .order('updated_at', { ascending: false });
 
         if (filters.status) {
@@ -786,10 +785,7 @@ class KYCService {
     async getVerificationDetails(verificationId) {
         const { data: profile, error: profileError } = await this.supabase
             .from('verification_profiles')
-            .select(`
-                *,
-                users:id(name, email, created_at)
-            `)
+            .select(PROFILE_WITH_USER_SELECT)
             .eq('id', verificationId)
             .single();
 

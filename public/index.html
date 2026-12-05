@@ -31410,9 +31410,19 @@ async function loadKYCVerifications() {
             const verifications = await res.json();
             I18N_RERENDER_CACHE.kycVerifications = verifications;
             renderKYCVerifications(verifications);
+        } else {
+            renderKYCListError();
         }
     } catch (e) {
         console.error('Failed to load KYC verifications:', e);
+        renderKYCListError();
+    }
+}
+
+function renderKYCListError() {
+    const tbody = document.getElementById('kycTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="7" style="padding:20px;text-align:center;color:#E5484D;">' + escapeHtml(t('admin.kyc.loadDetailsFailed')) + '</td></tr>';
     }
 }
 
@@ -31471,12 +31481,15 @@ async function loadKYCDetails(verificationId) {
             headers: { 'Authorization': 'Bearer ' + token }
         });
         
-        if (res.ok) {
-            const data = await res.json();
-            renderKYCDetails(data);
-        }
+        if (!res.ok) throw new Error('KYC details request failed');
+        const data = await res.json();
+        renderKYCDetails(data);
     } catch (e) {
         showToast(t('admin.kyc.loadDetailsFailed'), 'error');
+        const docsList = document.getElementById('kycReviewDocuments');
+        if (docsList) {
+            docsList.innerHTML = '<div style="padding:12px;text-align:center;color:#E5484D;">' + escapeHtml(t('admin.kyc.loadDetailsFailed')) + '</div>';
+        }
     }
 }
 
@@ -31534,7 +31547,10 @@ function viewKYCDocument(documentId) {
     fetch('/api/admin/kyc/document/' + documentId, {
         headers: { 'Authorization': 'Bearer ' + token }
     })
-    .then(res => res.json())
+    .then(res => {
+        if (!res.ok) throw new Error('KYC document request failed');
+        return res.json();
+    })
     .then(data => {
         // SECURITY: Use signed URL instead of base64 for secure document viewing
         if (data.signedUrl) {
