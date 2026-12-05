@@ -647,7 +647,7 @@ function createWithdrawalEmailService(options) {
      * `sent` and `skipped` rows are terminal and are never selected.
      */
     async function retryDue() {
-        const result = { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0 };
+        const result = { scanned: 0, attempted: 0, sent: 0, failed: 0, timedOut: 0, skipped: 0 };
         if (!storeReady()) return result;
 
         const nowIso = isoNow();
@@ -709,6 +709,10 @@ function createWithdrawalEmailService(options) {
                 kind: parsedKey.kind
             });
             if (outcome && outcome.sent) result.sent += 1;
+            // A retry that finds the record no longer terminal (or already
+            // delivered) is a SKIP, not a delivery failure: the claim is settled
+            // and the sweeper will never see it again.
+            else if (outcome && (outcome.reason === 'not-terminal' || outcome.reason === 'duplicate')) result.skipped += 1;
             else result.failed += 1;
         }
 

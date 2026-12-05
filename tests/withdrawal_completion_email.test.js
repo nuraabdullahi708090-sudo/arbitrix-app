@@ -209,6 +209,20 @@ test('2h. an invalid request is refused without claiming anything', async functi
   assert.strictEqual(h.sends.length, 0);
 });
 
+test('2i. a queued completion whose row went back to pending is a SKIP, not a failure', async function () {
+  const h = makeService({});
+  // A completion claim exists, but the record is still (or again) pending.
+  h.store.db.withdrawal_email_log.push({
+    event_key: 'withdrawal:42:completed', user_id: USER.id, environment: PRODUCTION_ENV,
+    withdrawal_id: 42, status: 'failed', attempts: 1, updated_at: START, next_attempt_at: START
+  });
+  const pass = await h.service.retryDue();
+  assert.strictEqual(h.sends.length, 0, 'nothing is sent for a non-terminal record');
+  assert.strictEqual(pass.skipped, 1, 'counted as a skip');
+  assert.strictEqual(pass.failed, 0, 'not counted as a delivery failure');
+  assert.strictEqual(h.store.log('withdrawal:42:completed').status, 'skipped');
+});
+
 // ===========================================================================
 // 3. End to end: the real server, the real Resend SDK, the network faked
 // ===========================================================================
