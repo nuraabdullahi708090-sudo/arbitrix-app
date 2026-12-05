@@ -21,7 +21,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const LANGS = ['en', 'es', 'pt', 'fr', 'ar', 'zh', 'vi'];
-const DICT_SIZE = 1589; // +3 admin.doc.* keys for the admin KYC document download. History: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 -> 1589 (deposit help card retired; arbOpp tag + footer retired; KYC resubmission keys; admin download keys)
+const DICT_SIZE = 1593; // +3 admin.doc.* keys for the admin KYC document download. History: 1640 -> 1590 -> 1595 -> 1591 -> 1590 -> 1586 -> 1593 (deposit help card retired; arbOpp tag + footer retired; KYC resubmission keys; admin download keys)
 // +1 license.* key for the operating-license footer link (the four card-only
 // keys left with the card).
 // 1589 keys/locale now = 1557 outside landing.testimonials.* plus the 24
@@ -294,7 +294,11 @@ test('this change only added landing.testimonials.* keys', () => {
     'bot.readyMsg', 'bot.offlineMsg', 'bot.pausedMsg', 'bot.errorMsg',
     'hint.botStatus.ready', 'hint.botStatus.running', 'hint.botStatus.paused', 'hint.botStatus.error',
     // Return-to-dashboard control: one accessible name for the toolbar pill.
-    'nav.backToDashboard'];
+    'nav.backToDashboard',
+    // Sandbox email deliverability: the placeholder address cannot receive mail,
+    // so Profile Settings warns and the admin Sandbox form asks for a real one.
+    'emailChange.undeliverableNotice', 'sandbox.admin.emailPlaceholder',
+    'sandbox.admin.invalidEmail', 'sandbox.admin.emailUnreachable'];
     LANGS.forEach((l) => {
         const outside = Object.keys(T[l]).filter((k) => !k.startsWith('landing.testimonials.') && !ALLOWED_EXTRA.includes(k));
         assert.strictEqual(outside.length, BASE_OUTSIDE_TESTIMONIALS, l + ': no key outside landing.testimonials.* was added or removed');
