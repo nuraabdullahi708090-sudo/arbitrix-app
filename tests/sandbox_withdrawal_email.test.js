@@ -291,7 +291,17 @@ test('4b. without the claim table the email still sends, keyed for provider dedu
     const emails = await waitForCapture(server.captureFile, 1);
     assert.strictEqual(emails.length, 1);
     assert.strictEqual(emails[0].idempotencyKey, 'sandbox_withdrawal:' + body.id);
-    assert.match(server.output(), /claim store unavailable/);
+    // The warning is written on the server's stderr AFTER the provider call
+    // returns, so reading the buffer once races the capture file under load.
+    // Poll it (bounded) instead of asserting on a single sample - the intent is
+    // unchanged: the outage must be reported.
+    let output = server.output();
+    const logDeadline = Date.now() + 3000;
+    while (!/claim store unavailable/.test(output) && Date.now() < logDeadline) {
+      await new Promise(function (resolve) { setTimeout(resolve, 50); });
+      output = server.output();
+    }
+    assert.match(output, /claim store unavailable/);
   } finally {
     await server.stop();
   }

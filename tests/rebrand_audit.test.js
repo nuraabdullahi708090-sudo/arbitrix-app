@@ -204,9 +204,9 @@ test('the rendered email identity is the brand, not a stale literal', () => {
 
 test('the sender display name follows the brand and keeps the verified mail domain', () => {
   const { emailSender } = require('../services/brand');
-  assert.equal(emailSender(), 'Kalderix <noreply@arbitrix.ai>');
+  assert.equal(emailSender(), 'Kalderix <noreply@kalderix.co>');
   assert.ok(emailSender().includes(BRAND.mailDomain),
-    'the domain stays on arbitrix.ai until SPF/DKIM exist for a new one');
+    'the sender lives on the brand mail domain (verified with the provider first)');
 });
 
 // ---------------------------------------------------------------------------
@@ -243,7 +243,8 @@ test('the operator identity is untouched', () => {
 
 test('the canonical domain is kalderix.co and the legacy host stays compatible', () => {
   assert.equal(BRAND.domain, 'kalderix.co', 'canonical public domain');
-  assert.equal(BRAND.mailDomain, 'arbitrix.ai', 'the mail domain is NOT migrated (SPF/DKIM)');
+  assert.equal(BRAND.mailDomain, 'kalderix.co',
+    'the From header matches the domain customers use (SPF/DKIM verified first)');
   // The previous host must stay listed and served: sent e-mails, Telegram posts
   // and referral links point at it, and it must not 404 during the transition.
   assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'), 'arbitrix.pro is a legacy host');
@@ -334,7 +335,9 @@ test('the rebrand adds no migration (its only DDL predates the audit)', () => {
   // Vietnamese (063 covered only the Telegram table), also a separate change.
   // 066 adds the withdrawal-email claim table (ids and status codes only), also a
   // separate, approved change with its own pins.
-  assert.equal(migrations.length, 66, 'migration count changed - was a file added?');
+  // 068 adds the public withdrawal-receipt table + three functions (a token, a
+  // revocation timestamp and a safe read projection). Separate approved change.
+  assert.equal(migrations.length, 67, 'migration count changed - was a file added?');
   const rebrandNamed = migrations.filter((m) => /rebrand|kalderix/i.test(m));
   assert.deepEqual(rebrandNamed, ['051_rebrand_subscription_detail.sql']);
   // and the pre-existing one rewrites a DISPLAY string, not a balance rule

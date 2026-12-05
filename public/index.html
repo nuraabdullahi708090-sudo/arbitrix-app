@@ -10433,6 +10433,13 @@ function toggleFaq(btn) {
                 <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--text-muted);"><span data-i18n="withdraw.recent">Recent</span><span id="withdrawHistoryCount">0</span></div>
                 <div id="withdrawHistoryList" style="font-size:10px;text-align:center;" data-i18n="withdraw.noWithdrawals">No withdrawals yet</div>
             </div>
+            <!-- Shareable receipts: rendered only for COMPLETED withdrawals (the
+                 server reports receiptAvailable per row). Hidden otherwise, so a
+                 pending/approved/rejected customer never sees a dead button. -->
+            <div id="withdrawReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
+                <div style="font-size:9px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
+                <div id="withdrawReceiptsList"></div>
+            </div>
         </div>
         
         <!-- KYC Verification Required Screen (shown when KYC is not verified) -->
@@ -11957,6 +11964,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'Withdraw',
         'withdraw.recent': 'Recent',
         'withdraw.noWithdrawals': 'No withdrawals yet',
+        'withdraw.receipts.title': 'Completed withdrawal receipts',
+        'withdraw.receipts.share': 'Share Receipt',
+        'withdraw.receipts.copy': 'Copy Receipt Link',
+        'withdraw.receipts.copied': 'Receipt link copied',
+        'withdraw.receipts.copyFailed': 'Could not copy the link. Please try again.',
+        'withdraw.receipts.unavailable': 'A receipt is not available for this withdrawal yet.',
+        'withdraw.receipts.shareTitle': 'Kalderix withdrawal receipt {{reference}}',
+        'withdraw.receipts.shareText': 'Here is my Kalderix withdrawal receipt ({{reference}}):',
         'withdraw.needDeposit': 'A qualifying first deposit is required before you can withdraw your promotional credit or trading profits.',
         'withdraw.firstDeposit': 'Make your first deposit to unlock withdrawals.',
         'withdraw.needTrade': 'Complete at least 1 trade before withdrawing',
@@ -13570,6 +13585,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'Retirar',
         'withdraw.recent': 'Recientes',
         'withdraw.noWithdrawals': 'Aún no hay retiros',
+        'withdraw.receipts.title': 'Recibos de retiros completados',
+        'withdraw.receipts.share': 'Compartir recibo',
+        'withdraw.receipts.copy': 'Copiar enlace del recibo',
+        'withdraw.receipts.copied': 'Enlace del recibo copiado',
+        'withdraw.receipts.copyFailed': 'No se pudo copiar el enlace. Int\u00e9ntalo de nuevo.',
+        'withdraw.receipts.unavailable': 'Todav\u00eda no hay un recibo disponible para este retiro.',
+        'withdraw.receipts.shareTitle': 'Recibo de retiro de Kalderix {{reference}}',
+        'withdraw.receipts.shareText': 'Este es mi recibo de retiro de Kalderix ({{reference}}):',
         'withdraw.needDeposit': 'Se requiere un primer depósito válido antes de poder retirar tu crédito promocional o las ganancias de trading.',
         'withdraw.firstDeposit': 'Haz tu primer depósito para desbloquear los retiros.',
         'withdraw.needTrade': 'Completa al menos 1 operación antes de retirar',
@@ -15184,6 +15207,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'Sacar',
         'withdraw.recent': 'Recentes',
         'withdraw.noWithdrawals': 'Ainda não há saques',
+        'withdraw.receipts.title': 'Recibos de saques conclu\u00eddos',
+        'withdraw.receipts.share': 'Compartilhar recibo',
+        'withdraw.receipts.copy': 'Copiar link do recibo',
+        'withdraw.receipts.copied': 'Link do recibo copiado',
+        'withdraw.receipts.copyFailed': 'N\u00e3o foi poss\u00edvel copiar o link. Tente novamente.',
+        'withdraw.receipts.unavailable': 'Ainda n\u00e3o h\u00e1 recibo dispon\u00edvel para este saque.',
+        'withdraw.receipts.shareTitle': 'Recibo de saque da Kalderix {{reference}}',
+        'withdraw.receipts.shareText': 'Este \u00e9 o meu recibo de saque da Kalderix ({{reference}}):',
         'withdraw.needDeposit': 'É necessário um primeiro depósito válido antes de sacar seu crédito promocional ou os lucros de trading.',
         'withdraw.firstDeposit': 'Faça seu primeiro depósito para desbloquear os saques.',
         'withdraw.needTrade': 'Conclua pelo menos 1 operação antes de sacar',
@@ -16798,6 +16829,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'Retirer',
         'withdraw.recent': 'Récents',
         'withdraw.noWithdrawals': 'Aucun retrait pour l’instant',
+        'withdraw.receipts.title': 'Re\u00e7us de retraits termin\u00e9s',
+        'withdraw.receipts.share': 'Partager le re\u00e7u',
+        'withdraw.receipts.copy': 'Copier le lien du re\u00e7u',
+        'withdraw.receipts.copied': 'Lien du re\u00e7u copi\u00e9',
+        'withdraw.receipts.copyFailed': 'Impossible de copier le lien. Veuillez r\u00e9essayer.',
+        'withdraw.receipts.unavailable': 'Aucun re\u00e7u n\'est encore disponible pour ce retrait.',
+        'withdraw.receipts.shareTitle': 'Re\u00e7u de retrait Kalderix {{reference}}',
+        'withdraw.receipts.shareText': 'Voici mon re\u00e7u de retrait Kalderix ({{reference}}) :',
         'withdraw.needDeposit': 'Un premier dépôt éligible est requis avant de pouvoir retirer votre crédit promotionnel ou vos bénéfices de trading.',
         'withdraw.firstDeposit': 'Effectuez votre premier dépôt pour débloquer les retraits.',
         'withdraw.needTrade': 'Effectuez au moins 1 transaction avant de retirer',
@@ -18412,6 +18451,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'سحب',
         'withdraw.recent': 'حديثة',
         'withdraw.noWithdrawals': 'لا توجد عمليات سحب بعد',
+        'withdraw.receipts.title': '\u0625\u064a\u0635\u0627\u0644\u0627\u062a \u0627\u0644\u0633\u062d\u0628 \u0627\u0644\u0645\u0643\u062a\u0645\u0644\u0629',
+        'withdraw.receipts.share': '\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'withdraw.receipts.copy': '\u0646\u0633\u062e \u0631\u0627\u0628\u0637 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'withdraw.receipts.copied': '\u062a\u0645 \u0646\u0633\u062e \u0631\u0627\u0628\u0637 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'withdraw.receipts.copyFailed': '\u062a\u0639\u0630\u0651\u0631 \u0646\u0633\u062e \u0627\u0644\u0631\u0627\u0628\u0637. \u064a\u0631\u062c\u0649 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
+        'withdraw.receipts.unavailable': '\u0644\u0627 \u064a\u062a\u0648\u0641\u0631 \u0625\u064a\u0635\u0627\u0644 \u0644\u0647\u0630\u0627 \u0627\u0644\u0633\u062d\u0628 \u0628\u0639\u062f.',
+        'withdraw.receipts.shareTitle': '\u0625\u064a\u0635\u0627\u0644 \u0633\u062d\u0628 Kalderix {{reference}}',
+        'withdraw.receipts.shareText': '\u0647\u0630\u0627 \u0625\u064a\u0635\u0627\u0644 \u0633\u062d\u0628 Kalderix \u0627\u0644\u062e\u0627\u0635 \u0628\u064a ({{reference}}):',
         'withdraw.needDeposit': 'يلزم إجراء أول إيداع مؤهل قبل سحب رصيدك الترويجي أو أرباح التداول.',
         'withdraw.firstDeposit': 'قم بإجراء أول إيداع لفتح السحب.',
         'withdraw.needTrade': 'أتمم صفقة واحدة على الأقل قبل السحب',
@@ -20026,6 +20073,14 @@ const TRANSLATIONS = {
         'withdraw.submit': '提现',
         'withdraw.recent': '最近',
         'withdraw.noWithdrawals': '暂无提现记录',
+        'withdraw.receipts.title': '\u5df2\u5b8c\u6210\u7684\u63d0\u73b0\u6536\u636e',
+        'withdraw.receipts.share': '\u5206\u4eab\u6536\u636e',
+        'withdraw.receipts.copy': '\u590d\u5236\u6536\u636e\u94fe\u63a5',
+        'withdraw.receipts.copied': '\u6536\u636e\u94fe\u63a5\u5df2\u590d\u5236',
+        'withdraw.receipts.copyFailed': '\u65e0\u6cd5\u590d\u5236\u94fe\u63a5\uff0c\u8bf7\u91cd\u8bd5\u3002',
+        'withdraw.receipts.unavailable': '\u6b64\u63d0\u73b0\u7684\u6536\u636e\u6682\u4e0d\u53ef\u7528\u3002',
+        'withdraw.receipts.shareTitle': 'Kalderix \u63d0\u73b0\u6536\u636e {{reference}}',
+        'withdraw.receipts.shareText': '\u8fd9\u662f\u6211\u7684 Kalderix \u63d0\u73b0\u6536\u636e\uff08{{reference}}\uff09\uff1a',
         'withdraw.needDeposit': '在提取您的促销信用或交易利润之前，需要先完成合格的首笔入金。',
         'withdraw.firstDeposit': '请完成首笔入金以解锁提现。',
         'withdraw.needTrade': '提现前请至少完成 1 笔交易',
@@ -21640,6 +21695,14 @@ const TRANSLATIONS = {
         'withdraw.submit': 'Rút tiền',
         'withdraw.recent': 'Gần đây',
         'withdraw.noWithdrawals': 'Chưa có khoản rút nào',
+        'withdraw.receipts.title': 'Bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n \u0111\u00e3 ho\u00e0n t\u1ea5t',
+        'withdraw.receipts.share': 'Chia s\u1ebb bi\u00ean nh\u1eadn',
+        'withdraw.receipts.copy': 'Sao ch\u00e9p li\u00ean k\u1ebft bi\u00ean nh\u1eadn',
+        'withdraw.receipts.copied': '\u0110\u00e3 sao ch\u00e9p li\u00ean k\u1ebft bi\u00ean nh\u1eadn',
+        'withdraw.receipts.copyFailed': 'Kh\u00f4ng th\u1ec3 sao ch\u00e9p li\u00ean k\u1ebft. Vui l\u00f2ng th\u1eed l\u1ea1i.',
+        'withdraw.receipts.unavailable': 'Ch\u01b0a c\u00f3 bi\u00ean nh\u1eadn cho l\u1ec7nh r\u00fat ti\u1ec1n n\u00e0y.',
+        'withdraw.receipts.shareTitle': 'Bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n Kalderix {{reference}}',
+        'withdraw.receipts.shareText': '\u0110\u00e2y l\u00e0 bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n Kalderix c\u1ee7a t\u00f4i ({{reference}}):',
         'withdraw.needDeposit': 'Bạn cần thực hiện khoản nạp đủ điều kiện đầu tiên trước khi có thể rút tín dụng khuyến mại hoặc lợi nhuận giao dịch.',
         'withdraw.firstDeposit': 'Hãy thực hiện khoản nạp đầu tiên để mở khóa tính năng rút tiền.',
         'withdraw.needTrade': 'Hoàn thành ít nhất 1 lệnh giao dịch trước khi rút tiền',
@@ -23053,6 +23116,9 @@ function updateDynamicTranslations() {
         // a state-dependent hint), so refresh them for the active locale. The
         // panel's open state is preserved - a language switch never expands it.
         if (typeof updatePendingReferralsList === 'function') updatePendingReferralsList();
+        // Receipt buttons are built by JS (labels + locale-formatted dates), so
+        // rebuild them for the active language without re-fetching.
+        if (typeof renderWithdrawalReceipts === 'function') renderWithdrawalReceipts();
         // Re-render the Demo/LIVE deposit notice + balance breakdown on language
         // switch (dynamic text/values; display-only).
         if (typeof refreshDepositModeNotice === 'function') refreshDepositModeNotice();
@@ -24908,32 +24974,36 @@ function initChart() {
         return;
     }
     const ctx = canvas.getContext('2d');
-    const brand = chartColor('--brand', '#5EA0FF');
+    // Equity is money: use the shared success token (#2EBD85) that the running
+    // pill and the P/L figures already use, not the brand accent. One variable
+    // feeds the line, the fill gradient, the hover dot and the tooltip body, so
+    // they can never drift apart.
+    const lineColor = chartColor('--kx-success', '#2EBD85');
     const textColor = chartColor('--kx-text', '#E8EEF7');
     const tooltipBg = chartColor('--kx-surface-2', '#1C2634');
     const gridColor = 'rgba(30, 42, 63, 0.3)';
     const gradient = ctx.createLinearGradient(0, 0, 0, 300);
-    gradient.addColorStop(0, chartRgba(brand, 0.35));
-    gradient.addColorStop(0.5, chartRgba(brand, 0.1));
-    gradient.addColorStop(1, chartRgba(brand, 0));
+    gradient.addColorStop(0, chartRgba(lineColor, 0.35));
+    gradient.addColorStop(0.5, chartRgba(lineColor, 0.1));
+    gradient.addColorStop(1, chartRgba(lineColor, 0));
     APP.chartInstance = new Chart(ctx, {
         type: 'line',
         data: {
             labels: APP.chartData[wallet].labels,
             datasets: [{
                 label: 'Equity', data: APP.chartData[wallet].values,
-                borderColor: brand, backgroundColor: gradient,
+                borderColor: lineColor, backgroundColor: gradient,
                 borderWidth: 2.5, fill: true, tension: 0.35,
                 pointRadius: APP.chartData[wallet].values.length > 1 ? 0 : 3,
                 pointHoverRadius: 5,
-                pointHoverBackgroundColor: brand,
+                pointHoverBackgroundColor: lineColor,
                 pointHoverBorderColor: '#fff', pointHoverBorderWidth: 2
             }]
         },
         options: {
             responsive: true, maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { display: false }, tooltip: { backgroundColor: tooltipBg, titleColor: textColor, bodyColor: brand, borderColor: gridColor, borderWidth: 1, padding: 10, displayColors: false, callbacks: { label: function(ctx) { return formatCurrency(ctx.parsed.y); } } } },
+            plugins: { legend: { display: false }, tooltip: { backgroundColor: tooltipBg, titleColor: textColor, bodyColor: lineColor, borderColor: gridColor, borderWidth: 1, padding: 10, displayColors: false, callbacks: { label: function(ctx) { return formatCurrency(ctx.parsed.y); } } } },
             scales: {
                 x: { grid: { color: gridColor, drawBorder: false }, ticks: { color: chartColor('--text-muted', '#8C9AB8'), font: { size: 9 }, maxRotation: 0, maxTicksLimit: 6 } },
                 y: { grid: { color: gridColor, drawBorder: false }, ticks: { color: chartColor('--text-muted', '#8C9AB8'), font: { size: 9 }, callback: function(v) { return '$' + v.toLocaleString(); } } }
@@ -27750,6 +27820,8 @@ async function openWithdrawModal() {
     // MARKETING_SANDBOX only: refresh Recent-withdrawal statuses so a completed
     // simulated payout shows "Withdrawn" (no-op for production accounts).
     syncSandboxWithdrawHistory();
+    // Shareable receipts exist only for completed withdrawals; the server decides.
+    if (typeof loadWithdrawalReceipts === 'function') loadWithdrawalReceipts();
 }
 
 function closeWithdrawModal() { getEl('withdrawModal').classList.remove('open'); }
@@ -29685,6 +29757,107 @@ async function syncWalletFromServer() {
 // The server lazily advances states on each /api/withdraw/history read, so a
 // sandbox withdrawal visibly progresses Processing -> Withdrawn like a real
 // payout. No-op for production accounts (their history stays client-side).
+// ============ WITHDRAWAL RECEIPTS ============
+// A completed withdrawal can be shared as a permanent public link. The server
+// decides eligibility (status 'completed' only) and mints the token; this code
+// only renders the buttons and moves text around. Nothing here touches a
+// balance, a status or a withdrawal record.
+APP.receiptRows = APP.receiptRows || [];
+
+function renderWithdrawalReceipts() {
+    const section = document.getElementById('withdrawReceiptsSection');
+    const list = document.getElementById('withdrawReceiptsList');
+    if (!section || !list) return;
+    const rows = Array.isArray(APP.receiptRows) ? APP.receiptRows : [];
+    if (!rows.length) {
+        list.innerHTML = '';
+        section.style.display = 'none';
+        return;
+    }
+    list.innerHTML = rows.map(function (w) {
+        const id = Number(w.id);
+        const amount = '$' + (Number(w.amount) || 0).toFixed(2);
+        const when = w.created_at ? new Date(w.created_at).toLocaleDateString(appLocale()) : '';
+        return '<div class="withdraw-receipt-row" data-withdrawal-id="' + id + '" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;">'
+            + '<span style="font-size:11px;font-weight:600;">' + escapeHtml(amount) + ' <span style="color:var(--text-muted);font-weight:400;">' + escapeHtml(when) + '</span></span>'
+            + '<span style="display:flex;gap:6px;flex-wrap:wrap;">'
+            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:6px 10px;min-height:32px;" onclick="shareWithdrawalReceipt(' + id + ')">'
+            + '<i class="fas fa-share-nodes"></i> ' + escapeHtml(t('withdraw.receipts.share')) + '</button>'
+            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:6px 10px;min-height:32px;" onclick="copyWithdrawalReceiptLink(' + id + ')">'
+            + '<i class="fas fa-link"></i> ' + escapeHtml(t('withdraw.receipts.copy')) + '</button>'
+            + '</span></div>';
+    }).join('');
+    section.style.display = 'block';
+}
+
+async function loadWithdrawalReceipts() {
+    if (typeof APP === 'undefined') return;
+    APP.receiptRows = [];
+    // Simulated (marketing sandbox) withdrawals never get a public receipt.
+    if (APP.environment === 'MARKETING_SANDBOX') { renderWithdrawalReceipts(); return; }
+    const token = localStorage.getItem('jwt_token');
+    if (!token) { renderWithdrawalReceipts(); return; }
+    try {
+        const res = await fetch('/api/withdraw/history', { headers: { 'Authorization': 'Bearer ' + token } });
+        if (!res.ok) { renderWithdrawalReceipts(); return; }
+        const rows = await res.json();
+        APP.receiptRows = (Array.isArray(rows) ? rows : []).filter(function (w) {
+            return w && w.receiptAvailable === true && Number(w.id) > 0;
+        });
+    } catch (e) {
+        APP.receiptRows = [];
+    }
+    renderWithdrawalReceipts();
+}
+
+// The link is minted on demand and idempotently, so a double click is harmless.
+async function requestWithdrawalReceiptLink(id) {
+    const token = localStorage.getItem('jwt_token');
+    if (!token) throw new Error('unauthorized');
+    const res = await fetch('/api/withdrawals/' + encodeURIComponent(id) + '/receipt', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token }
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) { data = {}; }
+    if (!res.ok || !data || !data.url) throw new Error((data && data.code) || 'unavailable');
+    return data;
+}
+
+async function copyWithdrawalReceiptLink(id) {
+    try {
+        const data = await requestWithdrawalReceiptLink(id);
+        const copied = await copyTextToClipboard(data.url);
+        showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+    } catch (e) {
+        showToast(t('withdraw.receipts.unavailable'), 'error');
+    }
+}
+
+async function shareWithdrawalReceipt(id) {
+    try {
+        const data = await requestWithdrawalReceiptLink(id);
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: t('withdraw.receipts.shareTitle', { reference: data.reference || '' }),
+                    text: t('withdraw.receipts.shareText', { reference: data.reference || '' }),
+                    url: data.url
+                });
+                return;
+            } catch (err) {
+                // A dismissed share sheet is not a failure: the customer changed
+                // their mind, so nothing is copied behind their back.
+                if (err && err.name === 'AbortError') return;
+            }
+        }
+        const copied = await copyTextToClipboard(data.url);
+        showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+    } catch (e) {
+        showToast(t('withdraw.receipts.unavailable'), 'error');
+    }
+}
+
 async function syncSandboxWithdrawHistory() {
     if (APP.environment !== 'MARKETING_SANDBOX') return;
     const token = localStorage.getItem('jwt_token');

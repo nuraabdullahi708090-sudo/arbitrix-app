@@ -112,7 +112,12 @@ const {
 const { resolveStaleHeartbeatMs } = require('./services/WorkerConfig');
 // BRAND: single source of the customer-visible product name (see services/brand.js
 // for the deny-list of identifiers that must never follow a rename).
-const { BRAND, emailSender, resolveEmailSender } = require('./services/brand');
+const {
+  BRAND, emailSender, resolveEmailSender, resolveEmailSenderWithReason, EMAIL_SENDER_MIGRATION_ENV
+} = require('./services/brand');
+// Public withdrawal receipts: unguessable token -> six safe fields. Creates no
+// money movement, writes only public.withdrawal_receipts (migration 068).
+const WithdrawalReceipts = require('./services/WithdrawalReceipts');
 // Payhip one-time Live Mode activation (Option A). Records verified sales and
 // lets an account claim exactly one entitlement. Moves NO money: funding stays a
 // separate Q8Pay deposit.
@@ -251,15 +256,21 @@ const BASE_URL = (() => {
 // Email configuration (use environment variables in production)
 //
 // ONE place decides the From header for EVERY transactional email (password
-// reset, email change, KYC review outcomes, 2FA codes). EMAIL_FROM is still the
-// operator override for the ADDRESS, but its DISPLAY NAME is normalised: a stale
-// value such as "Arbitrix AI <noreply@arbitrix.ai>" (the pre-rename product
-// name that Gmail kept showing) is replaced with BRAND.name, while a deliberate
-// custom name ("Kalderix Billing") and the LEGAL entity ("Arbitrix Trading") are
-// preserved. The sending address itself is never rewritten.
+// reset, email change, KYC review outcomes, 2FA codes and the withdrawal status
+// messages). EMAIL_FROM is the operator override for the ADDRESS, but the header
+// is normalised:
+//   - the DISPLAY NAME is branded, so a stale "Arbitrix AI <noreply@arbitrix.ai>"
+//     (the pre-rename product name Gmail kept showing) becomes Kalderix, while a
+//     deliberate custom name and the LEGAL entity ("Arbitrix Trading") survive;
+//   - a no-reply mailbox on a legacy host (arbitrix.pro / arbitrix.ai) has its
+//     DOMAIN moved to BRAND.mailDomain, so the From header matches the domain
+//     customers use. EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION=false turns that off
+//     (an instant rollback if the new domain is not verified yet).
+// Both the boot log and `resolveEmailSenderWithReason` report what happened.
+const EMAIL_SENDER = resolveEmailSenderWithReason(process.env.EMAIL_FROM);
 const EMAIL_CONFIG = {
   apiKey: process.env.RESEND_API_KEY || '',
-  from: resolveEmailSender(process.env.EMAIL_FROM)
+  from: EMAIL_SENDER.from
 };
 
 // ---------- PRODUCTION STARTUP GUARD ----------
@@ -275,7 +286,17 @@ if (!_prodConfig.ok) {
 }
 // Secret-free: the operator can confirm which From header every email uses.
 console.log('[Email] Transactional sender: ' + EMAIL_CONFIG.from +
-  (process.env.EMAIL_FROM ? ' (from EMAIL_FROM, display name branded)' : ' (default)'));
+  (process.env.EMAIL_FROM ? ' (from EMAIL_FROM, normalised)' : ' (default)'));
+if (EMAIL_SENDER.rewrittenFrom) {
+  // The configured address is on a host that no longer sends mail: say so, and
+  // name the prerequisite (the new domain must exist in the provider).
+  console.log('[Email] Sender domain migrated: ' + EMAIL_SENDER.rewrittenFrom + ' -> ' +
+    EMAIL_SENDER.address + ' (verify ' + BRAND.mailDomain + ' in the mail provider)');
+} else if (EMAIL_SENDER.rewriteSkipped) {
+  console.warn('[Email] EMAIL_FROM still uses a retired mail domain (' + EMAIL_SENDER.address +
+    '); ' + EMAIL_SENDER_MIGRATION_ENV + '=false is keeping it. Unset it once ' +
+    BRAND.mailDomain + ' is verified.');
+}
 
 if (_prodConfig.warnings && _prodConfig.warnings.length > 0) {
   // Advisory: a short signing secret still works, so this must not stop the boot.
@@ -1612,6 +1633,20 @@ const withdrawalEmailService = createWithdrawalEmailService({
     const client = getWithdrawalResendClient(environment);
     if (!client) throw new Error('email-not-configured');
     return client.emails.send(payload, sendOptions);
+  },
+  // The completion email carries a "View / Share Receipt" link. Resolution is
+  // idempotent, so a retry re-uses the same token; a failure returns null and the
+  // email is still sent (the link is a convenience, not a delivery dependency).
+  resolveReceipt: async function (input) {
+    const ctx = input || {};
+    if (ctx.environment !== ENV_PRODUCTION) return null;
+    if (String(ctx.status || '').trim().toLowerCase() !== 'completed') return null;
+    const created = await WithdrawalReceipts.createWithdrawalReceipt({
+      admin: supabaseAdmin,
+      withdrawalId: ctx.withdrawalId
+    });
+    if (!created.ok) return null;
+    return { url: created.url, reference: created.reference };
   }
 });
 
@@ -8477,7 +8512,58 @@ app.get('/api/withdraw/history', authMiddleware, async (req, res) => {
   if (await sandboxHandled(req, res, handleSandboxWithdrawHistory)) return;
   const { data, error } = await supabaseAdmin.from('withdrawals').select('*').eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(20);
   if (error) throw error;
-  res.json(data);
+  // `receiptAvailable` is the ONLY signal the dashboard needs to decide whether to
+  // show Share / Copy Receipt. The public token is never part of this response: the
+  // client asks for the link (POST below) only when the customer clicks.
+  const rows = Array.isArray(data) ? data : [];
+  res.set('Cache-Control', 'no-store');
+  res.json(rows.map((row) => Object.assign({}, row, {
+    receiptAvailable: WithdrawalReceipts.isReceiptEligible(row, ENV_PRODUCTION)
+  })));
+});
+
+/**
+ * Create (or fetch) the shareable receipt link for one of the caller's own
+ * withdrawals. Idempotent by construction, so the buttons can be clicked twice.
+ *
+ * Only a COMPLETED withdrawal qualifies: 'approved' is an authorisation, not a
+ * payment, and publishing a receipt for it would contradict our own email.
+ * Scoped to req.user.id, so it can never mint a link for someone else's row.
+ */
+app.post('/api/withdrawals/:id/receipt', authMiddleware, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
+  }
+  const { data, error } = await supabaseAdmin.from('withdrawals')
+    .select('id, user_id, status, amount, created_at')
+    .eq('id', id)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    // Same answer whether the row belongs to someone else or does not exist.
+    return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
+  }
+  if (String(data.status || '').trim().toLowerCase() !== 'completed') {
+    return res.status(409).json({
+      error: 'A receipt is available only after the withdrawal is completed.',
+      code: 'RECEIPT_NOT_AVAILABLE'
+    });
+  }
+  const created = await WithdrawalReceipts.createWithdrawalReceipt({
+    admin: supabaseAdmin,
+    withdrawalId: id
+  });
+  if (!created.ok) {
+    return res.status(created.missing ? 503 : 404).json({
+      error: 'Receipt is not available.',
+      code: 'RECEIPT_UNAVAILABLE',
+      retryable: Boolean(created.missing)
+    });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, url: created.url, reference: created.reference, status: 'completed' });
 });
 
 // ---------- KYC Verification ----------
@@ -13527,6 +13613,52 @@ app.get('/ref/:code', (req, res) => {
   } else {
     res.redirect('/');
   }
+});
+
+// ---------------------------------------------------------------------------
+// PUBLIC WITHDRAWAL RECEIPT  /receipt/<token>
+// ---------------------------------------------------------------------------
+// A completed withdrawal can be shared as a link. The token is the only access
+// key (24 random bytes), the page is rendered by the server from a SAFE
+// projection (amount, currency, status, date, public reference), and it contains
+// no session, no cookie, no client JavaScript and no API call.
+//
+// Registered BEFORE the SPA fallback so the URL always resolves here, including
+// for an unknown token - which answers the SAME page as a revoked one, so a
+// visitor cannot learn whether a token ever existed.
+//
+// DELIBERATELY NOT RATE LIMITED. The token is 192 bits of randomness (it cannot
+// be enumerated), the lookup is one indexed query, and the page reveals nothing
+// beyond the amount and a public reference. A per-IP limit would add no security
+// here while, behind a shared proxy address, it could serve "not available" to a
+// legitimate customer following their own link - a customer-facing failure with
+// no upside.
+app.get('/receipt/:token', async (req, res) => {
+  res.set({
+    // A receipt can be revoked, so it must never be cached by a proxy or browser.
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    // A full URL is never sent to a third party (the token is in the path).
+    'Referrer-Policy': 'no-referrer',
+    // The page needs inline CSS only: no script, no font, no image, no frame.
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+      + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'X-Frame-Options': 'DENY'
+  });
+
+  const token = String(req.params.token || '');
+  let found = { ok: false };
+  try {
+    found = await WithdrawalReceipts.loadWithdrawalReceipt({ admin: supabaseAdmin, token });
+  } catch (error) {
+    found = { ok: false };
+  }
+  if (!found.ok) {
+    // Never log the token or the URL: only the outcome.
+    if (found.missing) console.warn('[receipt] receipt storage unavailable; apply migration 068');
+    return res.status(404).type('html').send(WithdrawalReceipts.renderReceiptNotFoundPage());
+  }
+  return res.status(200).type('html').send(WithdrawalReceipts.renderReceiptPage(found.receipt));
 });
 
 // Media assets must 404 when the file is missing. Without this, a request for an

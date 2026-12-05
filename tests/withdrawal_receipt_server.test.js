@@ -1,0 +1,211 @@
+'use strict';
+
+/**
+ * Shareable withdrawal receipts - HTTP contract against the REAL server.
+ *
+ * Only the network is replaced (tests/helpers/fake-sandbox-email.js, which now
+ * models migration 068's functions with the same semantics). Everything else -
+ * routing, authentication, the receipt API, the public page and the history
+ * projection - is the shipped code.
+ *
+ * What is pinned here:
+ *   - a completed withdrawal can be shared, idempotently;
+ *   - pending / approved / rejected / processing can never obtain a receipt, and
+ *     the refusal happens BEFORE the database function is asked;
+ *   - a receipt belongs to one customer: another account gets a plain 404;
+ *   - the public page renders the safe fields and none of the private ones;
+ *   - unknown, revoked and no-longer-completed tokens all answer the SAME page;
+ *   - the page carries the no-cache / no-index / no-referrer headers, and the route
+ *     is deliberately NOT rate limited (see the comment in server.js: the token is
+ *     192-bit random, so a shared-IP throttle would only hurt real customers).
+ */
+
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert');
+
+const h = require('./helpers/withdrawal-server');
+
+const COMPLETED_ID = 9101;
+const APPROVED_ID = 9102;
+const PENDING_ID = 9103;
+const REJECTED_ID = 9104;
+const PROCESSING_ID = 9105;
+
+// Seeded receipts, so revocation and a status correction can be tested without
+// any admin route (which refuses a row that is not pending).
+const REVOKED_TOKEN = 'R'.repeat(31) + 'v';
+const CORRECTED_TOKEN = 'C'.repeat(31) + 'c';
+
+function scenario() {
+  return {
+    withdrawals: [
+      { id: COMPLETED_ID, user_id: h.BUYER.id, amount: 750.5, address: h.ADDRESS, status: 'completed', created_at: '2026-12-04T10:00:00.000Z' },
+      { id: APPROVED_ID, user_id: h.BUYER.id, amount: 300, address: h.ADDRESS, status: 'approved', created_at: '2026-12-04T11:00:00.000Z' },
+      { id: PENDING_ID, user_id: h.BUYER.id, amount: 200, address: h.ADDRESS, status: 'pending', created_at: '2026-12-04T12:00:00.000Z' },
+      { id: REJECTED_ID, user_id: h.BUYER.id, amount: 100, address: h.ADDRESS, status: 'rejected', created_at: '2026-12-04T13:00:00.000Z' },
+      // A revoked receipt whose withdrawal is still completed.
+      { id: PROCESSING_ID, user_id: h.BUYER.id, amount: 120, address: h.ADDRESS, status: 'completed', created_at: '2026-12-04T14:00:00.000Z' },
+      // A receipt that survived a later correction of the withdrawal status.
+      { id: 9106, user_id: h.BUYER.id, amount: 90, address: h.ADDRESS, status: 'approved', created_at: '2026-12-04T15:00:00.000Z' },
+      // Another customer's completed withdrawal.
+      { id: 9200, user_id: h.ADMIN.id, amount: 999, address: h.ADDRESS, status: 'completed', created_at: '2026-12-04T16:00:00.000Z' }
+    ],
+    withdrawal_receipts: [
+      { id: 1, withdrawal_id: PROCESSING_ID, token: REVOKED_TOKEN, created_at: '2026-12-04T14:05:00.000Z', revoked_at: '2026-12-04T18:00:00.000Z' },
+      { id: 2, withdrawal_id: 9106, token: CORRECTED_TOKEN, created_at: '2026-12-04T15:05:00.000Z', revoked_at: null }
+    ],
+    sandbox_wallets: [{ user_id: h.OWNER.id, balance: 500 }],
+    sandbox_withdrawals: [
+      { id: 7001, user_id: h.OWNER.id, amount: 50, address: h.ADDRESS, status: 'completed', is_simulated: true, created_at: '2026-12-04T09:00:00.000Z' }
+    ]
+  };
+}
+
+let server;
+let shared; // the first receipt created for the completed withdrawal
+
+before(async function () {
+  server = await h.boot({ scenario: scenario() });
+});
+
+after(async function () {
+  if (server) await server.stop();
+});
+
+function rpcCalls(name) {
+  return server.output().split(name).length - 1;
+}
+
+async function createReceipt(id, user) {
+  return h.authFetch(server, user || h.BUYER, '/api/withdrawals/' + id + '/receipt', { method: 'POST' });
+}
+
+describe('creating a receipt', function () {
+  test('a completed withdrawal yields a canonical receipt URL', async function () {
+    const res = await createReceipt(COMPLETED_ID);
+    assert.strictEqual(res.status, 200);
+    shared = await res.json();
+    assert.strictEqual(shared.success, true);
+    assert.strictEqual(shared.status, 'completed');
+    assert.match(shared.url, /^https:\/\/kalderix\.co\/receipt\/[A-Za-z0-9_-]{32}$/);
+    assert.match(shared.reference, /^RCPT-[0-9A-F]{10}$/);
+    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+  });
+
+  test('a repeated request returns the SAME link (idempotent)', async function () {
+    const res = await createReceipt(COMPLETED_ID);
+    const body = await res.json();
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(body.url, shared.url);
+    assert.strictEqual(body.reference, shared.reference);
+  });
+
+  test('pending, approved, rejected and processing are refused before any mint', async function () {
+    const before = rpcCalls('rpc/ensure_withdrawal_receipt');
+    for (const id of [APPROVED_ID, PENDING_ID, REJECTED_ID]) {
+      const res = await createReceipt(id);
+      const body = await res.json();
+      assert.strictEqual(res.status, 409, 'id ' + id);
+      assert.strictEqual(body.code, 'RECEIPT_NOT_AVAILABLE');
+      assert.strictEqual(body.url, undefined);
+    }
+    assert.strictEqual(rpcCalls('rpc/ensure_withdrawal_receipt'), before,
+      'a refused status must not touch the database function');
+  });
+
+  test('a revoked receipt cannot be re-minted through the API', async function () {
+    // 9105 is completed but its receipt was revoked (see the scenario).
+    const res = await createReceipt(PROCESSING_ID);
+    const body = await res.json();
+    assert.strictEqual(res.status, 404);
+    assert.strictEqual(body.code, 'RECEIPT_UNAVAILABLE');
+    assert.strictEqual(body.url, undefined);
+  });
+
+  test('another customer\'s withdrawal answers the same 404 as a missing one', async function () {
+    const foreign = await createReceipt(9200);
+    const missing = await createReceipt(999999);
+    assert.strictEqual(foreign.status, 404);
+    assert.strictEqual(missing.status, 404);
+    assert.deepStrictEqual(await foreign.json(), await missing.json());
+  });
+
+  test('an unauthenticated request is rejected', async function () {
+    const res = await fetch(server.base + '/api/withdrawals/' + COMPLETED_ID + '/receipt', { method: 'POST' });
+    assert.strictEqual(res.status, 401);
+  });
+
+  test('a sandbox account cannot reach a production withdrawal', async function () {
+    // The sandbox keeps its own table; the production route must not read it, and
+    // a simulated payout must never produce a public receipt.
+    const res = await createReceipt(7001, h.OWNER);
+    assert.strictEqual(res.status, 404);
+  });
+});
+
+describe('the public receipt page', function () {
+  test('renders the amount, status and reference with hardened headers', async function () {
+    const path = new URL(shared.url).pathname;
+    const res = await fetch(server.base + path);
+    const html = await res.text();
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.strictEqual(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.strictEqual(res.headers.get('referrer-policy'), 'no-referrer');
+    assert.strictEqual(res.headers.get('x-frame-options'), 'DENY');
+    assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
+
+    assert.match(html, /750\.50/);
+    assert.match(html, /USDT/);
+    assert.match(html, /Completed/);
+    assert.ok(html.includes(shared.reference));
+    assert.match(html, /confirms the recorded status/i);
+    assert.match(html, /04 Dec 2026, 10:00 UTC/);
+  });
+
+  test('discloses nothing about the customer or the wallet', async function () {
+    const res = await fetch(server.base + new URL(shared.url).pathname);
+    const html = await res.text();
+    ['customer@example.test', 'Production Customer', h.ADDRESS, String(COMPLETED_ID), String(h.BUYER.id)]
+      .forEach(function (needle) {
+        assert.ok(!html.includes(needle), 'leaked: ' + needle);
+      });
+  });
+
+  test('an unknown token, a revoked token and a corrected withdrawal look identical', async function () {
+    const unknown = await fetch(server.base + '/receipt/' + 'Z'.repeat(32));
+    const revoked = await fetch(server.base + '/receipt/' + REVOKED_TOKEN);
+    const corrected = await fetch(server.base + '/receipt/' + CORRECTED_TOKEN);
+    assert.strictEqual(unknown.status, 404);
+    assert.strictEqual(revoked.status, 404);
+    assert.strictEqual(corrected.status, 404);
+    const a = await unknown.text();
+    assert.strictEqual(await revoked.text(), a);
+    assert.strictEqual(await corrected.text(), a);
+    assert.ok(!/revoked|expired|deleted/i.test(a.replace(/<[^>]+>/g, ' ')));
+  });
+
+  test('a malformed token answers 404 rather than an error page', async function () {
+    for (const token of ['short', 'A'.repeat(200), 'A'.repeat(30) + '%20', 'x'.repeat(64)]) {
+      const res = await fetch(server.base + '/receipt/' + token);
+      assert.strictEqual(res.status, 404, 'token ' + token);
+      assert.match(await res.text(), /Receipt not available/);
+    }
+  });
+});
+
+describe('the history projection', function () {
+  test('only completed rows advertise a receipt', async function () {
+    const res = await h.authFetch(server, h.BUYER, '/api/withdraw/history');
+    const rows = await res.json();
+    const byId = {};
+    rows.forEach(function (row) { byId[row.id] = row.receiptAvailable; });
+    assert.strictEqual(byId[COMPLETED_ID], true);
+    assert.strictEqual(byId[APPROVED_ID], false);
+    assert.strictEqual(byId[PENDING_ID], false);
+    assert.strictEqual(byId[REJECTED_ID], false);
+    assert.strictEqual(rows.some(function (row) { return 'token' in row; }), false,
+      'the token must never be part of the list response');
+  });
+});

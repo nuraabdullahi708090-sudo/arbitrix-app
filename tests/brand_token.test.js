@@ -84,15 +84,18 @@ test('1. BRAND carries the whole identity and reports its own state truthfully',
   assert.strictEqual(page.BRAND.accent, BRAND.accent, 'page and server accents agree');
 });
 
-test('2. the legal operator and the mail domain never follow the brand', () => {
+test('2. the legal operator never follows the brand; the sender domain does', () => {
   // A trading name is not a new legal entity: the KVK registration is the trust
-  // asset and the mail domain carries the verified SPF/DKIM records.
+  // asset and never moves. The SENDER domain follows the public domain, so the
+  // From header matches the site the customer used (SPF/DKIM verified first).
   assert.strictEqual(BRAND.legalName, 'Arbitrix Trading');
   assert.strictEqual(BRAND.kvk, '72923513');
-  assert.strictEqual(BRAND.mailDomain, 'arbitrix.ai');
-  assert.match(emailSender(), /^.+ <noreply@arbitrix\.ai>$/);
+  assert.strictEqual(BRAND.mailDomain, 'kalderix.co');
+  assert.match(emailSender(), /^.+ <noreply@kalderix\.co>$/);
   assert.strictEqual(emailSender().split('<')[0].trim(), BRAND.name,
-    'the display name follows the brand, the address does not');
+    'the display name follows the brand');
+  // The legacy hosts stay recognised so an old EMAIL_FROM is migrated, not kept.
+  assert.ok(BRAND.legacyDomains.includes('arbitrix.pro'));
 });
 
 test('3. renaming is ONE line, and every localized string follows', () => {

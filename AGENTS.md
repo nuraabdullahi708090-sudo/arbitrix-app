@@ -12967,3 +12967,69 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   the pushed sha, Render redeployed. Verified live: `/admin/translate` answers 200 with
   `Kalderix — Translation Panel`, `X-Robots-Tag: noindex`, `Cache-Control: no-store`, and both
   admin endpoints answer 401 without a session. No new production configuration was added.
+
+
+## PR #253 MERGED + DEPLOYED - sandbox dashboard parity, widget colour, withdrawal completion/refund recovery (2026-12-05)
+- Merge commit 523e93f40a43faaa781804cf78c5bdd63d5ea61e ("Merge pull request #253
+  from nuraabdullahi708090-sudo/fix/sandbox-dashboard-and-withdrawal-completion"),
+  head 397742b, base 0593f1e. Merged on explicit owner instruction ("merge") with the
+  head SHA pinned (`--match-head-commit`), merge commit (no squash/rebase). Main CI on
+  523e93f: success. Render auto-deployed.
+- The served https://arbitrix.pro/ is BYTE-IDENTICAL to the merged public/index.html
+  AFTER the intentional `{{CANONICAL_ORIGIN}}` -> https://kalderix.co substitution
+  (cmp of the rendered file = identical; raw sizes differ by 2 bytes for that token
+  only). Live markers: "Rendered in EVERY" (sandbox dashboard parity) and
+  `--kx-success: #2EBD85` (the shared production green). /api/health 200; /, /partners,
+  /how-it-works, /reset-password.html, /operating-license all 200.
+- WHAT SHIPPED: (1) terminal withdrawal emails (approved/completed/rejected) with
+  durable claim keys + retry, refund error checking and honest approval wording;
+  (2) the marketing sandbox dashboard shows the same top-level Deposit/Withdraw
+  buttons, bot pill and state-sync loop as production (state only - no wallet sync,
+  no trade, no write); (3) the sandbox trading widget uses the production green
+  token instead of blue.
+- **REJECTION IS FAIL-CLOSED UNTIL MIGRATION 067 IS APPLIED.** The production reject
+  route now calls public.reject_withdrawal_safe; with the function absent PostgREST
+  answers PGRST202 and the route returns 503 REFUND_ENGINE_UNAVAILABLE without
+  changing anything. Admins therefore cannot reject a production withdrawal until
+  `supabase/migrations/067_withdrawal_reject_refund.sql` is applied. Approval,
+  deposits, withdrawals at request time, the emails and the sandbox are unaffected.
+- Migration order: 066_withdrawal_email_log (if not applied - without it the email
+  still sends but has no durable retry) then 067, then nothing else; no worker, no
+  env var. Verify with:
+    SELECT to_regclass('public.withdrawal_email_log') IS NOT NULL;
+    SELECT to_regprocedure('public.reject_withdrawal_safe(bigint)') IS NOT NULL;
+- 067 was validated with the real PostgreSQL 16 grammar (pg-query-emscripten) but was
+  NOT executed against any database in this environment (no psql, no Docker daemon,
+  no DB credential), so a staging apply + smoke test precedes production.
+- Design + audit queries: docs/withdrawal-refund-recovery.md. Tests:
+  tests/withdrawal_refund_recovery.test.js (15, 11 fail on the pre-067 server) and
+  tests/withdrawal_completion_email.test.js (29). npm test = 5069 / 5066 pass / 0 fail
+  / 3 pre-existing skips.
+- This note is intentionally LEFT UNCOMMITTED so recording it does not trigger a
+  second Render rebuild.
+
+
+## Shareable withdrawal receipts (2026-12, PR #255 merged into #254's branch)
+- A COMPLETED withdrawal can be shared as `https://kalderix.co/receipt/<token>`; the
+  completion email links to it and the withdrawal modal offers Share / Copy for completed
+  rows only (`receiptAvailable` from `/api/withdraw/history`).
+- ELIGIBILITY IS `completed` ONLY, enforced in `ensure_withdrawal_receipt()` (migration 068)
+  as well as the route. Production's admin action writes `approved` (an authorisation, not a
+  payment), so NO production receipt can be minted until a real completion state exists; the
+  sandbox's simulated `completed` is deliberately excluded. Do not "fix" this by accepting
+  `approved` - the page would then contradict our own email.
+- Minting is `POST /api/withdrawals/:id/receipt` only: mail scanners pre-fetch links, so a GET
+  that created a token would let them mint receipts. The email resolves the link server-side
+  through the same idempotent function (UNIQUE `withdrawal_id`, existing token returned).
+- A revoked receipt is NEVER reissued (`createWithdrawalReceipt` refuses it): reissuing would
+  put a dead link in an email or on a clipboard. Revocation is a deliberate correction.
+- The public page is server-rendered (no script, no cookie, no API), `no-store`/`noindex`/
+  `no-referrer`/`DENY`/`default-src 'none'`, and answers the SAME page for unknown, revoked
+  and no-longer-completed tokens. It is deliberately NOT rate limited: the token is 192-bit
+  random and a shared-IP cap could only fail a real customer.
+- Deployment: apply `supabase/migrations/068_withdrawal_receipts.sql` (safe before or after
+  the code - without it the page is "not available" and the email has no button), and the
+  transactional sender must be on a domain verified in Resend (see `EMAIL_FROM` /
+  `EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION`).
+- This work landed on the `fix/email-sender-and-green-equity-chart` branch because the
+  completion-email templates it extends only exist there (PR #254, base `main`).
