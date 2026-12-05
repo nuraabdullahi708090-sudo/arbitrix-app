@@ -521,11 +521,16 @@ function createWithdrawalEmailService(options) {
             withdrawalId: withdrawalId
         });
 
+        let attempts = 1;
         if (!claimResult.claimed) {
-            safeLog('log', 'withdrawal_email_duplicate', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId
-            });
-            return { sent: false, reason: 'duplicate' };
+            const queued = await takeQueuedForDelivery(eventKey);
+            if (!queued) {
+                safeLog('log', 'withdrawal_email_duplicate', {
+                    environment: environment, userId: userId, withdrawalId: withdrawalId
+                });
+                return { sent: false, reason: 'duplicate' };
+            }
+            attempts = queued.attempts;
         }
 
         return attemptDelivery({
@@ -533,7 +538,7 @@ function createWithdrawalEmailService(options) {
             userId: userId,
             environment: environment,
             withdrawalId: withdrawalId,
-            attempts: 1,
+            attempts: attempts,
             kind: KIND_REQUEST,
             withdrawal: withdrawal
         });
@@ -579,11 +584,18 @@ function createWithdrawalEmailService(options) {
             withdrawalId: withdrawalId
         });
 
+        let attempts = 1;
         if (!claimResult.claimed) {
-            safeLog('log', 'withdrawal_email_duplicate', {
-                environment: environment, userId: userId, withdrawalId: withdrawalId, kind: outcome
-            });
-            return { sent: false, reason: 'duplicate' };
+            // The rejection RPC queues this claim inside the refund transaction;
+            // take it now so the customer is not waiting for the next sweep.
+            const queued = await takeQueuedForDelivery(eventKey);
+            if (!queued) {
+                safeLog('log', 'withdrawal_email_duplicate', {
+                    environment: environment, userId: userId, withdrawalId: withdrawalId, kind: outcome
+                });
+                return { sent: false, reason: 'duplicate' };
+            }
+            attempts = queued.attempts;
         }
 
         // A caller that already holds the fresh row may pass it; anything
@@ -595,10 +607,46 @@ function createWithdrawalEmailService(options) {
             userId: userId,
             environment: environment,
             withdrawalId: withdrawalId,
-            attempts: 1,
+            attempts: attempts,
             kind: outcome,
             withdrawal: withdrawal
         });
+    }
+
+    /**
+     * Claim a row that ANOTHER writer already queued (the rejection RPC inserts
+     * the claim inside the refund transaction) so the message goes out now
+     * instead of waiting for the next sweep.
+     *
+     * Returns null when there is nothing to send: the row is terminal, its retry
+     * budget is spent, it is still inside its backoff window, or another process
+     * claimed it first. That is what keeps a retried admin action from sending a
+     * second email or bypassing a backoff.
+     *
+     * @param {string} eventKey
+     * @returns {Promise<{attempts:number}|null>}
+     */
+    async function takeQueuedForDelivery(eventKey) {
+        if (!storeReady()) return null;
+        try {
+            const { data, error } = await admin.from(table).select('*').eq('event_key', eventKey).single();
+            if (error || !data) return null;
+            if (data.status === 'sent' || data.status === 'skipped') return null;
+            if ((Number(data.attempts) || 0) >= maxAttempts) return null;
+
+            const nowMs = now().getTime();
+            const failedDue = data.status === 'failed'
+                && (!data.next_attempt_at || new Date(data.next_attempt_at).getTime() <= nowMs);
+            const abandoned = data.status === 'claimed'
+                && data.updated_at
+                && new Date(data.updated_at).getTime() <= (nowMs - claimLeaseMs);
+            if (!failedDue && !abandoned) return null;
+
+            const attempts = await claimForRetry(data);
+            return attempts === null ? null : { attempts: attempts };
+        } catch (e) {
+            return null;
+        }
     }
 
     /**
@@ -758,6 +806,7 @@ function createWithdrawalEmailService(options) {
         stopRetryLoop: stopRetryLoop,
         _internals: {
             claimInitial: claimInitial,
+            takeQueuedForDelivery: takeQueuedForDelivery,
             claimForRetry: claimForRetry,
             attemptDelivery: attemptDelivery,
             safeErrorReason: safeErrorReason,

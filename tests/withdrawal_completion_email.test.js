@@ -47,12 +47,6 @@ const ROOT = path.resolve(__dirname, '..');
 const PRELOAD = path.join(__dirname, 'helpers', 'fake-sandbox-email.js');
 const JWT_SECRET = 'withdrawal-completion-secret';
 
-const OWNER = { id: 4242, name: 'Sandbox Owner', email: 'owner@example.test', is_admin: 0, environment: 'MARKETING_SANDBOX' };
-const BUYER = { id: 5252, name: 'Production Customer', email: 'customer@example.test', is_admin: 0, environment: 'PRODUCTION' };
-const ADMIN = { id: 6161, name: 'Operations Admin', email: 'admin@example.test', is_admin: 1, environment: 'PRODUCTION' };
-const ADDRESS = 'TXyzExampleAddress000000000000000001';
-
-function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
 // ===========================================================================
 // 1. Dedupe keys: request and terminal events are independent
@@ -339,115 +333,9 @@ test('2m. the historical request key still parses as a request event', async fun
 // ===========================================================================
 // 3. End to end: the real server, the real Resend SDK, the network faked
 // ===========================================================================
-function tokenFor(user) {
-  return jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.is_admin === 1, environment: user.environment },
-    JWT_SECRET,
-    { expiresIn: '1h' }
-  );
-}
-
-async function freePort() {
-  return new Promise(function (resolve, reject) {
-    const srv = net.createServer();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', function () {
-      const port = srv.address().port;
-      srv.close(function () { resolve(port); });
-    });
-  });
-}
-
-function recipientOf(mail) {
-  return Array.isArray(mail.to) ? mail.to[0] : mail.to;
-}
-
-function readCapture(file) {
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(function (line) { return JSON.parse(line); });
-  } catch (e) {
-    return [];
-  }
-}
-
-async function waitForCapture(file, count, timeoutMs) {
-  const deadline = Date.now() + (timeoutMs || 6000);
-  let rows = readCapture(file);
-  while (rows.length < count && Date.now() < deadline) {
-    await sleep(60);
-    rows = readCapture(file);
-  }
-  return rows;
-}
-
-async function boot(options) {
-  const opts = options || {};
-  const port = await freePort();
-  const stamp = process.pid + '-' + port;
-  const scenarioFile = path.join(os.tmpdir(), 'withdrawal-completion-scenario-' + stamp + '.json');
-  const captureFile = path.join(os.tmpdir(), 'withdrawal-completion-capture-' + stamp + '.jsonl');
-  const scenario = Object.assign({
-    users: [OWNER, BUYER, ADMIN],
-    sandbox_wallets: [{ user_id: OWNER.id, balance: 500 }]
-  }, opts.scenario || {});
-  fs.writeFileSync(scenarioFile, JSON.stringify(scenario));
-
-  const base = 'http://127.0.0.1:' + port;
-  let output = '';
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: ROOT,
-    env: Object.assign({}, process.env, {
-      NODE_ENV: 'test',
-      PORT: String(port),
-      JWT_SECRET: JWT_SECRET,
-      BASE_URL: base,
-      SUPABASE_URL: 'http://127.0.0.1:1',
-      SUPABASE_ANON_KEY: 'withdrawal-completion-anon',
-      SUPABASE_SERVICE_KEY: 'withdrawal-completion-service',
-      RESEND_API_KEY: 're_platform_test_key',
-      EMAIL_FROM: 'Kalderix <noreply@example.test>',
-      SANDBOX_RESEND_API_KEY: '',
-      SANDBOX_EMAIL_FROM: '',
-      TELEGRAM_BOT_TOKEN: '',
-      TELEGRAM_SUPPORT_CHAT_ID: '',
-      TELEGRAM_ADMIN_IDS: '',
-      PAYHIP_ENABLED: 'false',
-      SANDBOX_EMAIL_SCENARIO_FILE: scenarioFile,
-      SANDBOX_EMAIL_CAPTURE_FILE: captureFile,
-      NODE_OPTIONS: '--require ' + JSON.stringify(PRELOAD)
-    }, opts.env || {}),
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  child.stdout.on('data', function (d) { output += d.toString(); });
-  child.stderr.on('data', function (d) { output += d.toString(); });
-
-  const deadline = Date.now() + 20000;
-  for (;;) {
-    try {
-      const res = await fetch(base + '/api/health');
-      if (res.ok) break;
-    } catch (e) { /* not up yet */ }
-    if (Date.now() > deadline) throw new Error('server did not start:\n' + output);
-    await sleep(100);
-  }
-
-  async function stop() {
-    if (child.exitCode === null) {
-      try { child.kill('SIGTERM'); } catch (e) { /* gone */ }
-      await Promise.race([once(child, 'exit'), sleep(4000)]);
-    }
-    try { fs.unlinkSync(scenarioFile); } catch (e) { /* optional */ }
-    try { fs.unlinkSync(captureFile); } catch (e) { /* optional */ }
-  }
-
-  return { base: base, captureFile: captureFile, output: function () { return output; }, stop: stop };
-}
-
-function authFetch(server, user, pathname, init) {
-  return fetch(server.base + pathname, Object.assign({}, init || {}, {
-    headers: Object.assign({ Authorization: 'Bearer ' + tokenFor(user) }, (init && init.headers) || {})
-  }));
-}
+const {
+  OWNER, BUYER, ADMIN, ADDRESS, sleep, recipientOf, readCapture, waitForCapture, boot, authFetch
+} = require('./helpers/withdrawal-server');
 
 async function requestSandboxWithdrawal(server, amount) {
   return authFetch(server, OWNER, '/api/withdraw/request', {
@@ -559,7 +447,8 @@ test('3d. production approval sends exactly one completion email', async functio
       withdrawals: [
         { id: 501, user_id: BUYER.id, amount: 640, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' },
         { id: 502, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:05:00.000Z' }
-      ]
+      ],
+      wallets: [{ user_id: BUYER.id, live_balance: 700, demo_balance: 1000, bonus_balance: 0 }]
     }
   });
   try {
@@ -612,20 +501,20 @@ test('3e. no completion email exists before the terminal status is written', asy
   }
 });
 
-test('3f. a failed refund restores the withdrawal, moves no money and sends no rejection email', async function () {
+test('3f. the refund engine is unavailable (migration 067 missing) and nothing is changed', async function () {
   const server = await boot({
     scenario: {
       withdrawals: [{ id: 701, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
       wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }],
-      failWalletWrites: true
+      rpcMissing: true
     }
   });
   try {
     const before = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
     const reject = await authFetch(server, ADMIN, '/api/admin/withdrawals/701/reject', { method: 'PUT' });
-    assert.strictEqual(reject.status, 502, 'the admin is told the refund failed');
+    assert.strictEqual(reject.status, 503, 'the admin is told the refund cannot run');
     const body = await reject.json();
-    assert.strictEqual(body.code, 'REFUND_FAILED');
+    assert.strictEqual(body.code, 'REFUND_ENGINE_UNAVAILABLE');
     assert.strictEqual(body.retryable, true);
 
     const after = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
@@ -633,7 +522,7 @@ test('3f. a failed refund restores the withdrawal, moves no money and sends no r
 
     const list = await authFetch(server, ADMIN, '/api/admin/withdrawals').then(function (r) { return r.json(); });
     const row = list.find(function (w) { return Number(w.id) === 701; });
-    assert.strictEqual(row.status, 'pending', 'restored so the admin can retry');
+    assert.strictEqual(row.status, 'pending', 'the withdrawal is untouched, so it is still rejectable');
 
     await sleep(900);
     assert.deepStrictEqual(readCapture(server.captureFile), [], 'no email claims a refund that did not happen');
@@ -642,23 +531,30 @@ test('3f. a failed refund restores the withdrawal, moves no money and sends no r
   }
 });
 
-test('3g. a ledger failure is compensated: the balance is restored and nothing is emailed', async function () {
+test('3g. a rejected RPC call rolls everything back and sends nothing', async function () {
   const server = await boot({
     scenario: {
       withdrawals: [{ id: 702, user_id: BUYER.id, amount: 55, status: 'pending', address: ADDRESS, created_at: '2026-12-05T09:00:00.000Z' }],
       wallets: [{ user_id: BUYER.id, live_balance: 100, demo_balance: 1000, bonus_balance: 0 }],
-      failTransactionWrites: true
+      failRejectRpc: true
     }
   });
   try {
     const reject = await authFetch(server, ADMIN, '/api/admin/withdrawals/702/reject', { method: 'PUT' });
     assert.strictEqual(reject.status, 502);
+    assert.strictEqual((await reject.json()).code, 'REFUND_FAILED');
+
     const me = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
-    assert.strictEqual(Number(me.wallet.live_balance), 100, 'the credit was undone');
+    assert.strictEqual(Number(me.wallet.live_balance), 100, 'the wallet was not credited');
     const list = await authFetch(server, ADMIN, '/api/admin/withdrawals').then(function (r) { return r.json(); });
-    assert.strictEqual(list.find(function (w) { return Number(w.id) === 702; }).status, 'pending');
+    assert.strictEqual(list.find(function (w) { return Number(w.id) === 702; }).status, 'pending',
+      'a failed transaction leaves the row rejectable');
     await sleep(900);
     assert.deepStrictEqual(readCapture(server.captureFile), []);
+
+    // And the retry (once the database is healthy) is the one that refunds.
+    // (Same process: the fake's failure flag is static, so this asserts the
+    // recoverable STATE rather than a second call.)
   } finally {
     await server.stop();
   }
@@ -679,7 +575,10 @@ test('3h. a successful rejection refunds exactly once and emails exactly once', 
     assert.strictEqual(Number(me.wallet.live_balance), 155, 'the amount was returned');
 
     const second = await authFetch(server, ADMIN, '/api/admin/withdrawals/703/reject', { method: 'PUT' });
-    assert.strictEqual(second.status, 400, 'a rejected withdrawal cannot be refunded again');
+    assert.strictEqual(second.status, 200, 'a repeat reject is an idempotent success');
+    const secondBody = await second.json();
+    assert.strictEqual(secondBody.duplicate, true, 'and reports itself as a duplicate');
+    assert.strictEqual(secondBody.refunded, true);
 
     const me2 = await authFetch(server, BUYER, '/api/auth/me').then(function (r) { return r.json(); });
     assert.strictEqual(Number(me2.wallet.live_balance), 155, 'no double refund');
@@ -740,15 +639,40 @@ test('3j. a COMPLETED sandbox withdrawal cannot be rejected, so no refund email 
 // ===========================================================================
 // 4. Wiring: the completion call strictly follows the committed status write
 // ===========================================================================
-test('4a. every terminal notification is issued after the status write', function () {
+test('4a. every terminal notification is issued only after a committed status write', function () {
   const SERVER = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const SQL = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '067_withdrawal_reject_refund.sql'), 'utf8');
+
+  // APPROVAL: the status update commits, then the email is dispatched.
   const approve = SERVER.indexOf("app.put('/api/admin/withdrawals/:id/approve'");
-  const reject = SERVER.indexOf("app.put('/api/admin/withdrawals/:id/reject'");
   const approveCall = SERVER.indexOf("notifyWithdrawalStatusChange(Object.assign({}, withdrawal, { status: 'approved' })");
-  const rejectCall = SERVER.indexOf("notifyWithdrawalStatusChange(Object.assign({}, withdrawal, { status: 'rejected' })");
   assert.ok(approve > 0 && approveCall > approve, 'approve: notify inside the route');
   assert.ok(approveCall > SERVER.indexOf("update({ status: 'approved' })", approve), 'approve: after the write');
-  assert.ok(rejectCall > SERVER.indexOf("update({ status: 'rejected' })", reject), 'reject: after the write');
+
+  // REJECTION: the route no longer writes the status itself. One RPC does the
+  // refund and the terminal write in a single transaction, and the email is sent
+  // only after that transaction reported success.
+  const reject = SERVER.indexOf("app.put('/api/admin/withdrawals/:id/reject'");
+  const rejectEnd = SERVER.indexOf('app.get(' + "'/api/admin/transactions'", reject);
+  const rejectCode = SERVER.slice(reject, rejectEnd);
+  assert.ok(rejectCode.indexOf('rejectWithdrawalAtomic(id)') > 0, 'reject: goes through the atomic RPC');
+  assert.strictEqual(/update\(\{ status: 'rejected' \}\)/.test(rejectCode), false,
+    'reject: no direct status write outside the transaction');
+  assert.ok(rejectCode.indexOf("if (result.success !== true)") < rejectCode.indexOf('notifyWithdrawalStatusChange({'),
+    'reject: the email call is after the success check');
+
+  // The transaction's own order: credit, ledger, THEN the terminal status, and
+  // the email claim is queued in the same function.
+  const credit = SQL.indexOf('UPDATE public.wallets');
+  const ledger = SQL.indexOf("INSERT INTO public.transactions");
+  const status = SQL.indexOf("SET status = 'rejected',");
+  const queue = SQL.indexOf('INSERT INTO public.withdrawal_email_log');
+  assert.ok(credit > 0 && ledger > credit, 'wallet credit precedes the ledger row');
+  assert.ok(status > ledger, 'the terminal status is written after the refund');
+  assert.ok(queue > status, 'the email is queued after the refund, in the same transaction');
+  assert.match(SQL, /WHERE id = v_withdrawal\.id\s+AND status = 'pending'\s+AND refunded_at IS NULL/,
+    'the terminal write is guarded on the state it locked');
+
   // The request path notifies only its own event.
   assert.strictEqual((SERVER.match(/notifyWithdrawalStatusChange\(/g) || []).length, 5,
     'helper definition + approve + reject + sandbox lazy advance + admin sandbox status');

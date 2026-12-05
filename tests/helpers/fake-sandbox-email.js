@@ -18,6 +18,13 @@
  *     failWalletWrites: true,           // every wallets PATCH answers 500
  *     failTransactionWrites: true,      // every transactions POST answers 500
  *     emailLogTable: 'present' | 'missing',
+ *     rpcMissing: true,                 // reject_withdrawal_safe does not exist
+ *     failRejectRpc: true,              // the reject RPC answers 500 (rollback)
+ *     crashAfterStep: 'wallet' | 'ledger' | 'status' | 'enqueue'
+ *                                       // simulate a process death inside the
+ *                                       // reject RPC transaction: the state is
+ *                                       // rolled back exactly like PostgreSQL
+ *                                       // would and the caller sees a 500
  *     backdateWithdrawalsSeconds: 90    // fixture: age new rows so the lazy
  *                                       // sandbox lifecycle advances at once
  *   }
@@ -56,6 +63,9 @@ const db = {
 // (pending -> processing -> completed) advances on the next read without a wait.
 const backdateWithdrawalsSeconds = Math.max(0, Number(seed.backdateWithdrawalsSeconds) || 0);
 const resendMode = seed.resend === 'fail' ? 'fail' : 'ok';
+// The crash is one-shot: it models a process that died mid-transaction and was
+// restarted, so the NEXT call runs normally against the rolled-back state.
+let crashStep = typeof seed.crashAfterStep === 'string' ? seed.crashAfterStep : null;
 const emailLogTable = seed.emailLogTable === 'missing' ? 'missing' : 'present';
 let nextWithdrawalId = db.sandbox_withdrawals.reduce(function (max, row) {
   return Math.max(max, Number(row.id) || 0);
@@ -197,6 +207,123 @@ function capture(init) {
   }) + '\n');
 }
 
+function snapshotDb() {
+  return JSON.parse(JSON.stringify(db));
+}
+
+/** Restore every table in place, the way a rolled-back transaction would. */
+function restoreDb(snapshot) {
+  Object.keys(db).forEach(function (key) {
+    if (!Array.isArray(db[key]) || !Array.isArray(snapshot[key])) return;
+    db[key].length = 0;
+    snapshot[key].forEach(function (row) { db[key].push(row); });
+  });
+}
+
+/** The reject RPC (migration 067), modelled with real rollback semantics. */
+function rejectWithdrawalSafe(init) {
+  const body = parseBody(init) || {};
+  const id = Number(body.p_withdrawal_id);
+
+  if (seed.rpcMissing === true) {
+    // PostgREST's answer for a function that is not in the schema cache.
+    return json(404, {
+      code: 'PGRST202',
+      message: 'Could not find the public.reject_withdrawal_safe(p_withdrawal_id) function in the schema cache'
+    });
+  }
+  if (seed.failRejectRpc === true) {
+    return json(500, { code: '08006', message: 'connection terminated unexpectedly' });
+  }
+
+  const snapshot = snapshotDb();
+  try {
+    if (!(id > 0)) return json(200, { success: false, reason: 'invalid-id' });
+
+    const row = db.withdrawals.find(function (entry) { return Number(entry.id) === id; });
+    if (!row) return json(200, { success: false, reason: 'not-found' });
+
+    if (row.status === 'rejected') {
+      if (row.refunded_at) {
+        return json(200, {
+          success: true, duplicate: true, withdrawal_id: id, user_id: row.user_id,
+          amount: row.amount, status: 'rejected',
+          address: row.address, created_at: row.created_at, balance: null
+        });
+      }
+      return json(200, { success: false, reason: 'refund-state-unknown', withdrawal_id: id, status: 'rejected' });
+    }
+    if (row.status !== 'pending') {
+      return json(200, { success: false, reason: 'not-pending', withdrawal_id: id, status: row.status });
+    }
+
+    const amount = Number(row.amount);
+    if (!(amount > 0)) return json(200, { success: false, reason: 'invalid-amount', withdrawal_id: id });
+
+    const wallet = db.wallets.find(function (entry) { return Number(entry.user_id) === Number(row.user_id); });
+    if (!wallet) return json(200, { success: false, reason: 'wallet-missing', withdrawal_id: id });
+
+    // 1. wallet credit
+    wallet.live_balance = Math.round((Number(wallet.live_balance) + amount) * 100) / 100;
+    if (crashStep === 'wallet') { crashStep = null; throw Object.assign(new Error('crash'), { __crash: true }); }
+
+    // 2. ledger row
+    const tx = {
+      id: nextRowId++,
+      user_id: row.user_id,
+      type: 'Withdraw Rejected',
+      amount: amount,
+      detail: 'Rejected withdrawal refund',
+      created_at: new Date().toISOString()
+    };
+    db.transactions.push(tx);
+    if (crashStep === 'ledger') { crashStep = null; throw Object.assign(new Error('crash'), { __crash: true }); }
+
+    // 3. terminal status + refund marker
+    row.status = 'rejected';
+    row.refunded_at = new Date().toISOString();
+    row.refund_transaction_id = tx.id;
+    if (crashStep === 'status') { crashStep = null; throw Object.assign(new Error('crash'), { __crash: true }); }
+
+    // 4. queue the rejection email in the same transaction
+    if (emailLogTable !== 'missing') {
+      const key = 'withdrawal:' + id + ':rejected';
+      if (!db.withdrawal_email_log.some(function (entry) { return entry.event_key === key; })) {
+        const stamp = new Date(Date.now() - 1000).toISOString();
+        db.withdrawal_email_log.push({
+          id: nextRowId++,
+          event_key: key,
+          user_id: row.user_id,
+          environment: 'PRODUCTION',
+          withdrawal_id: id,
+          status: 'failed',
+          reason: 'enqueued',
+          attempts: 0,
+          last_attempt_at: stamp,
+          next_attempt_at: stamp,
+          created_at: stamp,
+          updated_at: stamp
+        });
+      }
+    }
+    if (crashStep === 'enqueue') { crashStep = null; throw Object.assign(new Error('crash'), { __crash: true }); }
+
+    return json(200, {
+      success: true, duplicate: false, withdrawal_id: id, user_id: row.user_id,
+      amount: amount, status: 'rejected',
+      address: row.address, created_at: row.created_at,
+      balance: wallet.live_balance, transaction_id: tx.id
+    });
+  } catch (error) {
+    if (error && error.__crash) {
+      // A process death mid-transaction: PostgreSQL discards every write.
+      restoreDb(snapshot);
+      return json(500, { code: '08006', message: 'connection terminated unexpectedly' });
+    }
+    throw error;
+  }
+}
+
 globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
   const url = typeof input === 'string' ? input : (input && input.url) || String(input);
   const parsed = new URL(url);
@@ -243,6 +370,10 @@ globalThis.fetch = async function fakeSandboxEmailFetch(input, init) {
     };
     db.sandbox_withdrawals.push(row);
     return json(200, { success: true, id: row.id, amount: row.amount, status: 'pending', new_balance: wallet.balance });
+  }
+
+  if (table === 'rpc/reject_withdrawal_safe') {
+    return rejectWithdrawalSafe(init);
   }
 
   if (table === 'users') {

@@ -334,7 +334,7 @@ test('the rebrand adds no migration (its only DDL predates the audit)', () => {
   // Vietnamese (063 covered only the Telegram table), also a separate change.
   // 066 adds the withdrawal-email claim table (ids and status codes only), also a
   // separate, approved change with its own pins.
-  assert.equal(migrations.length, 65, 'migration count changed - was a file added?');
+  assert.equal(migrations.length, 66, 'migration count changed - was a file added?');
   const rebrandNamed = migrations.filter((m) => /rebrand|kalderix/i.test(m));
   assert.deepEqual(rebrandNamed, ['051_rebrand_subscription_detail.sql']);
   // and the pre-existing one rewrites a DISPLAY string, not a balance rule
