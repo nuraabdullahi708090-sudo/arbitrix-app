@@ -1706,6 +1706,22 @@
         .support-human-action{display:block;width:100%;margin-top:8px;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--gold);background:var(--gold-dim);color:var(--gold);font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;text-align:center;overflow-wrap:anywhere;}
         .support-human-action:hover{background:var(--gold);color:var(--on-brand);}
         .support-human-action:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+        /* -------- Support widget: Kalderix green, scoped to the widget --------
+           The launcher was painted with the brand accent (--brand) and the panel
+           with the legacy --gold alias, which also resolves to the accent, so the
+           floating support button read as a second primary action and clashed
+           with the green support/messenger surfaces. These rules restyle ONLY the
+           support widget with the success tokens; no global token is changed and
+           no other surface is affected. Ink on the green fill is the same
+           #04140D the in-app messenger uses. */
+        .support-toggle-btn{background:linear-gradient(145deg,#17D78D,#0ECB81);box-shadow:0 8px 32px rgba(14,203,129,0.38);color:#04140D;}
+        .support-toggle-btn:hover{box-shadow:0 10px 38px rgba(14,203,129,0.52);}
+        .support-panel .send-btn{background:var(--kx-success);color:#04140D;}
+        .support-panel .send-btn:hover{filter:brightness(1.06);}
+        .support-panel .chat-message.user .msg-bubble{background:var(--kx-success);color:#04140D;}
+        .support-panel .support-panel-footer input:focus{border-color:var(--kx-success-border);}
+        .support-panel .support-human-action{border-color:var(--kx-success-border);background:var(--kx-success-weak);color:var(--kx-success-text);}
+        .support-panel .support-human-action:hover{background:var(--kx-success);color:#04140D;}
         .copy-btn{transition:all 0.2s;}
         .copy-btn:hover{opacity:0.85;}
         
