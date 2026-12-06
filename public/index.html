@@ -4511,7 +4511,11 @@
         white-space:nowrap;
     }
     .tx-amount.positive, .tx-amount.negative, .tx-amount.neutral { color:inherit; }
-    .tx-time { font-size:10px; font-weight:600; color:var(--kx-text-3); margin-top:2px; white-space:nowrap; }
+    /* The timestamp is the full customer-facing clock (e.g. "06 Dec 2026,
+       3:07:04 PM WAT"), so it must be allowed to wrap instead of forcing the
+       row wider than a small phone. */
+    .tx-time { font-size:10px; font-weight:600; color:var(--kx-text-3); margin-top:2px;
+        white-space:normal; overflow-wrap:break-word; }
 
     /* ---- dashboard rhythm --------------------------------------------------
        Two deliberate tiers: the chrome at the top of the dashboard (toolbar,

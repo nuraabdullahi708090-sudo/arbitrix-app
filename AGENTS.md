@@ -13175,3 +13175,6 @@ written to FAIL against the code as it shipped.
   sandbox_withdraw_status) - without it those blocks throw a ReferenceError.
 - Deliberately NOT changed: relative labels ("2 minutes ago"), the equity chart's
   compressed HH:MM axis, money formatting, and the admin console's own readouts.
+- `.tx-time` in the design layer was `white-space:nowrap`; the full clock is ~3x
+  longer than the old "3:07:04 PM" device string, so that rule now allows wrapping
+  (a 10px timestamp must not force a 320px row wider than the card).
