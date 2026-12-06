@@ -116,6 +116,9 @@ function makeSandbox(options) {
 
   const sandbox = {
     APP: { environment: opts.environment || 'PRODUCTION', receiptRows: opts.rows || [] },
+    // The page's own brand object: the receipt note interpolates BRAND.name so a
+    // rename cannot leave the downloadable receipt quoting the old product.
+    BRAND: { name: 'Kalderix' },
     document: dom,
     localStorage: { getItem: function (k) { return k === 'jwt_token' ? (opts.jwt === undefined ? 'jwt.test' : opts.jwt) : null; } },
     navigator: opts.navigator || {},

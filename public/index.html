@@ -30425,9 +30425,9 @@ function renderReceiptCanvas(data) {
         ry += 78;
     });
 
-    const note = 'This receipt confirms the recorded status of the withdrawal shown above at the time this page '
-        + 'was generated. It is not a proof of payment to a third party and it does not disclose account, wallet '
-        + 'or personal details.';
+    const note = 'This receipt confirms the withdrawal status recorded by ' + BRAND.name + ' at the time of '
+        + 'issuance. It serves as a record of the withdrawal transaction and its status within the platform, '
+        + 'and does not disclose account, wallet or personal details.';
     g.textAlign = 'left';
     g.fillStyle = '#9AA8C6';
     g.font = '400 21px ' + sans;
