@@ -338,9 +338,17 @@ test('20. a language switch re-renders the buttons', function () {
   assert.match(open, /loadWithdrawalReceipts/);
 });
 
-test('21. the section lives inside the withdrawal form (not a new screen)', function () {
+test('21. the section lives in the withdrawal dialog, outside the gated form', function () {
+  const modal = INDEX.indexOf('id="withdrawModal"');
   const form = INDEX.indexOf('id="withdrawForm"');
   const section = INDEX.indexOf('id="withdrawReceiptsSection"');
   const kyc = INDEX.indexOf('id="withdrawKycRequired"');
-  assert.ok(form > 0 && section > form && section < kyc, 'inside #withdrawForm');
+  assert.ok(form > 0 && section > form && section < kyc, 'inside #withdrawModal, before the verification screen');
+  // A SIBLING of #withdrawForm on purpose: the dialog also opens on the
+  // withdrawal-security-verification screen, and a payout that already
+  // completed must stay shareable from there. Hiding the form must not hide it.
+  const between = INDEX.slice(form, section);
+  assert.strictEqual((between.match(/<div\b/g) || []).length, (between.match(/<\/div>/g) || []).length,
+    'the form is closed before the receipts section, so the section is not its descendant');
+  assert.ok(modal > 0 && form > modal);
 });
