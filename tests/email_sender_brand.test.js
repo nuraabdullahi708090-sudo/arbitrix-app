@@ -125,8 +125,8 @@ test('5. a name without an address falls back to the default sender', () => {
 test('6. the resolver is the only place that builds the header', () => {
     assert.match(BRAND_SRC, /function resolveEmailSender\(/);
     assert.match(BRAND_SRC, /module\.exports = \{[^}]*resolveEmailSender/);
-    assert.strictEqual((SERVER.match(/from:\s*EMAIL_CONFIG\.from/g) || []).length, 7,
-        'every send site uses the single EMAIL_CONFIG.from value');
+    assert.strictEqual((SERVER.match(/from:\s*EMAIL_CONFIG\.from/g) || []).length, 8,
+        'every send site uses the single EMAIL_CONFIG.from value (the admin deliverability check included)');
     assert.match(SERVER, /resolveEmailSenderWithReason\(process\.env\.EMAIL_FROM\)/,
         'the header is resolved once, at module load');
     assert.match(SERVER, /from: EMAIL_SENDER\.from/, 'EMAIL_CONFIG takes that value');
