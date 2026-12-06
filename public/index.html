@@ -30167,12 +30167,14 @@ async function requestWithdrawalReceiptLink(id) {
 function receiptDateLabel(value) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return '';
+    // The receipt must show the same moment as Transaction History, which renders
+    // the row's created_at with toLocaleTimeString() in the device's own zone. Use
+    // the identical formatting here (and on the public page) instead of a UTC
+    // variant, so the three surfaces cannot disagree.
     try {
-        return date.toLocaleDateString(appLocale(), { year: 'numeric', month: 'short', day: '2-digit' })
-            + ', ' + date.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
-            + ' UTC';
+        return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
     } catch (e) {
-        return date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+        return date.toLocaleString();
     }
 }
 

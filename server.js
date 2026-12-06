@@ -13871,8 +13871,11 @@ app.get('/receipt/:token', async (req, res) => {
     'X-Robots-Tag': 'noindex, nofollow',
     // A full URL is never sent to a third party (the token is in the path).
     'Referrer-Policy': 'no-referrer',
-    // The page needs inline CSS only: no script, no font, no image, no frame.
+    // The page needs inline CSS and ONE inline script (it re-renders the date in the
+    // reader's own zone, exactly like Transaction History). The script is pinned by
+    // its SHA-256 hash, so nothing else can execute; no font, image or frame.
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+      + 'script-src ' + WithdrawalReceipts.receiptTimeScriptHash() + '; '
       + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY'
   });

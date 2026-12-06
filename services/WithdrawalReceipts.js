@@ -307,7 +307,17 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-/** "05 Dec 2026, 09:15 UTC" - locale independent, so a test can assert it. */
+/**
+ * "05 Dec 2026, 09:15 UTC" - the NO-JAVASCRIPT fallback.
+ *
+ * The receipt must show the SAME instant as Transaction History, which renders the
+ * row's created_at with the viewer's local toLocaleTimeString(). A public document
+ * cannot know the reader's zone on the server, so the page ships the exact instant
+ * in a <time datetime> attribute and RECEIPT_TIME_SCRIPT rewrites the text in the
+ * reader's own zone with the same formatting the app uses. This UTC form is what
+ * remains when scripts are unavailable (crawlers, strict CSP, text browsers).
+ * Locale independent, so a test can assert it.
+ */
 function formatRecordedAt(value) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return '';
@@ -315,6 +325,26 @@ function formatRecordedAt(value) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return pad(date.getUTCDate()) + ' ' + months[date.getUTCMonth()] + ' ' + date.getUTCFullYear()
         + ', ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ' UTC';
+}
+
+/**
+ * Rewrites the date in the reader's local zone, formatted EXACTLY like Transaction
+ * History (toLocaleDateString() + ' ' + toLocaleTimeString(), the browser's own
+ * locale and zone - the same call the transaction log makes).
+ *
+ * Inline on purpose (no asset request, no dependency); the route pins it with a
+ * SHA-256 CSP hash, so this exact string is the only script the page may run.
+ * It reads the <time datetime> attribute - the WITHDRAWAL's created_at - and never
+ * the time the page was generated or opened.
+ */
+const RECEIPT_TIME_SCRIPT = "(function(){var el=document.getElementById('kxReceiptTime');"
+    + "if(!el)return;var d=new Date(el.getAttribute('datetime')||'');"
+    + "if(isNaN(d.getTime()))return;"
+    + "try{el.textContent=d.toLocaleDateString()+' '+d.toLocaleTimeString();}catch(e){}})();";
+
+/** The CSP source for RECEIPT_TIME_SCRIPT: only this script may execute. */
+function receiptTimeScriptHash() {
+    return "'sha256-" + crypto.createHash('sha256').update(RECEIPT_TIME_SCRIPT, 'utf8').digest('base64') + "'";
 }
 
 function formatAmount(value) {
@@ -363,7 +393,7 @@ const PAGE_CSS = `
     @media (max-width: 360px) { .amount { font-size: 28px; } .row { font-size: 13px; } }
 `;
 
-function pageShell(title, body, extraHead) {
+function pageShell(title, body, extraHead, endScript) {
     return '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
         + '  <meta charset="utf-8">\n'
         + '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -376,7 +406,9 @@ function pageShell(title, body, extraHead) {
         + '</head>\n<body>\n  <div class="wrap">\n'
         + '    <div class="brand">' + brandMark() + '<span class="name">' + escapeHtml(BRAND.name) + '</span></div>\n'
         + body
-        + '\n  </div>\n</body>\n</html>\n';
+        + '\n  </div>\n'
+        + (endScript ? '  <script>' + endScript + '</script>\n' : '')
+        + '</body>\n</html>\n';
 }
 
 /**
@@ -394,6 +426,9 @@ function renderReceiptPage(receipt) {
     const network = escapeHtml(data.network || 'TRC20');
     const reference = escapeHtml(data.reference || '');
     const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt));
+    // The machine-readable instant travels in the attribute; the visible text is
+    // rewritten by RECEIPT_TIME_SCRIPT (and stays the UTC form without scripts).
+    const recordedAtIso = data.recordedAt ? escapeHtml(new Date(data.recordedAt).toISOString()) : '';
     // ONE template for both environments: a sandbox receipt must look exactly like
     // a production receipt (the owner tests the customer experience with it), so
     // nothing here branches on `simulated`. Traceability is a hidden meta tag.
@@ -405,7 +440,10 @@ function renderReceiptPage(receipt) {
         + '      </div>\n'
         + '      <dl>\n'
         + '        <div class="row"><dt>Status</dt><dd>Completed</dd></div>\n'
-        + (recordedAt ? '        <div class="row"><dt>Date</dt><dd>' + recordedAt + '</dd></div>\n' : '')
+        + (recordedAt
+            ? '        <div class="row"><dt>Date</dt><dd><time id="kxReceiptTime" datetime="'
+                + recordedAtIso + '">' + recordedAt + '</time></dd></div>\n'
+            : '')
         + '        <div class="row"><dt>Network</dt><dd>' + network + '</dd></div>\n'
         + (reference ? '        <div class="row"><dt>Receipt reference</dt><dd class="mono">' + reference + '</dd></div>\n' : '')
         + '      </dl>\n'
@@ -418,7 +456,9 @@ function renderReceiptPage(receipt) {
     // Invisible marker: a sandbox receipt is byte-identical on screen, but a
     // machine can still tell it apart (and the API keeps reporting `simulated`).
     const head = data.simulated === true ? '  <meta name="x-kalderix-simulated" content="1">\n' : '';
-    return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body, head);
+    // Only the completed page carries a timestamp, so only it needs the script.
+    const endScript = recordedAt ? RECEIPT_TIME_SCRIPT : '';
+    return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body, head, endScript);
 }
 
 /** The one answer for every failure: it never confirms whether a token existed. */
@@ -458,5 +498,7 @@ module.exports = {
     renderReceiptPage,
     renderReceiptNotFoundPage,
     formatRecordedAt,
+    RECEIPT_TIME_SCRIPT,
+    receiptTimeScriptHash,
     formatAmount
 };

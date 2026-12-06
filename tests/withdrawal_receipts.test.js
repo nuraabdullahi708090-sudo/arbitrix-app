@@ -277,11 +277,15 @@ describe('the public page', function () {
     assert.ok(!/customer@example|Real Customer|TXyzExample|9101|5252/.test(html), 'leak: ' + html.slice(0, 80));
   });
 
-  test('is indexable-safe: noindex, no script, no external asset, no form', function () {
+  test('is indexable-safe: noindex, ONE hashed script, no external asset, no form', function () {
     const html = R.renderReceiptPage(receipt);
     assert.match(html, /name="robots" content="noindex, nofollow"/);
     assert.match(html, /name="referrer" content="no-referrer"/);
-    assert.ok(!/<script/i.test(html));
+    // Exactly one inline script - it restates the date in the reader's own zone -
+    // and the route pins it with a SHA-256 CSP hash, so nothing else can run.
+    assert.strictEqual((html.match(/<script/gi) || []).length, 1, 'one script element');
+    assert.ok(html.includes('<script>' + R.RECEIPT_TIME_SCRIPT + '</script>'));
+    assert.ok(!/<script[^>]+src=/i.test(html), 'never an external script');
     assert.ok(!/<form|<input|<iframe/i.test(html));
     assert.ok(!/https?:\/\/(?!kalderix\.co)/.test(html), 'no third-party host');
     assert.ok(!/url\(/.test(html), 'no external CSS asset');
