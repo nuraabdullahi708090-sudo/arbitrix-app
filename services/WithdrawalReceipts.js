@@ -309,15 +309,18 @@ function escapeHtml(value) {
 }
 
 /**
- * "06 Dec 2026, 3:07:04 PM WAT" - the same string the email, Transaction History
- * and the PDF print (services/KxTime). Rendered on the SERVER, so the page needs
- * no script to be correct in the reader's own zone: there is only one zone.
+ * "06 Dec 2026, 3:07:04 PM WAT" (production) or "06 Dec 2026, 3:07:04 PM"
+ * (MARKETING_SANDBOX, Europe/Amsterdam, no zone label) - the same string the
+ * email, Transaction History and the PDF print (services/KxTime). Rendered on the
+ * SERVER, so the page needs no script to be correct: the reader's device clock
+ * can never change what a receipt says.
  *
- * The instant is the WITHDRAWAL's created_at (carried in <time datetime>), never
- * the time the receipt was minted or the page opened.
+ * The instant is the withdrawal's COMPLETION time (falling back to created_at on
+ * a database that predates the completion column), carried in <time datetime> -
+ * never the time the receipt was minted or the page opened.
  */
-function formatRecordedAt(value) {
-    return formatDisplayDateTime(value);
+function formatRecordedAt(value, zone) {
+    return formatDisplayDateTime(value, zone);
 }
 
 /**
@@ -447,15 +450,17 @@ function pageShell(title, body, extraHead, endScript) {
  * destination address, internal withdrawal id or history - the projection has
  * none of those fields to begin with.
  */
-function renderReceiptPage(receipt) {
+function renderReceiptPage(receipt, options) {
     const data = receipt || {};
+    const zone = (options && options.zone) || null;
     const amount = formatAmount(data.amount);
     const currency = escapeHtml(data.currency || 'USDT');
     const network = escapeHtml(data.network || 'TRC20');
     const reference = escapeHtml(data.reference || '');
-    const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt));
+    const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt, zone));
     // The machine-readable instant travels in the attribute; the visible text is
-    // rewritten by RECEIPT_PAGE_SCRIPT (and stays the UTC form without scripts).
+    // rendered here, in the record's own zone. RECEIPT_PAGE_SCRIPT never touches
+    // it - a receipt must read the same on every device.
     const recordedAtIso = data.recordedAt ? escapeHtml(new Date(data.recordedAt).toISOString()) : '';
     // ONE template for both environments: a sandbox receipt must look exactly like
     // a production receipt (the owner tests the customer experience with it), so

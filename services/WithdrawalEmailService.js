@@ -32,6 +32,7 @@
 
 const { BRAND, resolveEmailSender } = require('./brand');
 const { buildWithdrawalEmail, buildWithdrawalStatusEmail, terminalOutcome } = require('./withdrawalEmails');
+const { displayZoneFor } = require('./KxTime');
 
 const PRODUCTION_ENV = 'PRODUCTION';
 const SANDBOX_ENV = 'MARKETING_SANDBOX';
@@ -349,18 +350,41 @@ function createWithdrawalEmailService(options) {
         return { sent: false, reason: 'send-failed' };
     }
 
+    /**
+     * `completed_at` is the instant the payout finished. It is OPTIONAL data: a
+     * database without the column (migration 069 on `withdrawals`, migration 071
+     * on `sandbox_withdrawals`) must still send the email, so the read falls back
+     * to the original projection and the template keeps "Requested at".
+     */
     async function loadWithdrawal(environment, withdrawalId) {
         const source = environment === SANDBOX_ENV ? 'sandbox_withdrawals' : 'withdrawals';
-        const { data, error } = await admin
+        const base = 'id, amount, status, address, created_at';
+        let { data, error } = await admin
             .from(source)
-            .select('id, amount, status, address, created_at')
+            .select(base + ', completed_at')
             .eq('id', withdrawalId)
             .single();
+        if (error && missingColumn(error, 'completed_at')) {
+            ({ data, error } = await admin
+                .from(source)
+                .select(base)
+                .eq('id', withdrawalId)
+                .single());
+        }
         if (error) {
             if (String(error.code || '') === 'PGRST116') return { missing: true };
             throw error;
         }
         return { row: data };
+    }
+
+    /** True when the database does not have the column (unapplied migration). */
+    function missingColumn(error, column) {
+        if (!error) return false;
+        const code = String(error.code || '');
+        if (code === '42703' || code === 'PGRST204') return true;
+        return String(error.message || '').toLowerCase().indexOf(String(column).toLowerCase()) !== -1
+            && /column|schema cache/i.test(String(error.message || ''));
     }
 
     /**
@@ -475,6 +499,10 @@ function createWithdrawalEmailService(options) {
             }
         }
 
+        // The display clock belongs to the RECORD's environment: production is
+        // WAT (labelled), the marketing sandbox is Europe/Amsterdam (unlabelled).
+        const zone = displayZoneFor(context.environment);
+        const completedAt = withdrawal.completed_at || withdrawal.completedAt || null;
         const mail = kind === KIND_REQUEST
             ? buildWithdrawalEmail({
                 userName: userName,
@@ -482,7 +510,8 @@ function createWithdrawalEmailService(options) {
                 id: context.withdrawalId,
                 status: withdrawal.status,
                 createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
-                address: withdrawal.address
+                address: withdrawal.address,
+                zone: zone
             })
             : buildWithdrawalStatusEmail({
                 userName: userName,
@@ -490,9 +519,11 @@ function createWithdrawalEmailService(options) {
                 id: context.withdrawalId,
                 status: withdrawal.status,
                 createdAt: withdrawal.created_at || withdrawal.createdAt || now(),
+                completedAt: completedAt,
                 address: withdrawal.address,
                 receiptUrl: receipt && receipt.url,
-                receiptReference: receipt && receipt.reference
+                receiptReference: receipt && receipt.reference,
+                zone: zone
             });
 
         try {

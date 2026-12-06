@@ -339,7 +339,7 @@ test('the rebrand adds no migration (its only DDL predates the audit)', () => {
   // revocation timestamp and a safe read projection). Separate approved change.
   // 069 adds the withdrawal payout-completion columns and function (approved ->
   // completed). Also separate, and it renames no product string.
-  assert.equal(migrations.length, 69, 'migration count changed - was a file added?');
+  assert.equal(migrations.length, 70, 'migration count changed - was a file added?');
   const rebrandNamed = migrations.filter((m) => /rebrand|kalderix/i.test(m));
   assert.deepEqual(rebrandNamed, ['051_rebrand_subscription_detail.sql']);
   // and the pre-existing one rewrites a DISPLAY string, not a balance rule

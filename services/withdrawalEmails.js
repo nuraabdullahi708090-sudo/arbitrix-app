@@ -127,8 +127,12 @@ function detailRow(label, value) {
  * `userName` is accepted (callers still pass it) but INTENTIONALLY NOT printed:
  * the greeting is neutral for every recipient - see greeting() above.
  *
+ * `zone` selects the customer-facing clock (services/KxTime): production is WAT
+ * with a label, MARKETING_SANDBOX is Europe/Amsterdam with no label.
+ *
  * @param {{ userName?: string, amount?: number|string, id?: number|string,
- *           status?: string, createdAt?: string|Date, address?: string }} input
+ *           status?: string, createdAt?: string|Date, address?: string,
+ *           zone?: { timeZone: string, label: string } }} input
  * @returns {{ subject: string, html: string, text: string }}
  */
 function buildWithdrawalEmail(input) {
@@ -137,7 +141,7 @@ function buildWithdrawalEmail(input) {
     const reference = withdrawalReference(opts.id);
     const status = normalizeStatus(opts.status);
     const statusText = STATUS_LABELS[status];
-    const requestedAt = formatDisplayDateTime(opts.createdAt || new Date()) || 'Not available';
+    const requestedAt = formatDisplayDateTime(opts.createdAt || new Date(), opts.zone) || 'Not available';
     const destination = maskAddress(opts.address);
 
     const pillBackground = status === 'rejected' ? '#FDE8E8' : status === 'completed' ? '#E7F7EF' : '#FEF3C7';
@@ -247,9 +251,16 @@ ${detailRow('Requested at', requestedAt)}
  * `userName` is accepted (callers still pass it) but INTENTIONALLY NOT printed:
  * the greeting is neutral for every recipient - see greeting() above.
  *
+ * The time row shows the COMPLETION instant for a completed withdrawal
+ * (`completedAt`), never the request instant, so the message and the receipt it
+ * links to cannot disagree; every other status keeps "Requested at". `zone`
+ * selects the customer-facing clock (services/KxTime).
+ *
  * @param {{ userName?: string, amount?: number|string, id?: number|string,
- *           status?: string, createdAt?: string|Date, address?: string,
- *           receiptUrl?: string, receiptReference?: string }} input
+ *           status?: string, createdAt?: string|Date,
+ *           completedAt?: string|Date|null, address?: string,
+ *           receiptUrl?: string, receiptReference?: string,
+ *           zone?: { timeZone: string, label: string } }} input
  * @returns {{ subject: string, html: string, text: string }}
  */
 function buildWithdrawalStatusEmail(input) {
@@ -260,7 +271,12 @@ function buildWithdrawalStatusEmail(input) {
     const outcome = terminalOutcome(status) || 'completed';
     const success = outcome !== 'rejected';
     const statusText = STATUS_LABELS[status] || (success ? 'Completed' : 'Rejected');
-    const requestedAt = formatDisplayDateTime(opts.createdAt || new Date()) || 'Not available';
+    // A completed withdrawal is dated by WHEN IT COMPLETED, not by when it was
+    // requested: the receipt page prints the same instant, so the message and the
+    // receipt can never show different times for the same withdrawal.
+    const completedAt = status === 'completed' ? (opts.completedAt || null) : null;
+    const timeLabel = completedAt ? 'Completed at' : 'Requested at';
+    const requestedAt = formatDisplayDateTime(completedAt || opts.createdAt || new Date(), opts.zone) || 'Not available';
     const destination = maskAddress(opts.address);
 
     // A receipt link exists only for a genuinely COMPLETED withdrawal. The URL is
@@ -348,7 +364,7 @@ ${detailRow('Reference', reference)}
 ${receiptReference ? detailRow('Receipt reference', receiptReference) : ''}
 ${detailRow('Currency', WITHDRAWAL_CURRENCY + ' (' + WITHDRAWAL_NETWORK + ')')}
 ${detailRow('Destination wallet', destination)}
-${detailRow('Requested at', requestedAt)}
+${detailRow(timeLabel, requestedAt)}
         </table>
 ${receiptUrl ? `
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 22px;">
@@ -408,7 +424,7 @@ ${receiptUrl ? `
         ...(receiptReference ? ['Receipt reference: ' + receiptReference] : []),
         'Final status: ' + statusText,
         'Destination wallet: ' + destination,
-        'Requested at: ' + requestedAt,
+        timeLabel + ': ' + requestedAt,
         '',
         ...(receiptUrl
             ? ['View your receipt: ' + receiptUrl, 'Share your receipt: ' + receiptShareUrl, '']

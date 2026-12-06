@@ -98,3 +98,29 @@ working copy of that harness.
   (the old process keeps answering while the new one dies with EADDRINUSE).
 - Puppeteer lives at `/tmp/tools/node_modules/puppeteer-core`, Chromium at `/usr/bin/chromium`.
 - `.openhands/` is UNTRACKED and not gitignored – exclude it from any `git add -A`.
+
+## One customer-facing clock; the SANDBOX runs on Europe/Amsterdam (2026-12-06)
+- PR #265 shipped the clock in Africa/Lagos (WAT). The owner then changed the rule for
+  the Kalderix sandbox: **MARKETING_SANDBOX renders Europe/Amsterdam with NO zone label**,
+  production keeps `Africa/Lagos` + ` WAT`. `services/KxTime.js#displayZoneFor(environment)`
+  is the only chooser; `formatDisplayDateTime(value, zone)` is the only formatter, mirrored
+  byte-for-byte by `displayDateTime()` in `public/index.html` (which resolves the zone from
+  `APP.environment`). Never use `toLocaleTimeString()` / `getUTC*` / `setHours` for a
+  customer-visible withdrawal time, and never hand-roll a DST offset.
+- ONE INSTANT per withdrawal: a completed sandbox withdrawal is dated by its COMPLETION
+  (`sandbox_withdrawals.completed_at`, migration 071), falling back to `created_at` for
+  rows completed before the column existed. The success email, Transaction History, the
+  receipts lists, the in-app viewer/PDF and the public receipt page must all print the
+  same string - `withdrawalDisplayInstant(row)` in the client, `data.completed_at ||
+  data.created_at` on the server.
+- The public receipt page is SERVER-rendered (CSP-hashed inline script is share/copy
+  only). Its sandbox variant must be rendered with `{ zone: displayZoneFor('MARKETING_SANDBOX') }`.
+- Verification without a DB: `curl https://kalderix.co/receipt/<token>` exposes the stored
+  `<time datetime>`; feed that instant to `formatDisplayDateTime` to see the string.
+  Sandbox token seen: withdrawal 61 = `sbx1.61.jjoYn4zllx1JwbvjARJp3SlX9646wqfr`.
+- `.tx-time` must allow wrapping (`white-space:normal`): the full clock is ~3x the old
+  device string and nowrap widened 320px rows.
+- KNOWN GAP (not fixed): the PRODUCTION receipt stores `recorded_at = withdrawals.created_at`
+  (migration 068) while the production completion email prints `completed_at` (069), so the
+  same mismatch still exists in production. Aligning it needs a new migration replacing
+  `ensure_withdrawal_receipt`; the sandbox was the reported case.

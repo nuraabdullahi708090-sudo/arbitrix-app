@@ -13178,3 +13178,51 @@ written to FAIL against the code as it shipped.
 - `.tx-time` in the design layer was `white-space:nowrap`; the full clock is ~3x
   longer than the old "3:07:04 PM" device string, so that rule now allows wrapping
   (a 10px timestamp must not force a 320px row wider than the card).
+
+## Sandbox withdrawal clock: Europe/Amsterdam + the recorded completion instant (2026-12-06, PR pending)
+
+- Supersedes the WAT rule shipped in PR #265 FOR THE SANDBOX ONLY. Production keeps
+  `Africa/Lagos` + the ` WAT` label (every existing production test still passes).
+  MARKETING_SANDBOX now renders **Europe/Amsterdam with NO zone label** - management
+  decision: the sandbox customer UI must not name a timezone.
+- THE REAL BUG the owner reported ("the success message and the receipt show different
+  times"): the sandbox never RECORDED when a payout completed. `sandbox_withdrawals` only
+  had `created_at`; the lazy lifecycle (`advanceSandboxWithdrawals`) set `status='completed'`
+  and nothing else, so the completion email could only say "Requested at ..." while the
+  receipt was dated by `created_at` - two surfaces, two instants, one withdrawal. A
+  completion instant cannot be derived; it has to be stored.
+- `supabase/migrations/071_sandbox_withdrawal_completion_time.sql` (NEW, NOT applied
+  anywhere): adds `sandbox_withdrawals.completed_at TIMESTAMPTZ` (+ a partial index) and
+  re-creates `sandbox_set_withdrawal_status` with ONE added assignment
+  (`completed_at = COALESCE(<existing>, NOW())`, cleared when the row moves back out of
+  `completed`) and returns it. Additive, idempotent, sandbox-only, self-checking, and it
+  back-fills NOTHING (a historical completed row keeps NULL and every surface falls back to
+  `created_at`, i.e. exactly what it printed before). Verified on real PostgreSQL 17.12:
+  apply, re-apply no-op, stamp once, re-send keeps the instant, back-to-processing clears,
+  reject-after-complete refused, refund still once, anon refused / service_role allowed.
+- server.js: `updateSandboxWithdrawalCompleted(id, instant)` is the one write (stamps
+  `completed_at`, retries status-only when the column is missing so code and schema deploy
+  in either order); it is used by the lazy lifecycle AND the admin status control.
+  `loadSandboxWithdrawalReceipt` projects `completed_at || created_at`, and the sandbox
+  receipt page renders with `{ zone: displayZoneFor('MARKETING_SANDBOX') }`.
+  `withSandboxWithdrawalCompletion(userId, rows)` (new) projects the completion instant onto
+  the customer's `Withdraw` ledger rows for `/api/transactions`, so History can date a
+  completed payout by completion without changing what the ledger stores.
+- public/index.html: `displayDateTime(value, zone)` + `displayZone()` (env-aware mirror of
+  KxTime) and `withdrawalDisplayInstant(row)` (the one "which instant" rule). Used by the
+  transaction-log merge, the sandbox Withdraw list, both receipts lists and the viewer/PDF.
+- TRAPS: (1) `displayZone()` must read `APP.environment` at CALL time - both formatters run
+  before/without an app in some harnesses, so it uses `typeof APP !== 'undefined'`;
+  (2) the client formatter block is extracted by tests between
+  `const DISPLAY_TIME_ZONE =` and `function receiptDateLabel`, so new top-level code goes
+  INSIDE that window; (3) any harness that executes `syncWalletFromServer`'s merge or
+  `syncSandboxWithdrawHistory` must now provide `withdrawalDisplayInstant`.
+- KNOWN GAP (deliberately NOT fixed here): the PRODUCTION receipt still stores
+  `recorded_at = withdrawals.created_at` (migration 068) while the production completion
+  email prints `completed_at` (069), so production has the same message/receipt mismatch.
+  Aligning it requires a new implementation of `ensure_withdrawal_receipt`; the reported
+  case was the sandbox and the task forbade unnecessary migrations.
+- Tests: `tests/sandbox_withdrawal_completion_time.test.js` (20; 12 fail on the
+  pre-change code) + 6 suites updated for the intentional contract changes. Full suite
+  5324/5323 pass, 0 fail, 1 pre-existing skip; `git diff --check` clean; rebrand gate PASS;
+  `scripts/validate-migrations-syntax.js` parses 071 with the real PostgreSQL grammar.

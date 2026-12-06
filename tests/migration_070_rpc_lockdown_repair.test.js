@@ -182,5 +182,6 @@ test('12. migration count: 070 is the only new file and no number is duplicated'
   const files = fs.readdirSync(MIG_DIR).filter(function (f) { return f.endsWith('.sql'); });
   assert.strictEqual(files.filter(function (f) { return /^070_/.test(f); }).length, 1, 'exactly one 070');
   assert.strictEqual(files.filter(function (f) { return /^069_/.test(f); }).length, 1, 'exactly one 069');
-  assert.strictEqual(files.length, 69, '69 migration files (through 070)');
+  assert.strictEqual(files.filter(function (f) { return /^071_/.test(f); }).length, 1, 'exactly one 071');
+  assert.strictEqual(files.length, 70, '70 migration files (through 071)');
 });

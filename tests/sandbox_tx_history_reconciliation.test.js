@@ -73,6 +73,10 @@ function extractMergeBlock() {
     return snippet;
 }
 
+// The real helper, executed from public/index.html so the harness cannot drift.
+const WITHDRAWAL_INSTANT = vm.runInNewContext(
+    extractFunction(INDEX, 'withdrawalDisplayInstant') + '\n;withdrawalDisplayInstant;', {});
+
 function buildMergeHarness(txs, preHistory) {
     // Build a sandboxed scope exposing APP + fundedFromServer, then eval the
     // merge snippet. Returns { history, funded }.
@@ -92,6 +96,7 @@ function buildMergeHarness(txs, preHistory) {
     const sandbox = {
         scope: { txs, APP: ctx.APP },
         displayDateTime: require('../services/KxTime').formatDisplayDateTime,
+        withdrawalDisplayInstant: WITHDRAWAL_INSTANT,
     };
     return vm.runInNewContext(code, sandbox);
 }
