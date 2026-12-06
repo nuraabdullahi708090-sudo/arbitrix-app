@@ -118,6 +118,7 @@ const {
 // Public withdrawal receipts: unguessable token -> six safe fields. Creates no
 // money movement, writes only public.withdrawal_receipts (migration 068).
 const WithdrawalReceipts = require('./services/WithdrawalReceipts');
+const { displayZoneFor } = require('./services/KxTime');
 // Payhip one-time Live Mode activation (Option A). Records verified sales and
 // lets an account claim exactly one entitlement. Moves NO money: funding stays a
 // separate Q8Pay deposit.
@@ -2179,10 +2180,9 @@ async function advanceSandboxWithdrawals(userId) {
       row.status = 'processing';
     }
     if (row.status === 'processing' && elapsed > 75 * 1000) {
-      const { error: completeError } = await supabaseAdmin
-        .from('sandbox_withdrawals')
-        .update({ status: 'completed' })
-        .eq('id', row.id);
+      // The completion INSTANT is recorded, not derived: every customer surface
+      // (message, receipt, PDF, history) prints this one value.
+      const { error: completeError } = await updateSandboxWithdrawalCompleted(row.id);
       // Notify ONLY when the terminal write really committed. The completion
       // email is a separate, deduped event from the "request received" one.
       if (!completeError) {
@@ -2191,6 +2191,38 @@ async function advanceSandboxWithdrawals(userId) {
       }
     }
   }
+}
+
+/**
+ * Mark a simulated withdrawal completed and stamp the instant it completed.
+ * `completed_at` arrives with migration 071; on a database that does not have the
+ * column yet the status change still succeeds and the surfaces fall back to
+ * created_at (the pre-071 behaviour), so code and schema can be deployed in any
+ * order. Returns the Supabase result of the write that actually applied.
+ */
+async function updateSandboxWithdrawalCompleted(withdrawalId, completedAt) {
+  const instant = completedAt || new Date().toISOString();
+  const { error } = await supabaseAdmin
+    .from('sandbox_withdrawals')
+    .update({ status: 'completed', completed_at: instant })
+    .eq('id', withdrawalId);
+  if (!error) return { error: null, completedAt: instant };
+  if (!missingColumnError(error, 'completed_at')) return { error, completedAt: null };
+  const retry = await supabaseAdmin
+    .from('sandbox_withdrawals')
+    .update({ status: 'completed' })
+    .eq('id', withdrawalId);
+  return { error: retry.error || null, completedAt: null };
+}
+
+/** True when PostgREST/Postgres reports a column the database does not have. */
+function missingColumnError(error, column) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  if (code === '42703' || code === 'PGRST204') return true;
+  const message = String(error.message || '');
+  return message.toLowerCase().indexOf(String(column).toLowerCase()) !== -1
+    && /column|schema cache/i.test(message);
 }
 
 // ---------- MARKETING SANDBOX ROUTE HANDLERS (simulated only) ----------
@@ -2381,7 +2413,59 @@ async function handleSandboxTransactions(req, res) {
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) throw error;
-  res.json(data);
+  const rows = Array.isArray(data) ? data : [];
+  let enriched = rows;
+  try {
+    enriched = await withSandboxWithdrawalCompletion(req.user.id, rows);
+  } catch (e) {
+    enriched = rows; // display-only enrichment; never fail the log
+  }
+  res.json(enriched);
+}
+
+/**
+ * Project the COMPLETION instant onto simulated withdrawal rows so the customer
+ * sees one time for one withdrawal everywhere (Transaction History, the success
+ * email, the receipt and the PDF). The ledger row itself keeps its own
+ * created_at in the database - this is a display projection only.
+ *
+ * The withdrawal and its ledger row are written by the same RPC transaction, so
+ * their NOW() is identical; they are matched on (second, amount).
+ */
+async function withSandboxWithdrawalCompletion(userId, rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const hasWithdraw = list.some(function (r) {
+    return String((r && r.type) || '').trim().toLowerCase() === 'withdraw';
+  });
+  if (!hasWithdraw) return list;
+  const base = 'id, amount, status, created_at';
+  let { data, error } = await supabaseAdmin
+    .from('sandbox_withdrawals')
+    .select(base + ', completed_at')
+    .eq('user_id', userId)
+    .eq('status', 'completed');
+  if (error && missingColumnError(error, 'completed_at')) {
+    ({ data, error } = await supabaseAdmin
+      .from('sandbox_withdrawals')
+      .select(base)
+      .eq('user_id', userId)
+      .eq('status', 'completed'));
+  }
+  if (error || !Array.isArray(data)) return list;
+  const byKey = {};
+  data.forEach(function (w) {
+    const when = new Date(w.created_at).getTime();
+    if (!Number.isFinite(when)) return;
+    byKey[Math.round(when / 1000) + '|' + Math.abs(Number(w.amount) || 0).toFixed(2)] = w.completed_at || null;
+  });
+  return list.map(function (row) {
+    if (String((row && row.type) || '').trim().toLowerCase() !== 'withdraw') return row;
+    const when = new Date(row.created_at).getTime();
+    if (!Number.isFinite(when)) return row;
+    const key = Math.round(when / 1000) + '|' + Math.abs(Number(row.amount) || 0).toFixed(2);
+    const completedAt = byKey[key];
+    return completedAt ? Object.assign({}, row, { completed_at: completedAt }) : row;
+  });
 }
 
 /**
@@ -2764,11 +2848,19 @@ async function sendSandboxWithdrawalReceipt(req, res, withdrawalId) {
  * an owner that is no longer a sandbox account.
  */
 async function loadSandboxWithdrawalReceipt(withdrawalId) {
-  const { data, error } = await supabaseAdmin
+  const base = 'id, user_id, status, amount, created_at';
+  let { data, error } = await supabaseAdmin
     .from('sandbox_withdrawals')
-    .select('id, user_id, status, amount, created_at')
+    .select(base + ', completed_at')
     .eq('id', withdrawalId)
     .maybeSingle();
+  if (error && missingColumnError(error, 'completed_at')) {
+    ({ data, error } = await supabaseAdmin
+      .from('sandbox_withdrawals')
+      .select(base)
+      .eq('id', withdrawalId)
+      .maybeSingle());
+  }
   if (error || !data) return null;
   if (String(data.status || '').trim().toLowerCase() !== 'completed') return null;
   const environment = await getUserEnvironment(data.user_id);
@@ -2780,7 +2872,10 @@ async function loadSandboxWithdrawalReceipt(withdrawalId) {
     network: 'TRC20',
     status: 'completed',
     reference: WithdrawalReceipts.sandboxReceiptReferenceFor(WithdrawalReceipts.signSandboxReceiptToken(withdrawalId)),
-    recordedAt: data.created_at || null
+    // The completion instant when it is known (migration 071), otherwise the
+    // request instant - the same fallback every other surface uses, so the page
+    // and the message can never disagree.
+    recordedAt: data.completed_at || data.created_at || null
   };
 }
 
@@ -10498,6 +10593,11 @@ app.post('/api/admin/sandbox/:userId/withdrawals/:withdrawalId/status', authMidd
     if (!data || !data.success) return res.status(400).json({ error: (data && data.error) || 'Invalid status' });
     // A terminal change made from the admin console notifies exactly like the
     // lazy lifecycle does (same dedupe key, so it cannot double-send).
+    if (data.status === 'completed') {
+      // The RPC returns 013's body until migration 071 re-creates it, so stamp the
+      // instant here too (idempotent: it overwrites only the same value).
+      await updateSandboxWithdrawalCompleted(withdrawalId, data.completed_at);
+    }
     if (data.status === 'completed' || data.status === 'rejected') {
       notifyWithdrawalStatusChange({ id: withdrawalId, user_id: targetId, status: data.status }, ENV_MARKETING_SANDBOX);
     }
@@ -13905,9 +14005,9 @@ app.get('/receipt/:token', async (req, res) => {
     'X-Robots-Tag': 'noindex, nofollow',
     // A full URL is never sent to a third party (the token is in the path).
     'Referrer-Policy': 'no-referrer',
-    // The page needs inline CSS and ONE inline script (it re-renders the date in the
-    // reader's own zone, exactly like Transaction History). The script is pinned by
-    // its SHA-256 hash, so nothing else can execute; no font, image or frame.
+    // The page needs inline CSS and ONE inline script (Share / Copy only - the
+    // date is rendered by the server and is never rewritten). The script is pinned
+    // by its SHA-256 hash, so nothing else can execute; no font, image or frame.
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
       + 'script-src ' + WithdrawalReceipts.receiptScriptHash() + '; '
       + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -13933,7 +14033,9 @@ app.get('/receipt/:token', async (req, res) => {
         simulated = null;
       }
       if (simulated) {
-        return res.status(200).type('html').send(WithdrawalReceipts.renderReceiptPage(simulated));
+        return res.status(200).type('html').send(WithdrawalReceipts.renderReceiptPage(simulated, {
+          zone: displayZoneFor(ENV_MARKETING_SANDBOX)
+        }));
       }
     }
     // Never log the token or the URL: only the outcome.

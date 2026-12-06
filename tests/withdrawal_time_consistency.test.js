@@ -56,7 +56,10 @@ test('2. the conversion comes from the timezone database, not from arithmetic', 
   assert.strictEqual(KxTime.formatDisplayDateTime('2026-12-06T11:59:59Z'), '06 Dec 2026, 12:59:59 PM WAT');
   assert.strictEqual(KxTime.formatDisplayDateTime('2026-12-06T12:00:00Z'), '06 Dec 2026, 1:00:00 PM WAT');
   const source = fs.readFileSync(path.join(ROOT, 'services', 'KxTime.js'), 'utf8');
-  assert.match(source, /timeZone: DISPLAY_TIME_ZONE/, 'the zone is handed to Intl');
+  // The zone reaches Intl by NAME (a resolved zone object), never as a number:
+  // a hand-rolled offset cannot know about a DST transition.
+  assert.match(source, /timeZone: (timeZone|resolved\.timeZone)/, 'the zone is handed to Intl');
+  assert.match(source, /const SANDBOX_TIME_ZONE = 'Europe\/Amsterdam';/, 'the sandbox zone is a real IANA zone');
   assert.ok(!/3600|60 \* 60|\+\s*1\s*\*\s*60/.test(source), 'no hand-rolled +1 offset');
 });
 
@@ -127,12 +130,12 @@ test('8. Transaction History renders server timestamps with the same function', 
   // The transaction log adopts the server row strictly through displayDateTime();
   // the old call printed the DEVICE zone, which is what made History and the
   // receipt disagree.
-  assert.match(INDEX, /h\.time = tx\.created_at \? displayDateTime\(tx\.created_at\) : h\.time;/);
-  assert.match(INDEX, /time: displayDateTime\(tx\.created_at \|\| new Date\(\)\),/);
-  assert.match(INDEX, /time: displayDateTime\(tx\.created_at \|\| new Date\(\)\)/);
-  // The sandbox withdrawal list and the deposit list too.
-  assert.match(INDEX, /time: displayDateTime\(w\.created_at \|\| new Date\(\)\)/);
-  assert.match(INDEX, /time: displayDateTime\(tx\.created_at \|\| new Date\(\)\)/);
+  // Server rows are adopted through displayDateTime() on the ONE instant helper
+  // (completion when the withdrawal completed, otherwise the request time).
+  assert.match(INDEX, /h\.time = withdrawalDisplayInstant\(tx\) \? displayDateTime\(withdrawalDisplayInstant\(tx\)\) : h\.time;/);
+  assert.match(INDEX, /time: displayDateTime\(withdrawalDisplayInstant\(tx\) \|\| new Date\(\)\),/);
+  // The sandbox withdrawal list too.
+  assert.match(INDEX, /time: displayDateTime\(withdrawalDisplayInstant\(w\) \|\| new Date\(\)\)/);
   // No customer-facing record timestamp may fall back to the device zone.
   // Record stamps are the `time:` fields of history entries (and the `h.time =`
   // rewrite when a server row is adopted). None may use the device zone. The
@@ -147,7 +150,7 @@ test('8. Transaction History renders server timestamps with the same function', 
 });
 
 test('9. the receipt list shows the same clock (not a date-only device value)', function () {
-  assert.match(INDEX, /const when = displayDateTime\(w\.created_at\);/);
+  assert.match(INDEX, /const when = displayDateTime\(withdrawalDisplayInstant\(w\)\);/);
   const start = INDEX.indexOf('function renderWithdrawalReceipts()');
   const list = INDEX.slice(start, INDEX.indexOf('\n}', start));
   assert.ok(!/toLocaleDateString|toLocaleTimeString|toLocaleString/.test(list),
@@ -156,13 +159,15 @@ test('9. the receipt list shows the same clock (not a date-only device value)', 
 
 test('10. the drawer of time never comes from the receipt or the page load', function () {
   const services = fs.readFileSync(path.join(ROOT, 'services', 'WithdrawalReceipts.js'), 'utf8');
-  assert.match(services, /function formatRecordedAt\(value\) \{\s*return formatDisplayDateTime\(value\);/);
+  assert.match(services, /function formatRecordedAt\(value, zone\) \{\s*return formatDisplayDateTime\(value, zone\);/);
   const migration = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '068_withdrawal_receipts.sql'), 'utf8');
   assert.match(migration, /'recorded_at',\s*v_row\.created_at/, 'recorded_at is the withdrawal row');
   const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   const sandboxBranch = server.slice(server.indexOf('async function loadSandboxWithdrawalReceipt'));
-  assert.ok(!/new Date\(\)\.toISOString\(\)/.test(sandboxBranch.slice(0, 2000)),
+  assert.ok(!/new Date\(\)\.toISOString\(\)/.test(sandboxBranch.slice(0, 4000)),
     'the sandbox receipt does not stamp the request time');
+  assert.match(sandboxBranch.slice(0, 4000), /recordedAt: data\.completed_at \|\| data\.created_at \|\| null/,
+    'the sandbox receipt is dated by the completion, falling back to the request');
 });
 
 test('11. nothing in the withdrawal surfaces gained a hardcoded hour shift', function () {
@@ -184,16 +189,32 @@ test('12. the transaction-log merge stamps server rows with the same clock', fun
   const code = 'var APP = scope.APP; var txs = scope.txs;\n' +
     'if (Array.isArray(txs)) {\n' + body + '}\n' +
     ';({ history: APP.liveData.history, depHist: APP.depositHistory });';
+  const completed = '2026-12-06T14:07:04.751Z';
   const out = vm.runInNewContext(code, {
     scope: {
-      txs: [{ id: 901, type: 'Withdraw', amount: -150, detail: 'To TRJdD9...', created_at: INSTANT }],
+      txs: [{ id: 901, type: 'Withdraw', amount: -150, detail: 'To TRJdD9...', created_at: INSTANT, completed_at: completed }],
       APP
     },
-    displayDateTime: KxTime.formatDisplayDateTime
+    displayDateTime: KxTime.formatDisplayDateTime,
+    withdrawalDisplayInstant: function (row) {
+      return row.completed_at || row.created_at || row.createdAt || '';
+    }
   });
   assert.strictEqual(out.history.length, 1);
   assert.strictEqual(out.history[0].type, 'Withdraw');
   assert.strictEqual(out.history[0].time, EXPECTED, 'History prints the canonical string');
+
+  // Without a completion instant (a row that never completed) it falls back to
+  // created_at - the pre-existing behaviour.
+  const APP2 = { liveData: { history: [] }, depositHistory: [], hasRealDeposit: false };
+  const out2 = vm.runInNewContext(code, {
+    scope: { txs: [{ id: 902, type: 'Withdraw', amount: -10, detail: 'To TRJdD9...', created_at: INSTANT }], APP: APP2 },
+    displayDateTime: KxTime.formatDisplayDateTime,
+    withdrawalDisplayInstant: function (row) {
+      return row.completed_at || row.created_at || row.createdAt || '';
+    }
+  });
+  assert.strictEqual(out2.history[0].time, EXPECTED);
 });
 
 test('13. the sandbox withdrawal list prints the canonical string', function () {
@@ -213,7 +234,10 @@ test('13. the sandbox withdrawal list prints the canonical string', function () 
     console,
     Date,
     Number,
-    displayDateTime: KxTime.formatDisplayDateTime
+    displayDateTime: KxTime.formatDisplayDateTime,
+    withdrawalDisplayInstant: function (row) {
+      return row.completed_at || row.created_at || row.createdAt || '';
+    }
   };
   vm.createContext(sandbox);
   vm.runInContext(source + '\n;syncSandboxWithdrawHistory;', sandbox);

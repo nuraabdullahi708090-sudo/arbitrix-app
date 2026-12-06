@@ -567,7 +567,9 @@ test('6a. a retry reports the CURRENT state of the withdrawal record', async fun
     assert.strictEqual(h.sends.length, 1);
     assert.match(h.sends[0].payload.html, /55\.00 USDT/);
     assert.match(h.sends[0].payload.html, /Completed/);
-    assert.match(h.sends[0].payload.html, /04 Dec 2026, 9:00:00 AM WAT/);
+    // Sandbox clock: Europe/Amsterdam (08:00Z -> 09:00 winter), no zone label.
+    assert.match(h.sends[0].payload.html, /04 Dec 2026, 9:00:00 AM</);
+    assert.ok(!/9:00:00 AM (WAT|UTC|CET)/.test(h.sends[0].payload.html));
 });
 
 test('6b. a retry whose withdrawal row no longer exists is skipped, not sent', async function () {

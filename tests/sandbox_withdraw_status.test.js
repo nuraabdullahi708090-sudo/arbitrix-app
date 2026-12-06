@@ -84,6 +84,7 @@ test('syncSandboxWithdrawHistory functionally maps server rows (vm)', () => {
         Date,
         // The page's single customer clock (mirrors services/KxTime.js).
         displayDateTime: require('../services/KxTime').formatDisplayDateTime,
+        withdrawalDisplayInstant: (row) => row.completed_at || row.created_at || '',
     };
     vm.createContext(sandbox);
     vm.runInContext(fn + '\nthis.__run = syncSandboxWithdrawHistory;', sandbox);
@@ -116,6 +117,7 @@ test('syncSandboxWithdrawHistory is a no-op for production accounts (vm)', () =>
         Date,
         // The page's single customer clock (mirrors services/KxTime.js).
         displayDateTime: require('../services/KxTime').formatDisplayDateTime,
+        withdrawalDisplayInstant: (row) => row.completed_at || row.created_at || '',
     };
     vm.createContext(sandbox);
     vm.runInContext(fn + '\nthis.__run = syncSandboxWithdrawHistory;', sandbox);
@@ -151,7 +153,8 @@ test('server-side sandbox withdrawal lifecycle is unchanged', () => {
     const advance = extractFunction(SERVER, 'advanceSandboxWithdrawals');
     assert.ok(advance.includes("row.status === 'pending' && elapsed > 20 * 1000"), 'pending -> processing at ~20s unchanged');
     assert.ok(advance.includes("row.status === 'processing' && elapsed > 75 * 1000"), 'processing -> completed at ~75s unchanged');
-    assert.ok(advance.includes("update({ status: 'completed' })"), 'completed transition unchanged');
+    assert.ok(advance.includes('updateSandboxWithdrawalCompleted(row.id)'),
+        'the completion transition also records WHEN it completed (migration 071)');
     const history = extractFunction(SERVER, 'handleSandboxWithdrawHistory');
     assert.ok(history.includes('await advanceSandboxWithdrawals(userId);'), 'history endpoint still lazily advances states');
 });

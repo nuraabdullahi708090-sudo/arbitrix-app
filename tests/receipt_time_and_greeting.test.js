@@ -173,8 +173,9 @@ test('9. the instant is the withdrawal row, never the receipt or the page load',
   const sandbox = server.slice(server.indexOf('async function loadSandboxWithdrawalReceipt'));
   const body = sandbox.slice(0, sandbox.indexOf('\n}'));
   assert.match(body, /from\('sandbox_withdrawals'\)/, 'reads the sandbox withdrawal');
-  assert.match(body, /select\('[^']*created_at[^']*'\)/, 'selects its created_at');
-  assert.match(body, /recordedAt: data\.created_at \|\| null/, 'and passes it as the receipt instant');
+  assert.match(body, /completed_at/, 'reads the recorded completion instant');
+  assert.match(body, /recordedAt: data\.completed_at \|\| data\.created_at \|\| null/,
+    'the completion instant, falling back to the request instant (never "now")');
   assert.ok(!/new Date\(\)/.test(body), 'never "now"');
   assert.match(source, /recordedAt: row\.recorded_at \|\| null/);
   // Nothing on the page may fall back to "now".

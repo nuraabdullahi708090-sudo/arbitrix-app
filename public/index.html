@@ -29981,7 +29981,7 @@ async function syncWalletFromServer() {
                         if (h.type === tx.type && Number(h.amount) === Number(tx.amount)) {
                             h.detail = tx.detail || h.detail || tx.type;
                             h.amount = Number(tx.amount) || 0;
-                            h.time = tx.created_at ? displayDateTime(tx.created_at) : h.time;
+                            h.time = withdrawalDisplayInstant(tx) ? displayDateTime(withdrawalDisplayInstant(tx)) : h.time;
                             h.timestamp = ts;
                             h._serverId = tx.id != null ? tx.id : undefined;
                             adopted = true;
@@ -29994,7 +29994,7 @@ async function syncWalletFromServer() {
                         type: tx.type,
                         detail: tx.detail || tx.type,
                         amount: Number(tx.amount) || 0,
-                        time: displayDateTime(tx.created_at || new Date()),
+                        time: displayDateTime(withdrawalDisplayInstant(tx) || new Date()),
                         timestamp: ts,
                         _serverId: tx.id != null ? tx.id : undefined
                     });
@@ -30109,7 +30109,7 @@ function renderWithdrawalReceipts() {
     const html = rows.map(function (w) {
         const id = Number(w.id);
         const amount = '$' + (Number(w.amount) || 0).toFixed(2);
-        const when = displayDateTime(w.created_at);
+        const when = displayDateTime(withdrawalDisplayInstant(w));
         return '<div class="receipt-item" data-withdrawal-id="' + id + '">'
             + '<span class="receipt-item-main">'
             + '<span class="receipt-item-amount">' + escapeHtml(amount) + '</span>'
@@ -30173,17 +30173,37 @@ async function requestWithdrawalReceiptLink(id) {
 // instant. Times are stored in UTC; only the rendering is zoned, using the
 // browser's own timezone database (never the device zone, never arithmetic), so
 // a customer in another country cannot see a different clock than the receipt.
+// The ONE customer-facing clock. Mirrors services/KxTime.js so the dashboard,
+// the receipt page, the PDF and the email print the SAME string for the same
+// instant. Times are stored in UTC; only the rendering is zoned, using the
+// browser's own timezone database (never the device zone, never arithmetic), so
+// a customer in another country cannot see a different clock than the receipt.
+//
+// The zone belongs to the ACCOUNT ENVIRONMENT: production is Africa/Lagos with
+// an explicit "WAT" label; MARKETING_SANDBOX is Europe/Amsterdam with NO label
+// (management decision: the sandbox customer UI must not print a timezone name).
+// Amsterdam observes DST and Intl applies it automatically.
 const DISPLAY_TIME_ZONE = 'Africa/Lagos';
 const DISPLAY_TIME_ZONE_LABEL = 'WAT';
+const SANDBOX_DISPLAY_TIME_ZONE = 'Europe/Amsterdam';
 const DISPLAY_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function displayDateTime(value) {
+function displayZone() {
+    var env = (typeof APP !== 'undefined' && APP && APP.environment) ? String(APP.environment) : '';
+    if (env.trim().toUpperCase() === 'MARKETING_SANDBOX') {
+        return { timeZone: SANDBOX_DISPLAY_TIME_ZONE, label: '' };
+    }
+    return { timeZone: DISPLAY_TIME_ZONE, label: DISPLAY_TIME_ZONE_LABEL };
+}
+
+function displayDateTime(value, zone) {
     if (value === null || value === undefined || value === '') return '';
     const date = value instanceof Date ? value : new Date(value);
     if (!date || isNaN(date.getTime())) return '';
+    const resolved = (zone && zone.timeZone) ? zone : displayZone();
     try {
         const formatter = new Intl.DateTimeFormat('en-US', {
-            timeZone: DISPLAY_TIME_ZONE,
+            timeZone: resolved.timeZone,
             hourCycle: 'h23',
             year: 'numeric', month: '2-digit', day: '2-digit',
             hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -30196,13 +30216,24 @@ function displayDateTime(value) {
         const hour12 = ((hour24 + 11) % 12) + 1;
         const meridiem = hour24 < 12 ? 'AM' : 'PM';
         const time = hour12 + ':' + parts.minute + ':' + parts.second + ' ' + meridiem;
+        const suffix = resolved.label ? ' ' + resolved.label : '';
         return parts.day + ' ' + DISPLAY_MONTHS[Number(parts.month) - 1] + ' ' + parts.year +
-            ', ' + time + ' ' + DISPLAY_TIME_ZONE_LABEL;
+            ', ' + time + suffix;
     } catch (e) {
         // No timezone database: name UTC rather than invent an offset.
         const iso = date.toISOString();
         return iso.slice(0, 10) + ' ' + iso.slice(11, 19) + ' UTC';
     }
+}
+
+/**
+ * The instant a withdrawal is DATED by: its completion when it completed,
+ * otherwise when it was requested. One helper so the history row, the receipt
+ * list, the viewer and the PDF cannot drift apart.
+ */
+function withdrawalDisplayInstant(row) {
+    if (!row) return '';
+    return row.completed_at || row.created_at || row.createdAt || '';
 }
 
 function receiptDateLabel(value) {
@@ -30234,7 +30265,7 @@ async function openWithdrawalReceipt(id) {
             amount: Number(row.amount) || 0,
             currency: 'USDT',
             network: 'TRC20',
-            recordedAt: row.created_at || ''
+            recordedAt: withdrawalDisplayInstant(row)
         };
         renderReceiptView();
         const modal = document.getElementById('receiptViewModal');
@@ -30503,7 +30534,7 @@ async function syncSandboxWithdrawHistory() {
             amount: Number(w.amount) || 0,
             address: (w.address || '').slice(0, 6) + '...',
             status: STATUS_LABELS[w.status] || w.status || 'Pending',
-            time: displayDateTime(w.created_at || new Date())
+            time: displayDateTime(withdrawalDisplayInstant(w) || new Date())
         }));
         saveData();
         if (typeof updateUI === 'function') updateUI();
