@@ -4487,6 +4487,28 @@
         background:var(--kx-success); box-shadow:0 0 0 3px rgba(46,189,133,0.18);
         animation:kx-pulse 2.4s ease-in-out infinite;
     }
+
+    /* Sandbox-only chrome. It must speak the SAME success language as the
+       production running pill and the equity chart: the widget that marks a
+       sandbox account was the last blue element on an otherwise green screen.
+       Tokens only - a sandbox surface may never introduce its own blue. */
+    .kx-sandbox-badge {
+        position:fixed; top:12px; right:12px; z-index:9999;
+        align-items:center; gap:6px;
+        background:var(--kx-success-weak);
+        border:1px solid var(--kx-success-border);
+        color:var(--kx-success-text);
+        font-size:11px; font-weight:700; letter-spacing:0.08em;
+        padding:5px 10px; border-radius:20px; pointer-events:none;
+    }
+    .kx-sandbox-chip {
+        align-items:center; gap:4px;
+        background:var(--kx-success-weak);
+        border:1px solid var(--kx-success-border);
+        color:var(--kx-success-text);
+        font-size:11px; font-weight:600;
+        padding:4px 10px; border-radius:10px;
+    }
     @keyframes kx-pulse { 0%,100% { opacity:1 } 50% { opacity:0.45 } }
     @media (prefers-reduced-motion: reduce) {
         .kx-state-pill[data-state="running"] .kx-dot { animation:none; }
@@ -7654,7 +7676,7 @@ console.log('🔐 Auth script loaded successfully');
      classification is authoritative and cannot be removed via the UI). Hidden
      by default; shown only when the server reports MARKETING_SANDBOX and
      badgeHidden is not set. -->
-<div id="sandboxBadge" style="display:none;position:fixed;top:12px;right:12px;z-index:9999;align-items:center;gap:6px;background:var(--gold-dim);border:1px solid var(--brand-border);color:var(--brand);font-size:11px;font-weight:700;letter-spacing:0.08em;padding:5px 10px;border-radius:20px;pointer-events:none;"></div>
+<div id="sandboxBadge" class="kx-sandbox-badge" style="display:none;"></div>
 <div class="offline-banner hidden" id="offlineBanner"><i class="fas fa-wifi"></i><span data-i18n="offline.message">You're offline • Using cached data</span></div>
 
 <!-- ==================== NEW LANDING PAGE ==================== -->
@@ -9045,6 +9067,16 @@ function toggleFaq(btn) {
                 <button type="button" class="tx-view-more-btn hidden" id="viewOlderTxBtn" onclick="toggleTransactionRange()">
                     <i class="fas fa-clock-rotate-left"></i> <span id="txOlderLabelMore" data-i18n="history.viewOlder">Older activity</span><span id="txOlderLabelBack" class="hidden" data-i18n="history.backToRecent">Back to last 30 min</span> <span id="txOlderCount"></span>
                 </button>
+
+                <!-- Shareable receipts live HERE as well as in the withdraw dialog:
+                     the dialog only opens for a customer who still passes the
+                     withdrawal gates, and "share the receipt of the payout I already
+                     received" must not depend on being eligible for a new one.
+                     Same renderer, same server data, completed rows only. -->
+                <div id="activityReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
+                    <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
+                    <div id="activityReceiptsList"></div>
+                </div>
             </div>
         </div>
 
@@ -9689,7 +9721,7 @@ function toggleFaq(btn) {
                                     <input id="sandboxReferredByCode" type="text" placeholder="Referred-by code (optional)" data-i18n-placeholder="sandbox.admin.referredByCode" style="width:200px;padding:8px;border-radius:8px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border);">
                                     <button type="button" class="btn btn-primary" onclick="createSandboxAccount()" data-i18n="sandbox.admin.createAccount">New Sandbox Account</button>
                                 </div>
-                                <div id="sandboxAccountCredentials" style="display:none;font-size:12px;color:#93c5fd;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:10px;"></div>
+                                <div id="sandboxAccountCredentials" style="display:none;font-size:12px;color:var(--kx-success-text);background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:10px;"></div>
                                 <div id="sandboxAccountInfo" style="font-size:12px;color:var(--text-secondary);"></div>
                             </div>
                         </div>
@@ -10941,7 +10973,7 @@ function toggleFaq(btn) {
                     <div style="font-size:12px;color:var(--text-secondary);"><span id="subscriptionPriceLabel">$7</span> / <span data-i18n="subscription.month">month</span></div>
                 </div>
                 <span id="subscriptionStatusBadge" class="status-badge" style="font-size:11px;padding:4px 10px;" data-i18n="subscription.status.inactive">Inactive</span>
-                <span id="sandboxIntroChip" style="display:none;align-items:center;gap:4px;font-size:11px;padding:4px 10px;border-radius:10px;background:rgba(59,130,246,0.15);color:#93c5fd;border:1px solid rgba(59,130,246,0.35);"></span>
+                <span id="sandboxIntroChip" class="kx-sandbox-chip" style="display:none;"></span>
             </div>
 
             <div id="subscriptionDetails" style="font-size:13px;color:var(--text-secondary);line-height:1.5;margin-bottom:12px;">
@@ -13039,6 +13071,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': 'The payment service is temporarily unavailable. Please try again in a few minutes.',
         'deposit.errSession': 'Your session has expired. Please sign in again, then retry the deposit.',
         'deposit.errInvalid': 'That amount could not be processed. Check the amount and try again.',
+        'admin.withdrawal.markPaid': 'Mark paid',
+        'admin.withdrawal.payoutPrompt': 'Payout reference (transaction hash or receipt id):',
+        'admin.withdrawal.payoutReferenceRequired': 'A payout reference of at least 4 characters is required.',
+        'admin.withdrawal.payoutRecorded': 'Payout recorded. The completion email and receipt have been sent.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'This payout was already recorded.',
+        'admin.withdrawal.payoutFailed': 'The payout could not be recorded.',
     },
     es: {
         'auth.subtitle': 'Trading de Arbitraje Multi-Activo',
@@ -14661,6 +14699,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': 'El servicio de pago no est\u00e1 disponible temporalmente. Int\u00e9ntalo de nuevo en unos minutos.',
         'deposit.errSession': 'Tu sesi\u00f3n ha caducado. Inicia sesi\u00f3n de nuevo y reintenta el dep\u00f3sito.',
         'deposit.errInvalid': 'No se pudo procesar ese importe. Revisa el importe e int\u00e9ntalo de nuevo.',
+        'admin.withdrawal.markPaid': 'Marcar como pagado',
+        'admin.withdrawal.payoutPrompt': 'Referencia del pago (hash de transaccion o id de recibo):',
+        'admin.withdrawal.payoutReferenceRequired': 'Se requiere una referencia de pago de al menos 4 caracteres.',
+        'admin.withdrawal.payoutRecorded': 'Pago registrado. Se han enviado el correo de finalizacion y el recibo.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'Este pago ya estaba registrado.',
+        'admin.withdrawal.payoutFailed': 'No se pudo registrar el pago.',
     },
     pt: {
         'auth.subtitle': 'Trading de Arbitragem Multi-Ativo',
@@ -16283,6 +16327,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': 'O servi\u00e7o de pagamento est\u00e1 temporariamente indispon\u00edvel. Tente novamente em alguns minutos.',
         'deposit.errSession': 'Sua sess\u00e3o expirou. Entre novamente e repita o dep\u00f3sito.',
         'deposit.errInvalid': 'N\u00e3o foi poss\u00edvel processar esse valor. Verifique o valor e tente novamente.',
+        'admin.withdrawal.markPaid': 'Marcar como pago',
+        'admin.withdrawal.payoutPrompt': 'Referencia do pagamento (hash da transacao ou id do recibo):',
+        'admin.withdrawal.payoutReferenceRequired': 'E necessaria uma referencia de pagamento com pelo menos 4 caracteres.',
+        'admin.withdrawal.payoutRecorded': 'Pagamento registrado. O e-mail de conclusao e o recibo foram enviados.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'Este pagamento ja estava registrado.',
+        'admin.withdrawal.payoutFailed': 'Nao foi possivel registrar o pagamento.',
     },
     fr: {
         'auth.subtitle': 'Trading d’Arbitrage Multi-Actifs',
@@ -17905,6 +17955,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': 'Le service de paiement est temporairement indisponible. R\u00e9essayez dans quelques minutes.',
         'deposit.errSession': 'Votre session a expir\u00e9. Reconnectez-vous, puis relancez le d\u00e9p\u00f4t.',
         'deposit.errInvalid': 'Ce montant n\'a pas pu \u00eatre trait\u00e9. V\u00e9rifiez le montant et r\u00e9essayez.',
+        'admin.withdrawal.markPaid': 'Marquer comme paye',
+        'admin.withdrawal.payoutPrompt': 'Reference du paiement (hash de transaction ou identifiant de recu) :',
+        'admin.withdrawal.payoutReferenceRequired': 'Une reference de paiement d\'au moins 4 caracteres est requise.',
+        'admin.withdrawal.payoutRecorded': 'Paiement enregistre. L\'e-mail de confirmation et le recu ont ete envoyes.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'Ce paiement etait deja enregistre.',
+        'admin.withdrawal.payoutFailed': 'Le paiement n\'a pas pu etre enregistre.',
     },
     ar: {
         'auth.subtitle': 'تداول المراجحة متعدد الأصول',
@@ -19527,6 +19583,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': '\u062e\u062f\u0645\u0629 \u0627\u0644\u062f\u0641\u0639 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d\u0629 \u0645\u0624\u0642\u062a\u064b\u0627. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0628\u0636\u0639 \u062f\u0642\u0627\u0626\u0642.',
         'deposit.errSession': '\u0627\u0646\u062a\u0647\u062a \u062c\u0644\u0633\u062a\u0643. \u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u062b\u0645 \u0623\u0639\u062f \u0645\u062d\u0627\u0648\u0644\u0629 \u0627\u0644\u0625\u064a\u062f\u0627\u0639.',
         'deposit.errInvalid': '\u062a\u0639\u0630\u0631 \u0645\u0639\u0627\u0644\u062c\u0629 \u0647\u0630\u0627 \u0627\u0644\u0645\u0628\u0644\u063a. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0628\u0644\u063a \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
+        'admin.withdrawal.markPaid': 'تحديد كمدفوع',
+        'admin.withdrawal.payoutPrompt': 'مرجع الدفع (تجزئة المعاملة أو معرف الإيصال):',
+        'admin.withdrawal.payoutReferenceRequired': 'مطلوب مرجع دفع من 4 أحرف على الأقل.',
+        'admin.withdrawal.payoutRecorded': 'تم تسجيل الدفع. تم إرسال بريد الإتمام والإيصال.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'تم تسجيل هذا الدفع مسبقًا.',
+        'admin.withdrawal.payoutFailed': 'تعذّر تسجيل الدفع.',
     },
     zh: {
         'auth.subtitle': '多资产套利交易',
@@ -21149,6 +21211,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': '\u652f\u4ed8\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\u3002\u8bf7\u51e0\u5206\u949f\u540e\u91cd\u8bd5\u3002',
         'deposit.errSession': '\u60a8\u7684\u4f1a\u8bdd\u5df2\u8fc7\u671f\u3002\u8bf7\u91cd\u65b0\u767b\u5f55\u540e\u518d\u8bd5\u5165\u91d1\u3002',
         'deposit.errInvalid': '\u65e0\u6cd5\u5904\u7406\u8be5\u91d1\u989d\u3002\u8bf7\u68c0\u67e5\u91d1\u989d\u540e\u91cd\u8bd5\u3002',
+        'admin.withdrawal.markPaid': '标记为已支付',
+        'admin.withdrawal.payoutPrompt': '付款参考（交易哈希或收据编号）：',
+        'admin.withdrawal.payoutReferenceRequired': '需要至少 4 个字符的付款参考。',
+        'admin.withdrawal.payoutRecorded': '付款已记录。完成邮件和收据已发送。',
+        'admin.withdrawal.payoutAlreadyRecorded': '该付款已记录。',
+        'admin.withdrawal.payoutFailed': '无法记录付款。',
     },
     vi: {
         'auth.subtitle': 'Giao dịch chênh lệch giá đa tài sản',
@@ -22752,7 +22820,12 @@ const TRANSLATIONS = {
         'deposit.errUnavailable': 'Dịch vụ thanh toán tạm thời không khả dụng. Vui lòng thử lại sau vài phút.',
         'deposit.errSession': 'Phiên của bạn đã hết hạn. Vui lòng đăng nhập lại, sau đó thử nạp lại.',
         'deposit.errInvalid': 'Không thể xử lý số tiền đó. Hãy kiểm tra số tiền và thử lại.',
-
+        'admin.withdrawal.markPaid': 'Đánh dấu đã thanh toán',
+        'admin.withdrawal.payoutPrompt': 'Mã tham chiếu thanh toán (mã giao dịch hoặc mã biên nhận):',
+        'admin.withdrawal.payoutReferenceRequired': 'Cần mã tham chiếu thanh toán ít nhất 4 ký tự.',
+        'admin.withdrawal.payoutRecorded': 'Đã ghi nhận thanh toán. Email hoàn tất và biên nhận đã được gửi.',
+        'admin.withdrawal.payoutAlreadyRecorded': 'Khoản thanh toán này đã được ghi nhận.',
+        'admin.withdrawal.payoutFailed': 'Không thể ghi nhận thanh toán.',
     }
 };
 // Copy translations for other languages
@@ -29764,17 +29837,21 @@ async function syncWalletFromServer() {
 // balance, a status or a withdrawal record.
 APP.receiptRows = APP.receiptRows || [];
 
+// One renderer, several hosts: the withdraw dialog AND the Activity card. Both
+// show the same rows and the same buttons, so a customer who can no longer open
+// the withdraw dialog can still share a receipt they already earned.
+const RECEIPT_HOSTS = [
+    { section: 'withdrawReceiptsSection', list: 'withdrawReceiptsList' },
+    { section: 'activityReceiptsSection', list: 'activityReceiptsList' }
+];
+
 function renderWithdrawalReceipts() {
-    const section = document.getElementById('withdrawReceiptsSection');
-    const list = document.getElementById('withdrawReceiptsList');
-    if (!section || !list) return;
+    const hosts = RECEIPT_HOSTS
+        .map(function (h) { return { section: document.getElementById(h.section), list: document.getElementById(h.list) }; })
+        .filter(function (h) { return h.section && h.list; });
+    if (!hosts.length) return;
     const rows = Array.isArray(APP.receiptRows) ? APP.receiptRows : [];
-    if (!rows.length) {
-        list.innerHTML = '';
-        section.style.display = 'none';
-        return;
-    }
-    list.innerHTML = rows.map(function (w) {
+    const html = rows.map(function (w) {
         const id = Number(w.id);
         const amount = '$' + (Number(w.amount) || 0).toFixed(2);
         const when = w.created_at ? new Date(w.created_at).toLocaleDateString(appLocale()) : '';
@@ -29787,7 +29864,10 @@ function renderWithdrawalReceipts() {
             + '<i class="fas fa-link"></i> ' + escapeHtml(t('withdraw.receipts.copy')) + '</button>'
             + '</span></div>';
     }).join('');
-    section.style.display = 'block';
+    hosts.forEach(function (h) {
+        h.list.innerHTML = rows.length ? html : '';
+        h.section.style.display = rows.length ? 'block' : 'none';
+    });
 }
 
 async function loadWithdrawalReceipts() {
@@ -30619,6 +30699,13 @@ function showView(name, opts) {
     }
     var activeLink = (typeof document.querySelector === 'function') ? document.querySelector(KX_VIEW_LINKS[view]) : null;
     if (activeLink) activeLink.classList.add('active');
+
+    // The Activity view hosts the shareable-receipt block, so it refreshes when
+    // the customer navigates to it: a payout completed after login must appear
+    // without a reload.
+    if (view === 'activity' && typeof loadWithdrawalReceipts === 'function') {
+        loadWithdrawalReceipts();
+    }
 
     // Restores wallet-section visibility (updateUI owns it) when coming back.
     if (view === 'overview' && !opts.initial && typeof updateUI === 'function' && APP.liveData) {
@@ -32648,11 +32735,24 @@ function renderAdminWithdrawals(withdrawals) {
     }
     
     tbody.innerHTML = withdrawals.map(function(w) {
-        const statusColor = w.status === 'approved' ? 'color:#5EA0FF;' : (w.status === 'pending' ? 'color:#E8973B;' : 'color:#E5484D;');
-        const actionBtns = w.status === 'pending' ? 
-            '<button type="button" class="btn btn-success btn-sm" onclick="approveWithdrawal(' + w.id + ')" style="margin-right:4px;">' + t('admin.approve') + '</button>' +
-            '<button type="button" class="btn btn-danger btn-sm" onclick="rejectWithdrawal(' + w.id + ')">' + t('admin.reject') + '</button>' : 
-            '<span style="' + statusColor + '">' + withdrawalStatusLabel(w.status) + '</span>';
+        // completed reads as success; approved as authorised; rejected as failure.
+        const statusColor = w.status === 'completed' ? 'color:var(--kx-success-text);'
+            : (w.status === 'approved' ? 'color:#5EA0FF;' : (w.status === 'pending' ? 'color:#E8973B;' : 'color:#E5484D;'));
+        // pending   -> approve / reject
+        // approved  -> record the payout: the ONLY path to 'completed', and the
+        //              step that sends the completion email and the receipt
+        // completed -> terminal, status only (a payout is never un-sent)
+        let actionBtns;
+        if (w.status === 'pending') {
+            actionBtns = '<button type="button" class="btn btn-success btn-sm" onclick="approveWithdrawal(' + w.id + ')" style="margin-right:4px;">' + t('admin.approve') + '</button>' +
+                '<button type="button" class="btn btn-danger btn-sm" onclick="rejectWithdrawal(' + w.id + ')">' + t('admin.reject') + '</button>';
+        } else if (w.status === 'approved') {
+            actionBtns = '<button type="button" class="btn btn-success btn-sm" onclick="completeWithdrawal(' + w.id + ')" style="margin-right:4px;">'
+                + '<i class="fas fa-money-bill-transfer"></i> ' + t('admin.withdrawal.markPaid') + '</button>' +
+                '<span style="' + statusColor + '">' + withdrawalStatusLabel(w.status) + '</span>';
+        } else {
+            actionBtns = '<span style="' + statusColor + '">' + withdrawalStatusLabel(w.status) + '</span>';
+        }
         
         return '<tr style="border-bottom:1px solid var(--border);">' +
             '<td style="padding:8px;">' + w.id + '</td>' +
@@ -32663,6 +32763,49 @@ function renderAdminWithdrawals(withdrawals) {
             '<td style="padding:8px;">' + actionBtns + '</td>' +
         '</tr>';
     }).join('');
+}
+
+/**
+ * Record that a payout actually left: approved -> completed.
+ *
+ * The reference is REQUIRED because it is the evidence that money moved; without
+ * it the row would read "completed" while nobody could prove anything. The
+ * server performs the transition atomically, so a double click is a no-op
+ * (duplicate:true) and a pending or rejected row is refused. This function only
+ * calls that route and re-reads the table.
+ */
+async function completeWithdrawal(id) {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId) || numericId <= 0) return;
+    const entered = window.prompt(t('admin.withdrawal.payoutPrompt'));
+    if (entered === null) return;
+    const reference = String(entered).trim();
+    if (reference.length < 4) {
+        showToast(t('admin.withdrawal.payoutReferenceRequired'), 'error');
+        return;
+    }
+    try {
+        const res = await fetch('/api/admin/withdrawals/' + encodeURIComponent(numericId) + '/complete', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + localStorage.getItem('jwt_token')
+            },
+            body: JSON.stringify({ reference: reference })
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) { data = {}; }
+        if (!res.ok) {
+            showToast(translateBackendMessage(data.error, 'admin.withdrawal.payoutFailed'), 'error');
+            return;
+        }
+        showToast(data && data.duplicate
+            ? t('admin.withdrawal.payoutAlreadyRecorded')
+            : t('admin.withdrawal.payoutRecorded'), 'success');
+        if (typeof loadAdminData === 'function') loadAdminData();
+    } catch (e) {
+        showToast(t('admin.withdrawal.payoutFailed'), 'error');
+    }
 }
 
 // ============ ADMIN SUBSCRIPTIONS (read-only visibility) ============

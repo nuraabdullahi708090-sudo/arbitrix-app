@@ -85,11 +85,21 @@ test('internal MARKETING_SANDBOX classification is unchanged', () => {
 });
 
 test('badge styling + RTL positioning hooks are unchanged', () => {
+    // The badge is styled by a class (so the sandbox accent comes from the shared
+    // success tokens) instead of an inline colour block. Position and behaviour
+    // are unchanged, and the RTL flip still targets the id.
     const el = INDEX.match(/<div id="sandboxBadge"[^>]*><\/div>/);
     assert.ok(el, 'sandboxBadge element missing');
-    assert.ok(el[0].includes('position:fixed'), 'badge stays fixed');
-    assert.ok(el[0].includes('right:12px'), 'badge stays right-positioned (LTR)');
-    assert.ok(el[0].includes('pointer-events:none'), 'badge stays non-interactive');
+    assert.ok(el[0].includes('class="kx-sandbox-badge"'), 'the badge carries its styling class');
+    assert.ok(!/background|color:/.test(el[0]), 'no inline colour on the element');
+
+    const start = INDEX.indexOf('.kx-sandbox-badge {');
+    assert.ok(start > 0, 'the badge rule exists');
+    const rule = INDEX.slice(start, INDEX.indexOf('}', start));
+    assert.ok(rule.includes('position:fixed'), 'badge stays fixed');
+    assert.ok(rule.includes('right:12px'), 'badge stays right-positioned (LTR)');
+    assert.ok(rule.includes('pointer-events:none'), 'badge stays non-interactive');
+    assert.ok(rule.includes('var(--kx-success-text)'), 'the accent is the production success token');
     assert.ok(INDEX.includes('html[dir="rtl"] #sandboxBadge{right:auto !important;left:12px !important;}'), 'RTL flip intact');
 });
 

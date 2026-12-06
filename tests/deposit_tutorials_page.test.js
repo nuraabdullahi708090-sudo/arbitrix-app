@@ -377,8 +377,8 @@ test('15. the retired tutorial keys are absent in all six locales', () => {
             assert.ok(String(T[lang][key] || '').trim().length > 0, lang + '.' + key + ' is empty');
         });
     });
-    assert.strictEqual(Object.keys(T.en).length, 1601, 'dictionary size pinned at 1601 keys/locale');
-    LANGS.forEach((lang) => assert.strictEqual(Object.keys(T[lang]).length, 1601));
+    assert.strictEqual(Object.keys(T.en).length, 1607, 'dictionary size pinned at 1607 keys/locale');
+    LANGS.forEach((lang) => assert.strictEqual(Object.keys(T[lang]).length, 1607));
 });
 
 test('16. every data-i18n reference on the page and in the app is defined', () => {

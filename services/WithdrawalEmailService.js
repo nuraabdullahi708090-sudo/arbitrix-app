@@ -47,7 +47,11 @@ const DEDUPE_TABLE = 'withdrawal_email_log';
 const KIND_REQUEST = 'request';
 const KIND_COMPLETED = 'completed';
 const KIND_REJECTED = 'rejected';
-const TERMINAL_KINDS = [KIND_COMPLETED, KIND_REJECTED];
+// `paid` is the REAL payout completion (migration 069). It is separate from
+// `completed`, which `approved` has always used, so the approval email and the
+// settlement email are two events with two claim keys.
+const KIND_PAID = 'paid';
+const TERMINAL_KINDS = [KIND_COMPLETED, KIND_REJECTED, KIND_PAID];
 
 function normalizeKind(kind) {
     const value = String(kind || '').trim().toLowerCase();
@@ -847,6 +851,7 @@ module.exports = {
     KIND_REQUEST,
     KIND_COMPLETED,
     KIND_REJECTED,
+    KIND_PAID,
     TERMINAL_KINDS,
     normalizeKind,
     eventKeyFor,

@@ -1468,6 +1468,36 @@ async function addTransaction(userId, type, amount, detail) {
 }
 
 /**
+ * Terminal approved -> completed transition (migration 069).
+ *
+ * `approved` authorises a payout; it does not confirm one. This records the
+ * payout reference an admin was given by the payment rail, and the database
+ * performs the transition in ONE locked statement, so:
+ *   - a replay with the same reference returns duplicate:true (no second email,
+ *     no second receipt, no second audit row);
+ *   - a pending or rejected row is refused and nothing is written;
+ *   - a missing function (migration 069 not applied) is reported as such so the
+ *     route can answer 503 instead of pretending the payout was recorded.
+ */
+async function completeWithdrawalAtomic(withdrawalId, reference, adminId) {
+  try {
+    const { data, error } = await supabaseAdmin.rpc('complete_withdrawal_safe', {
+      p_withdrawal_id: Number(withdrawalId),
+      p_payout_reference: String(reference || ''),
+      p_admin_id: adminId === undefined || adminId === null ? null : Number(adminId)
+    });
+    if (error) {
+      const missing = error.code === '42883' || error.code === 'PGRST202'
+        || /could not find the function/i.test(error.message || '');
+      return { ok: false, missing: missing, error: error };
+    }
+    return { ok: true, result: data };
+  } catch (error) {
+    return { ok: false, error: error };
+  }
+}
+
+/**
  * Reject a production withdrawal through reject_withdrawal_safe() (migration 067).
  *
  * WHY: rejecting used to be four separate round-trips (status -> wallet credit ->
@@ -12444,6 +12474,128 @@ app.put('/api/admin/withdrawals/:id/reject', authMiddleware, adminMiddleware, as
   }, ENV_PRODUCTION);
 
   res.json({ success: true, duplicate: result.duplicate === true, refunded: true });
+});
+
+/**
+ * Record that a withdrawal's payout actually left (approved -> completed).
+ *
+ * The customer is told the money was sent ONLY after the database transition
+ * committed. The completion email (with its receipt link) is sent from here,
+ * after the fact, and its own durable claim key means a retried request cannot
+ * produce a second message. Rejecting a completed withdrawal is impossible, so
+ * this is the one terminal state a payout can reach.
+ */
+app.post('/api/admin/withdrawals/:id/complete', authMiddleware, adminMiddleware, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    return res.status(400).json({ error: 'Invalid withdrawal id', code: 'INVALID_WITHDRAWAL_ID' });
+  }
+  const reference = String((req.body && req.body.reference) || '').trim();
+  if (reference.length < 4 || reference.length > 200) {
+    return res.status(400).json({
+      error: 'A payout reference (transaction hash or receipt id) of at least 4 characters is required.',
+      code: 'PAYOUT_REFERENCE_REQUIRED'
+    });
+  }
+
+  const outcome = await completeWithdrawalAtomic(id, reference, req.user && req.user.id);
+
+  if (!outcome.ok) {
+    if (outcome.missing) {
+      console.error('[withdrawals] complete_withdrawal_safe is missing; apply migration 069 '
+        + '(the withdrawal was NOT changed)');
+      return res.status(503).json({
+        error: 'Payout recording is unavailable. The withdrawal was not changed.',
+        code: 'COMPLETION_ENGINE_UNAVAILABLE',
+        retryable: true
+      });
+    }
+    console.error('[withdrawals] complete RPC failed', {
+      withdrawalId: id,
+      code: outcome.error && outcome.error.code
+    });
+    return res.status(502).json({
+      error: 'The payout could not be recorded; nothing was changed. Please retry.',
+      code: 'COMPLETION_FAILED',
+      retryable: true
+    });
+  }
+
+  const result = (outcome.result && typeof outcome.result === 'object')
+    ? outcome.result
+    : { success: false, reason: 'invalid-response' };
+
+  if (result.success !== true) {
+    switch (result.reason) {
+      case 'not-found':
+        return res.status(404).json({ error: 'Withdrawal not found' });
+      case 'invalid-reference':
+        return res.status(400).json({
+          error: 'A payout reference (transaction hash or receipt id) of at least 4 characters is required.',
+          code: 'PAYOUT_REFERENCE_REQUIRED'
+        });
+      case 'not-approved':
+        return res.status(409).json({
+          error: 'Approve the withdrawal before recording its payout.',
+          code: 'WITHDRAWAL_NOT_APPROVED',
+          status: result.status || null
+        });
+      case 'already-rejected':
+        return res.status(409).json({
+          error: 'This withdrawal was rejected and refunded; it cannot be marked as paid.',
+          code: 'WITHDRAWAL_ALREADY_REJECTED'
+        });
+      case 'already-completed':
+        return res.status(409).json({
+          error: 'This withdrawal is already marked as paid with a different reference.',
+          code: 'WITHDRAWAL_ALREADY_COMPLETED'
+        });
+      default:
+        console.error('[withdrawals] complete refused', { withdrawalId: id, reason: result.reason });
+        return res.status(500).json({ error: 'The payout could not be recorded.', code: 'COMPLETION_FAILED' });
+    }
+  }
+
+  const duplicate = result.duplicate === true;
+
+  // Audit: the transition columns are the record of first resort; this row makes
+  // the action attributable in the admin audit view. Never fatal - the payout is
+  // already recorded and a failing audit insert must not imply otherwise.
+  if (!duplicate) {
+    try {
+      await supabaseAdmin.from('audit_logs').insert({
+        action: 'withdrawal_completed',
+        target_type: 'withdrawal',
+        target_id: Number(result.withdrawal_id || id),
+        user_id: Number(result.user_id) || null,
+        performed_by: (req.user && req.user.id) || null,
+        ip_address: req.ip,
+        details: 'Payout recorded: ' + reference + ' (amount ' + Number(result.amount) + ')'
+      });
+    } catch (auditError) {
+      console.warn('[withdrawals] completion audit row failed', {
+        withdrawalId: id,
+        message: auditError && auditError.message
+      });
+    }
+
+    notifyWithdrawalStatusChange({
+      id: Number(result.withdrawal_id || id),
+      user_id: Number(result.user_id),
+      amount: Number(result.amount),
+      status: 'completed',
+      address: result.address,
+      created_at: result.created_at
+    }, ENV_PRODUCTION);
+  }
+
+  res.json({
+    success: true,
+    duplicate: duplicate,
+    status: 'completed',
+    payoutReference: result.payout_reference || reference,
+    completedAt: result.completed_at || null
+  });
 });
 
 app.get('/api/admin/transactions', authMiddleware, adminMiddleware, async (req, res) => {
