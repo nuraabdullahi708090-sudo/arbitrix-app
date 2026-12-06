@@ -15,12 +15,12 @@
 
 const { BRAND } = require('./brand');
 const { escapeHtml } = require('./kycEmails');
+const { formatDisplayDateTime } = require('./KxTime');
 
 /** The platform settles withdrawals in USDT on TRON; there is no per-row column. */
 const WITHDRAWAL_CURRENCY = 'USDT';
 const WITHDRAWAL_NETWORK = 'TRC20';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
  * ONE neutral greeting for every recipient.
@@ -107,15 +107,6 @@ function withdrawalReference(id) {
     return value ? 'WD-' + value : 'WD';
 }
 
-/** "05 Dec 2026 09:15 UTC" - locale independent, so a test can assert it. */
-function formatUtcDateTime(value) {
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Not available';
-    const pad = (n) => String(n).padStart(2, '0');
-    return pad(date.getUTCDate()) + ' ' + MONTHS[date.getUTCMonth()] + ' ' + date.getUTCFullYear() +
-        ' ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ' UTC';
-}
-
 /** First 6 + last 4; anything shorter is shown as-is (it is still escaped). */
 function maskAddress(address) {
     const value = String(address === null || address === undefined ? '' : address).trim();
@@ -146,7 +137,7 @@ function buildWithdrawalEmail(input) {
     const reference = withdrawalReference(opts.id);
     const status = normalizeStatus(opts.status);
     const statusText = STATUS_LABELS[status];
-    const requestedAt = formatUtcDateTime(opts.createdAt || new Date());
+    const requestedAt = formatDisplayDateTime(opts.createdAt || new Date()) || 'Not available';
     const destination = maskAddress(opts.address);
 
     const pillBackground = status === 'rejected' ? '#FDE8E8' : status === 'completed' ? '#E7F7EF' : '#FEF3C7';
@@ -269,7 +260,7 @@ function buildWithdrawalStatusEmail(input) {
     const outcome = terminalOutcome(status) || 'completed';
     const success = outcome !== 'rejected';
     const statusText = STATUS_LABELS[status] || (success ? 'Completed' : 'Rejected');
-    const requestedAt = formatUtcDateTime(opts.createdAt || new Date());
+    const requestedAt = formatDisplayDateTime(opts.createdAt || new Date()) || 'Not available';
     const destination = maskAddress(opts.address);
 
     // A receipt link exists only for a genuinely COMPLETED withdrawal. The URL is
@@ -436,7 +427,6 @@ module.exports = {
     statusLabel,
     formatAmount,
     withdrawalReference,
-    formatUtcDateTime,
     greeting,
     maskAddress,
     rawStatus,

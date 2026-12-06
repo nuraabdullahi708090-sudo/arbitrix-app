@@ -13133,3 +13133,48 @@ written to FAIL against the code as it shipped.
   forged token, pending payout 409, production id 404, simulated page + unchanged
   production page), `tests/withdrawal_receipt_ui.test.js` (tests 5 and 5b rewritten
   for the new contract). Full suite 5243 / 5240 pass / 0 fail / 3 skipped.
+
+
+## One customer-facing clock: West Africa Time (2026-12-06)
+
+- PROBLEM: the same completed withdrawal printed 3:07 PM in Transaction History and
+  2:07 PM UTC on its receipt - one instant, two zones, which reads as two events.
+  Four surfaces disagreed because three different renderers existed: history used
+  `toLocaleTimeString()` (the DEVICE zone), the email used `getUTC*`, and the public
+  receipt page was server-rendered in UTC and then REWRITTEN in the reader's zone by
+  an inline script. The PDF/viewer used the device zone as well.
+- RULE NOW: the database keeps UTC; every CUSTOMER-FACING withdrawal timestamp is
+  rendered through ONE formatter in Africa/Lagos (WAT, UTC+1, no DST) and prints
+  `06 Dec 2026, 3:07:04 PM WAT`. Same string in History, the emails, the receipt
+  page, the in-app viewer and the PDF.
+- `services/KxTime.js` is the server implementation (`DISPLAY_TIME_ZONE`,
+  `formatDisplayDateTime`). `public/index.html` mirrors it as `displayDateTime`
+  (same algorithm) because the page cannot import a server module; a test executes
+  both and asserts they agree for a matrix of instants.
+- The conversion is done by `Intl` with `timeZone: 'Africa/Lagos'`, never by adding
+  an offset: 23:30Z must print as the NEXT DAY, 12:30 AM, which arithmetic on a
+  display string gets wrong. If a runtime has no timezone data the formatter prints
+  an explicit `UTC` label instead of guessing - the label always names the zone.
+- Client call sites converted to `displayDateTime`: transaction-log merge (server
+  rows and the placeholder adoption), deposit history, sandbox withdrawal list,
+  withdraw-submit optimistic entries, the deposit success screen, bonus/withdraw
+  history rows, and `receiptDateLabel` (viewer + PDF).
+- The public receipt page is now SERVER-rendered in WAT and its inline script no
+  longer touches the date at all (the reader's device clock must never change what
+  a receipt says). `RECEIPT_PAGE_SCRIPT` is share/copy only, and the route still
+  pins it with a SHA-256 CSP hash.
+- `services/withdrawalEmails.js` `formatUtcDateTime` was DELETED (its name was a
+  lie): both email builders call `formatDisplayDateTime` directly.
+- Pins: `tests/withdrawal_time_consistency.test.js` (13) runs the real modules and
+  the real page snippets for all four surfaces, the zone/date-rollover cases, the
+  client/server equality, and "no history `time:` uses the device zone".
+  `tests/receipt_time_and_greeting.test.js` 5-8 were rewritten for the new
+  contract (they previously pinned the device-zone rewrite).
+- Sandbox harnesses that eval page code in a `vm` now inject `displayDateTime`
+  (bot_start_profit_pause_ux, sandbox_tx_history_reconciliation,
+  sandbox_withdraw_status) - without it those blocks throw a ReferenceError.
+- Deliberately NOT changed: relative labels ("2 minutes ago"), the equity chart's
+  compressed HH:MM axis, money formatting, and the admin console's own readouts.
+- `.tx-time` in the design layer was `white-space:nowrap`; the full clock is ~3x
+  longer than the old "3:07:04 PM" device string, so that rule now allows wrapping
+  (a 10px timestamp must not force a 320px row wider than the card).

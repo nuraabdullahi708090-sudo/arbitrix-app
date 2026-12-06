@@ -195,7 +195,7 @@ describe('the public receipt page', function () {
     assert.match(html, /Completed/);
     assert.ok(html.includes(shared.reference));
     assert.match(html, /confirms the recorded status/i);
-    assert.match(html, /04 Dec 2026, 10:00 UTC/);
+    assert.match(html, /04 Dec 2026, 11:00:00 AM WAT/);
   });
 
   test('a sandbox receipt page is visually identical to a production one', async function () {
@@ -245,7 +245,7 @@ describe('the public receipt page', function () {
     assert.match(html, /<time id="kxReceiptTime" datetime="2026-12-04T10:00:00\.000Z">/, 'the withdrawal instant');
     assert.ok(!/2026-12-04T1[4-9]:/.test(html), 'never the mint/link time');
     // The no-script fallback stays in the document, locale independent.
-    assert.match(html, />04 Dec 2026, 10:00 UTC<\/time>/);
+    assert.match(html, />04 Dec 2026, 11:00:00 AM WAT<\/time>/);
   });
 
   test('the sandbox page carries its own withdrawal instant in the same shape', async function () {

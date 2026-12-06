@@ -37,7 +37,6 @@ const {
   buildWithdrawalEmail,
   formatAmount,
   withdrawalReference,
-  formatUtcDateTime,
   maskAddress,
   statusLabel
 } = require('../services/withdrawalEmails');
@@ -219,8 +218,15 @@ test('2a. amounts, references and statuses use the real record values', function
     assert.strictEqual(statusLabel('made-up'), 'Pending review');
 });
 
-test('2b. the timestamp is UTC and deterministic', function () {
-    assert.strictEqual(formatUtcDateTime('2026-12-05T09:15:00Z'), '05 Dec 2026 09:15 UTC');
+test('2b. the timestamp is WAT (Africa/Lagos) and deterministic', function () {
+    const { formatDisplayDateTime } = require('../services/KxTime');
+    const formatUtcDateTime = (v) => formatDisplayDateTime(v) || 'Not available';
+    // The ONE customer-facing clock: UTC in the database, West Africa Time on every
+    // surface (email, History, receipt page, PDF). 14:07:04Z prints as 3:07:04 PM.
+    assert.strictEqual(formatUtcDateTime('2026-12-05T09:15:00Z'), '05 Dec 2026, 10:15:00 AM WAT');
+    assert.strictEqual(formatUtcDateTime('2026-12-06T14:07:04.751Z'), '06 Dec 2026, 3:07:04 PM WAT');
+    assert.strictEqual(formatUtcDateTime('2026-12-06T23:30:00Z'), '07 Dec 2026, 12:30:00 AM WAT',
+        'the date rolls over with the zone, not with UTC');
     assert.strictEqual(formatUtcDateTime('invalid'), 'Not available');
 });
 
@@ -239,7 +245,7 @@ test('2d. the email carries every required detail and the brand', function () {
     assert.match(mail.html, /73\.40 USDT/);
     assert.match(mail.html, /WD-321/);
     assert.match(mail.html, /Pending review/);
-    assert.match(mail.html, /05 Dec 2026 09:15 UTC/);
+    assert.match(mail.html, /05 Dec 2026, 10:15:00 AM WAT/);
     assert.match(mail.html, /USDT \(TRC20\)/);
     assert.match(mail.html, /TXyzEx\.\.\.0001/);
     // The greeting is neutral by design: the account's display name is never printed
@@ -561,7 +567,7 @@ test('6a. a retry reports the CURRENT state of the withdrawal record', async fun
     assert.strictEqual(h.sends.length, 1);
     assert.match(h.sends[0].payload.html, /55\.00 USDT/);
     assert.match(h.sends[0].payload.html, /Completed/);
-    assert.match(h.sends[0].payload.html, /04 Dec 2026 08:00 UTC/);
+    assert.match(h.sends[0].payload.html, /04 Dec 2026, 9:00:00 AM WAT/);
 });
 
 test('6b. a retry whose withdrawal row no longer exists is skipped, not sent', async function () {

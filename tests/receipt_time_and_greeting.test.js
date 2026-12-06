@@ -101,21 +101,19 @@ test('5. the public page exposes the WITHDRAWAL instant in a <time> element', fu
     reference: 'RCPT-DDD0F9E4F1', recordedAt: INSTANT
   });
   assert.match(html, /<time id="kxReceiptTime" datetime="2026-12-06T14:07:04\.751Z">/);
-  // The no-script fallback is the locale-independent UTC form of the same instant.
-  assert.match(html, />06 Dec 2026, 14:07 UTC<\/time>/);
+  // Rendered on the SERVER in the one customer-facing zone, so the page reads the
+  // same with or without scripts and whatever the reader's device is set to.
+  assert.match(html, />06 Dec 2026, 3:07:04 PM WAT<\/time>/);
 });
 
-test('6. the page script reformats that attribute in the reader’s zone, like History', function () {
-  // Execute the SHIPPED script against a fake <time> element.
+test('6. the page script never rewrites the date', function () {
   const html = Receipts.renderReceiptPage({ amount: 10, reference: 'RCPT-AAAAAAAAAA', recordedAt: INSTANT });
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.strictEqual(script, Receipts.RECEIPT_PAGE_SCRIPT, 'the document runs exactly the hashed script');
+  assert.ok(!/kxReceiptTime/.test(script), 'the reader\'s device clock must not change a receipt');
+  assert.ok(!/toLocale/.test(script), 'no device-zone formatting is left in the page');
 
-  const element = {
-    textContent: '06 Dec 2026, 14:07 UTC',
-    getAttribute: (name) => (name === 'datetime' ? INSTANT : null)
-  };
-  // The script also wires the share buttons, so the sandbox needs those globals.
+  const element = { textContent: '06 Dec 2026, 3:07:04 PM WAT', getAttribute: () => INSTANT };
   const sandbox = {
     document: {
       title: 'Kalderix - Withdrawal receipt',
@@ -130,38 +128,39 @@ test('6. the page script reformats that attribute in the reader’s zone, like H
   };
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
-
-  const date = new Date(INSTANT);
-  assert.strictEqual(element.textContent, date.toLocaleDateString() + ' ' + date.toLocaleTimeString(),
-    'the exact construction Transaction History uses');
-  assert.ok(!/UTC/.test(element.textContent), 'no UTC suffix once the script has run');
+  assert.strictEqual(element.textContent, '06 Dec 2026, 3:07:04 PM WAT', 'the server text survives the script');
 });
 
-test('7. the in-app viewer and the PDF use the same formatting as History', function () {
+test('7. the in-app viewer and the PDF use the same function as History', function () {
   const start = INDEX.indexOf('function receiptDateLabel(value) {');
   assert.ok(start > 0, 'receiptDateLabel exists');
   const end = INDEX.indexOf('\n}', start) + 2;
   const source = INDEX.slice(start, end);
-  const sandbox = { Date, appLocale: () => 'en-US' };
+  const sandbox = { displayDateTime: (v) => require('../services/KxTime').formatDisplayDateTime(v) };
   vm.createContext(sandbox);
   vm.runInContext(source + '\n;receiptDateLabel;', sandbox);
-  const label = sandbox.receiptDateLabel(INSTANT);
-  const date = new Date(INSTANT);
-  assert.strictEqual(label, date.toLocaleDateString() + ' ' + date.toLocaleTimeString());
-  // The regression: a UTC-pinned variant used to print 14:07 while History said 15:07.
-  assert.ok(!/UTC/.test(label), 'no UTC pinning in the app either');
-  assert.ok(!/timeZone/.test(source), 'the formatter does not override the zone');
+  assert.strictEqual(sandbox.receiptDateLabel(INSTANT), '06 Dec 2026, 3:07:04 PM WAT');
+  assert.match(source, /displayDateTime\(/, 'the viewer delegates to the one formatter');
+  assert.ok(!/toLocale/.test(source), 'no device-zone formatting remains');
 });
 
-test('8. the three surfaces agree for the owner’s own numbers', function () {
-  // The report: history 3:07 pm, receipt 2:07 pm UTC - the same instant, two zones.
-  // With one formatting rule the strings are equal by construction.
-  const date = new Date(INSTANT);
-  const history = date.toLocaleTimeString();            // what the transaction log prints
-  const receiptPage = date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
-  assert.ok(receiptPage.endsWith(history), 'the receipt carries the exact history time');
-  assert.strictEqual(receiptPage.split(' ').slice(-2).join(' ').replace(/\s+/g, ' ').trim(),
-    history.replace(/\s+/g, ' ').trim());
+test('8. the four surfaces agree on the owner\'s own numbers', function () {
+  const { formatDisplayDateTime } = require('../services/KxTime');
+  const expected = '06 Dec 2026, 3:07:04 PM WAT';
+
+  const mail = Emails.buildWithdrawalStatusEmail({
+    amount: 150, id: 61, status: 'completed', address: 'TXyzExample000000000000000000000001',
+    createdAt: INSTANT, receiptUrl: 'https://kalderix.co/receipt/tok', receiptReference: 'RCPT-DDD0F9E4F1'
+  });
+  const page = Receipts.renderReceiptPage({
+    amount: 150, currency: 'USDT', network: 'TRC20',
+    reference: 'RCPT-DDD0F9E4F1', recordedAt: INSTANT
+  });
+
+  assert.strictEqual(formatDisplayDateTime(INSTANT), expected, 'the shared clock');
+  assert.ok(mail.html.includes(expected), 'the email prints it');
+  assert.ok(mail.text.includes(expected), 'the plain-text part prints it');
+  assert.ok(page.includes(expected), 'the receipt page prints it');
 });
 
 test('9. the instant is the withdrawal row, never the receipt or the page load', function () {

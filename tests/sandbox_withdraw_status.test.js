@@ -82,6 +82,8 @@ test('syncSandboxWithdrawHistory functionally maps server rows (vm)', () => {
         console,
         Number,
         Date,
+        // The page's single customer clock (mirrors services/KxTime.js).
+        displayDateTime: require('../services/KxTime').formatDisplayDateTime,
     };
     vm.createContext(sandbox);
     vm.runInContext(fn + '\nthis.__run = syncSandboxWithdrawHistory;', sandbox);
@@ -112,6 +114,8 @@ test('syncSandboxWithdrawHistory is a no-op for production accounts (vm)', () =>
         console,
         Number,
         Date,
+        // The page's single customer clock (mirrors services/KxTime.js).
+        displayDateTime: require('../services/KxTime').formatDisplayDateTime,
     };
     vm.createContext(sandbox);
     vm.runInContext(fn + '\nthis.__run = syncSandboxWithdrawHistory;', sandbox);
