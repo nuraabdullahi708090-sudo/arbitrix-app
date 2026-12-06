@@ -10,7 +10,8 @@
  *   - Share uses the Web Share API when present and falls back to the clipboard;
  *   - a dismissed share sheet is not an error and copies nothing;
  *   - Copy writes the EXACT public URL and reports success/failure;
- *   - a marketing-sandbox account never calls the API;
+ *   - a marketing-sandbox account renders the same control for its COMPLETED
+ *     simulated payouts (the server marks them and the link is a demo link);
  *   - the labels are translated in all seven locales.
  */
 
@@ -169,12 +170,44 @@ test('4. only rows the server marked available are ever shown', async function (
   assert.ok(!/9102|9103/.test(h.list.innerHTML));
 });
 
-test('5. a marketing-sandbox account never calls the receipts API', async function () {
-  const h = makeSandbox({ environment: 'MARKETING_SANDBOX', rows: COMPLETED });
+test('5. a marketing-sandbox account renders the same control for its completed payouts', async function () {
+  // The sandbox branch of /api/withdraw/history marks a COMPLETED simulated payout
+  // `receiptAvailable`; the link it mints is a demo link whose page says so. The
+  // dashboard therefore behaves exactly like production instead of hiding the
+  // feature on the one account a demo is recorded from.
+  const h = makeSandbox({
+    environment: 'MARKETING_SANDBOX',
+    responseBody: [
+      Object.assign(row(57, 13, '2026-12-06T10:58:00Z'), { status: 'completed' }),
+      Object.assign(row(56, 9, '2026-12-06T10:15:00Z'), { status: 'completed' }),
+      Object.assign(row(55, 12, '2026-12-05T18:31:00Z'), { status: 'processing', receiptAvailable: false })
+    ]
+  });
   await h.sandbox.loadWithdrawalReceipts();
-  assert.deepStrictEqual(h.calls.fetch, [], 'simulated withdrawals get no public receipt');
-  assert.strictEqual(h.section.style.display, 'none');
-  assert.strictEqual(h.sandbox.APP.receiptRows.length, 0);
+  assert.strictEqual(h.calls.fetch.length, 1, 'the sandbox asks its own history');
+  assert.strictEqual(h.sandbox.APP.receiptRows.length, 2, 'only the completed simulated payouts');
+  assert.strictEqual(h.section.style.display, 'block');
+  assert.match(h.list.innerHTML, /\$13\.00/);
+  assert.ok(!/\$12\.00/.test(h.list.innerHTML), 'a processing payout shows no control');
+});
+
+test('5b. a sandbox receipt mint keeps its demo flag, so the UI can label it', async function () {
+  const h = makeSandbox({
+    environment: 'MARKETING_SANDBOX',
+    fetch: async function (url) {
+      return {
+        ok: true,
+        status: 200,
+        json: async function () {
+          return { success: true, simulated: true, url: 'https://kalderix.co/receipt/sbx1.57.abc', reference: 'DEMO-03F64C27', status: 'completed' };
+        }
+      };
+    }
+  });
+  const minted = await h.sandbox.requestWithdrawalReceiptLink(57);
+  assert.strictEqual(minted.url, 'https://kalderix.co/receipt/sbx1.57.abc');
+  assert.strictEqual(h.calls.fetch[0].init.method, 'POST');
+  assert.match(String(h.calls.fetch[0].url), /\/api\/withdrawals\/57\/receipt$/);
 });
 
 test('6. loading uses the authenticated history endpoint', async function () {

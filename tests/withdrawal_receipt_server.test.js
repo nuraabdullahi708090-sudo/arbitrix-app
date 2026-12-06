@@ -56,7 +56,8 @@ function scenario() {
     ],
     sandbox_wallets: [{ user_id: h.OWNER.id, balance: 500 }],
     sandbox_withdrawals: [
-      { id: 7001, user_id: h.OWNER.id, amount: 50, address: h.ADDRESS, status: 'completed', is_simulated: true, created_at: '2026-12-04T09:00:00.000Z' }
+      { id: 7001, user_id: h.OWNER.id, amount: 50, address: h.ADDRESS, status: 'completed', is_simulated: true, created_at: '2026-12-04T09:00:00.000Z' },
+      { id: 7002, user_id: h.OWNER.id, amount: 25, address: h.ADDRESS, status: 'pending', is_simulated: true, created_at: '2026-12-04T09:30:00.000Z' }
     ]
   };
 }
@@ -135,10 +136,41 @@ describe('creating a receipt', function () {
     assert.strictEqual(res.status, 401);
   });
 
-  test('a sandbox account cannot reach a production withdrawal', async function () {
-    // The sandbox keeps its own table; the production route must not read it, and
-    // a simulated payout must never produce a public receipt.
+  test('a sandbox account gets a SIMULATED receipt for its own completed payout', async function () {
+    // A sandbox payout is a demo, so it can never be keyed into the production
+    // receipts table (its ids are production ids). It gets a signed demo link
+    // whose page is labelled simulated - never a stored, revocable receipt.
+    const rpcBefore = rpcCalls('ensure_withdrawal_receipt');
     const res = await createReceipt(7001, h.OWNER);
+    assert.strictEqual(res.status, 200);
+    const body = await res.json();
+    assert.strictEqual(rpcCalls('ensure_withdrawal_receipt'), rpcBefore,
+      'the demo path never asks the production receipt function');
+    assert.strictEqual(body.success, true);
+    assert.strictEqual(body.simulated, true, 'the client must know it is a demo link');
+    assert.match(body.url, /\/receipt\/sbx1\.7001\.[A-Za-z0-9_-]{20,44}$/);
+    assert.match(body.reference, /^DEMO-[0-9A-F]{8}$/);
+  });
+
+  test('the demo link is stable and cannot be forged', async function () {
+    const again = await (await createReceipt(7001, h.OWNER)).json();
+    const first = await (await createReceipt(7001, h.OWNER)).json();
+    assert.strictEqual(again.url, first.url, 'minting is idempotent by construction');
+    const forged = again.url.replace('.7001.', '.7002.');
+    const res = await fetch(server.base + new URL(forged).pathname);
+    assert.strictEqual(res.status, 404, 'a token for another id does not verify');
+  });
+
+  test('a simulated payout that is not completed gets no receipt', async function () {
+    const res = await createReceipt(7002, h.OWNER);
+    assert.strictEqual(res.status, 409);
+    assert.strictEqual((await res.json()).code, 'RECEIPT_NOT_AVAILABLE');
+  });
+
+  test('a sandbox account cannot reach a production withdrawal', async function () {
+    // The sandbox keeps its own table: a production withdrawal id is simply not
+    // there, so the demo branch answers 404 rather than minting for a real row.
+    const res = await createReceipt(COMPLETED_ID, h.OWNER);
     assert.strictEqual(res.status, 404);
   });
 });
@@ -162,6 +194,28 @@ describe('the public receipt page', function () {
     assert.ok(html.includes(shared.reference));
     assert.match(html, /confirms the recorded status/i);
     assert.match(html, /04 Dec 2026, 10:00 UTC/);
+  });
+
+  test('a simulated receipt renders the amount and says it is a demonstration', async function () {
+    const minted = await (await createReceipt(7001, h.OWNER)).json();
+    const res = await fetch(server.base + new URL(minted.url).pathname);
+    const html = await res.text();
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    assert.strictEqual(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.match(html, /50\.00/);
+    assert.match(html, /SIMULATED DEMONSTRATION RECEIPT/);
+    assert.match(html, /Simulated/);
+    assert.match(html, /no funds were transferred/i);
+    assert.ok(html.includes(minted.reference), 'the demo reference is shown');
+    assert.ok(!html.includes(h.ADDRESS), 'the wallet address is never published');
+    assert.ok(!html.includes(h.OWNER.email), 'the customer is never published');
+  });
+
+  test('the production page wording is unchanged for a real receipt', async function () {
+    const res = await fetch(server.base + new URL(shared.url).pathname);
+    const html = await res.text();
+    assert.ok(!/SIMULATED|Simulated/.test(html), 'a production receipt never claims to be simulated');
   });
 
   test('discloses nothing about the customer or the wallet', async function () {

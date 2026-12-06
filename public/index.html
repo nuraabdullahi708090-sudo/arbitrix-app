@@ -29934,8 +29934,10 @@ function renderWithdrawalReceipts() {
 async function loadWithdrawalReceipts() {
     if (typeof APP === 'undefined') return;
     APP.receiptRows = [];
-    // Simulated (marketing sandbox) withdrawals never get a public receipt.
-    if (APP.environment === 'MARKETING_SANDBOX') { renderWithdrawalReceipts(); return; }
+    // A MARKETING_SANDBOX account is served by the sandbox withdrawal branch,
+    // which marks its COMPLETED simulated payouts `receiptAvailable` - the link
+    // it mints is a demo link whose page is labelled simulated. No early return:
+    // the customer (and the demo recording) sees the same control everywhere.
     const token = localStorage.getItem('jwt_token');
     if (!token) { renderWithdrawalReceipts(); return; }
     try {

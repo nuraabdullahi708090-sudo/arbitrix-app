@@ -2710,7 +2710,78 @@ async function handleSandboxWithdrawHistory(req, res) {
     .order('created_at', { ascending: false })
     .limit(20);
   if (error) throw error;
-  res.json(data);
+  // Same contract as the production route: the ONLY signal the client uses to
+  // decide whether a Share/Copy control belongs on a row. A simulated payout is
+  // receipt-eligible once it is 'completed' (the page it opens is labelled
+  // simulated), and never while it is pending/processing/rejected.
+  res.set('Cache-Control', 'no-store');
+  res.json((Array.isArray(data) ? data : []).map((row) => Object.assign({}, row, {
+    receiptAvailable: String((row && row.status) || '').trim().toLowerCase() === 'completed'
+  })));
+}
+
+/**
+ * Mint the demo receipt link for a MARKETING_SANDBOX withdrawal (see
+ * services/WithdrawalReceipts.js). The row is re-read and scoped to the caller,
+ * and only a COMPLETED simulated payout qualifies - exactly the production rule.
+ * No money moves and no production table is read or written.
+ */
+async function sendSandboxWithdrawalReceipt(req, res, withdrawalId) {
+  const { data, error } = await supabaseAdmin
+    .from('sandbox_withdrawals')
+    .select('id, user_id, status, amount, created_at')
+    .eq('id', withdrawalId)
+    .eq('user_id', req.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
+  }
+  if (String(data.status || '').trim().toLowerCase() !== 'completed') {
+    return res.status(409).json({
+      error: 'A receipt is available only after the withdrawal is completed.',
+      code: 'RECEIPT_NOT_AVAILABLE'
+    });
+  }
+  const token = WithdrawalReceipts.signSandboxReceiptToken(withdrawalId);
+  if (!token) {
+    // No signing secret: fail closed rather than publish an unverifiable link.
+    return res.status(503).json({ error: 'Receipt is not available.', code: 'RECEIPT_UNAVAILABLE', retryable: false });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    simulated: true,
+    url: WithdrawalReceipts.sandboxReceiptUrlFor(token),
+    reference: WithdrawalReceipts.sandboxReceiptReferenceFor(token),
+    status: 'completed'
+  });
+}
+
+/**
+ * Resolve a signed sandbox receipt token into the simulated projection. Returns
+ * null for a forged token, a missing row, a row that is no longer completed, or
+ * an owner that is no longer a sandbox account.
+ */
+async function loadSandboxWithdrawalReceipt(withdrawalId) {
+  const { data, error } = await supabaseAdmin
+    .from('sandbox_withdrawals')
+    .select('id, user_id, status, amount, created_at')
+    .eq('id', withdrawalId)
+    .maybeSingle();
+  if (error || !data) return null;
+  if (String(data.status || '').trim().toLowerCase() !== 'completed') return null;
+  const environment = await getUserEnvironment(data.user_id);
+  if (environment !== ENV_MARKETING_SANDBOX) return null;
+  return {
+    simulated: true,
+    amount: data.amount,
+    currency: 'USDT',
+    network: 'TRC20',
+    status: 'completed',
+    reference: WithdrawalReceipts.sandboxReceiptReferenceFor(WithdrawalReceipts.signSandboxReceiptToken(withdrawalId)),
+    recordedAt: data.created_at || null
+  };
 }
 
 async function getSandboxSubscription(userId) {
@@ -8565,6 +8636,12 @@ app.post('/api/withdrawals/:id/receipt', authMiddleware, async (req, res) => {
   if (!Number.isFinite(id) || id <= 0) {
     return res.status(404).json({ error: 'Not found', code: 'RECEIPT_NOT_FOUND' });
   }
+  // MARKETING_SANDBOX withdrawals live in their own table and can never be keyed
+  // into public.withdrawal_receipts (its ids are production ids). They get a
+  // signed, clearly-simulated demo link instead - never a production receipt.
+  if (await isMarketingSandboxUser(req.user.id)) {
+    return sendSandboxWithdrawalReceipt(req, res, id);
+  }
   const { data, error } = await supabaseAdmin.from('withdrawals')
     .select('id, user_id, status, amount, created_at')
     .eq('id', id)
@@ -13806,6 +13883,20 @@ app.get('/receipt/:token', async (req, res) => {
     found = { ok: false };
   }
   if (!found.ok) {
+    // A signed sandbox token is not a stored row: verify the signature, re-read
+    // the simulated withdrawal and render the SAME page shape, marked simulated.
+    const sandboxToken = WithdrawalReceipts.verifySandboxReceiptToken(token);
+    if (sandboxToken.ok) {
+      let simulated = null;
+      try {
+        simulated = await loadSandboxWithdrawalReceipt(sandboxToken.withdrawalId);
+      } catch (error) {
+        simulated = null;
+      }
+      if (simulated) {
+        return res.status(200).type('html').send(WithdrawalReceipts.renderReceiptPage(simulated));
+      }
+    }
     // Never log the token or the URL: only the outcome.
     if (found.missing) console.warn('[receipt] receipt storage unavailable; apply migration 068');
     return res.status(404).type('html').send(WithdrawalReceipts.renderReceiptNotFoundPage());
