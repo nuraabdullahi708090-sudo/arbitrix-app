@@ -13101,3 +13101,35 @@ written to FAIL against the code as it shipped.
   sandbox dashboard renders badge/status/pill/dot/metric in rgb(46,189,133) /
   rgb(95,211,166) while production keeps its own ready-state colours.
 - No migration, no server.js change, no wallet/trade/deposit/withdrawal logic change.
+
+
+## Sandbox receipts + green sandbox chrome - live-account follow-up (2026-12-06)
+- The owner reported both fixes "still missing" while testing on their REAL
+  MARKETING_SANDBOX account (user 338, "Marketing Demo"). Verified against their
+  live session before changing anything:
+  * `GET /api/withdraw/history` took the SANDBOX branch, which returned their six
+    completed simulated payouts with NO `receiptAvailable` field at all, and the
+    client skipped the load entirely for sandbox - so a sandbox account could never
+    see a receipt control, on any screen.
+  * The chrome WAS green after the previous deploy (measured on the live page:
+    PREVIEW badge, bot pill, dot, metric and "Ready to withdraw" all
+    rgb(46,189,133)/rgb(95,211,166)); what still reads blue on that dashboard is the
+    generic brand accent (primary buttons, active nav, links), not sandbox chrome.
+- Sandbox receipts (new): the receipts table is keyed to `public.withdrawals`, whose
+  ids are production ids, so a sandbox payout can never be stored there - the ids
+  would collide with real rows. A sandbox receipt is therefore a STATELESS SIGNED
+  token (`sbx1.<withdrawalId>.<HMAC-SHA256(JWT_SECRET)>`, timing-safe verify) whose
+  page is rendered from `sandbox_withdrawals` and is explicitly labelled
+  "SIMULATED DEMONSTRATION RECEIPT - no funds were transferred". No migration, no
+  stored row, nothing to revoke (a demo artifact); a rejected row or a reset sandbox
+  stops resolving, and the reference is prefixed `DEMO-` so it can never be confused
+  with a production `RCPT-` reference. Production receipts are byte-unchanged.
+- Wiring: `handleSandboxWithdrawHistory` now returns `receiptAvailable` per row;
+  `POST /api/withdrawals/:id/receipt` branches to `sendSandboxWithdrawalReceipt` for a
+  sandbox caller (still caller-scoped, still completed-only); `GET /receipt/:token`
+  falls back to the signed sandbox token AFTER the stored lookup; the client no
+  longer short-circuits for MARKETING_SANDBOX.
+- Tests: `tests/withdrawal_receipt_server.test.js` (sandbox mint, idempotent link,
+  forged token, pending payout 409, production id 404, simulated page + unchanged
+  production page), `tests/withdrawal_receipt_ui.test.js` (tests 5 and 5b rewritten
+  for the new contract). Full suite 5243 / 5240 pass / 0 fail / 3 skipped.

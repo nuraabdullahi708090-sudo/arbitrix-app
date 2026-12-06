@@ -11,8 +11,12 @@
  *   - only `status = 'completed'` qualifies. 'approved' authorises a payout but
  *     does not confirm it, and the email says so - it must never produce a
  *     receipt that claims otherwise;
- *   - marketing-sandbox withdrawals are simulated, so they never produce a
- *     public receipt (no fabricated proof of a payout);
+ *   - marketing-sandbox withdrawals are simulated, so they are stored in their
+ *     OWN table (public.sandbox_withdrawals) and can never be keyed into
+ *     public.withdrawal_receipts, whose ids are production ids. A sandbox
+ *     account still needs a shareable demo link, so its receipt is a SIGNED,
+ *     STATELESS token and the page it opens is labelled simulated (see below) -
+ *     it can never be mistaken for proof of a real payout;
  *   - the token is 24 random bytes (192 bits), base64url, generated per receipt
  *     and stored once. It is never derived from the withdrawal id, never logged,
  *     and the lookup answers exactly the same for an unknown token, a revoked
@@ -82,6 +86,79 @@ function isReceiptEligible(withdrawal, environment) {
     if (!withdrawal) return false;
     if (isSandboxEnvironment(environment || withdrawal.environment)) return false;
     return String(withdrawal.status || '').trim().toLowerCase() === 'completed';
+}
+
+/* ------------------------------------------------------------------ *
+ * Sandbox receipts (MARKETING_SANDBOX only)
+ *
+ * A sandbox withdrawal lives in public.sandbox_withdrawals, whose ids are
+ * unrelated to public.withdrawals - so it can never be stored in
+ * public.withdrawal_receipts (the ids would collide with real rows). It needs no
+ * stored token either: a sandbox receipt is a DEMO artifact with nothing to
+ * revoke, so the link is a signed (HMAC) statement of the sandbox withdrawal id.
+ *
+ * Properties:
+ *   - unforgeable without the server secret (JWT_SECRET), timing-safe check;
+ *   - resolution re-reads the row and requires status 'completed' AND that the
+ *     owner is still a MARKETING_SANDBOX account, so a rejected row or a
+ *     deleted/reset sandbox stops resolving;
+ *   - every rendered page is explicitly marked simulated;
+ *   - no secret, no wallet address and no account detail is in the token.
+ * ------------------------------------------------------------------ */
+
+const SANDBOX_TOKEN_PREFIX = 'sbx1';
+const SANDBOX_TOKEN_PATTERN = /^sbx1\.\d{1,19}\.[A-Za-z0-9_-]{20,44}$/;
+const SANDBOX_SIGNING_CONTEXT = 'kalderix-sandbox-withdrawal-receipt:';
+
+function sandboxSigningKey() {
+    const secret = String(process.env.JWT_SECRET || '');
+    if (!secret) return null;
+    return crypto.createHash('sha256').update(SANDBOX_SIGNING_CONTEXT + secret).digest();
+}
+
+function sandboxSignature(withdrawalId, key) {
+    return crypto.createHmac('sha256', key).update(String(withdrawalId)).digest('base64url').slice(0, 32);
+}
+
+/** Mint the demo token. Empty string when the server has no signing secret. */
+function signSandboxReceiptToken(withdrawalId) {
+    const id = Number(withdrawalId);
+    if (!Number.isFinite(id) || id <= 0) return '';
+    const key = sandboxSigningKey();
+    if (!key) return '';
+    return SANDBOX_TOKEN_PREFIX + '.' + id + '.' + sandboxSignature(id, key);
+}
+
+function isSandboxReceiptToken(token) {
+    return SANDBOX_TOKEN_PATTERN.test(String(token || ''));
+}
+
+/** @returns {{ok: boolean, withdrawalId?: number}} */
+function verifySandboxReceiptToken(token) {
+    const raw = String(token || '');
+    if (!SANDBOX_TOKEN_PATTERN.test(raw)) return { ok: false };
+    const parts = raw.split('.');
+    const id = Number(parts[1]);
+    if (!Number.isFinite(id) || id <= 0) return { ok: false };
+    const key = sandboxSigningKey();
+    if (!key) return { ok: false };
+    const given = Buffer.from(String(parts[2] || ''));
+    const expected = Buffer.from(sandboxSignature(id, key));
+    if (given.length !== expected.length) return { ok: false };
+    if (!crypto.timingSafeEqual(given, expected)) return { ok: false };
+    return { ok: true, withdrawalId: id };
+}
+
+function sandboxReceiptUrlFor(token) {
+    if (!isSandboxReceiptToken(token)) return '';
+    return BRAND.url(RECEIPT_PATH + token);
+}
+
+/** DEMO- prefix so a simulated reference can never be mistaken for a real one. */
+function sandboxReceiptReferenceFor(token) {
+    if (!isSandboxReceiptToken(token)) return '';
+    const digest = crypto.createHash('sha256').update(String(token)).digest('hex');
+    return 'DEMO-' + digest.slice(0, 8).toUpperCase();
 }
 
 function isMissingFunctionError(error) {
@@ -314,17 +391,21 @@ function renderReceiptPage(receipt) {
         + '      <div class="card-head">\n'
         + '        <p class="eyebrow">Withdrawal receipt</p>\n'
         + '        <p class="amount">' + amount + '<small>' + currency + '</small></p>\n'
-        + '        <span class="pill">&#10003; Completed</span>\n'
+        + '        <span class="pill">&#10003; ' + (data.simulated === true ? 'Simulated' : 'Completed') + '</span>\n'
         + '      </div>\n'
         + '      <dl>\n'
-        + '        <div class="row"><dt>Status</dt><dd>Completed</dd></div>\n'
+        + '        <div class="row"><dt>Status</dt><dd>' + (data.simulated === true ? 'Simulated (demo)' : 'Completed') + '</dd></div>\n'
         + (recordedAt ? '        <div class="row"><dt>Date</dt><dd>' + recordedAt + '</dd></div>\n' : '')
         + '        <div class="row"><dt>Network</dt><dd>' + network + '</dd></div>\n'
         + (reference ? '        <div class="row"><dt>Receipt reference</dt><dd class="mono">' + reference + '</dd></div>\n' : '')
         + '      </dl>\n'
-        + '      <p class="note">This receipt confirms the recorded status of the withdrawal shown above at the '
-        + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
-        + 'account, wallet or personal details.</p>\n'
+        + '      <p class="note">' + (data.simulated === true
+            ? 'SIMULATED DEMONSTRATION RECEIPT. This record belongs to a marketing sandbox account: no funds were '
+              + 'transferred, no payout was made and this page is not evidence of any payment. It exists so the '
+              + 'receipt feature can be demonstrated.'
+            : 'This receipt confirms the recorded status of the withdrawal shown above at the '
+              + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
+              + 'account, wallet or personal details.') + '</p>\n'
         + '    </main>\n'
         + '    <footer>' + escapeHtml(BRAND.name) + ' &middot; <a href="' + escapeHtml(BRAND.origin) + '">'
         + escapeHtml(BRAND.domain) + '</a></footer>';
@@ -357,6 +438,12 @@ module.exports = {
     receiptUrlFor,
     isReceiptEligible,
     isSandboxEnvironment,
+    SANDBOX_TOKEN_PATTERN,
+    signSandboxReceiptToken,
+    isSandboxReceiptToken,
+    verifySandboxReceiptToken,
+    sandboxReceiptUrlFor,
+    sandboxReceiptReferenceFor,
     createWithdrawalReceipt,
     loadWithdrawalReceipt,
     renderReceiptPage,
