@@ -480,9 +480,10 @@ function renderReceiptPage(receipt, options) {
         + '        <div class="row"><dt>Network</dt><dd>' + network + '</dd></div>\n'
         + (reference ? '        <div class="row"><dt>Receipt reference</dt><dd class="mono">' + reference + '</dd></div>\n' : '')
         + '      </dl>\n'
-        + '      <p class="note">This receipt confirms the recorded status of the withdrawal shown above at the '
-        + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
-        + 'account, wallet or personal details.</p>\n'
+        + '      <p class="note">This receipt confirms the withdrawal status recorded by '
+        + escapeHtml(BRAND.name) + ' at the time of issuance. It serves as a record of the withdrawal '
+        + 'transaction and its status within the platform, and does not disclose account, wallet or '
+        + 'personal details.</p>\n'
         + '    </main>\n'
         // Share primary (Web Share API -> WhatsApp / Telegram / anything installed),
         // copy secondary. Both use the canonical receipt URL, so a shared link never

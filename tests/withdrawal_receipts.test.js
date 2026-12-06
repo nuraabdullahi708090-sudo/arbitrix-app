@@ -261,7 +261,8 @@ describe('the public page', function () {
     assert.match(html, /Completed/);
     assert.match(html, /04 Dec 2026, 11:00:00 AM WAT/);
     assert.ok(html.includes(receipt.reference));
-    assert.match(html, /confirms the recorded status/i);
+    assert.match(html, /confirms the withdrawal status recorded by Kalderix at the time of issuance/);
+    assert.ok(!/proof of payment/i.test(html), 'the defensive sentence is retired');
     assert.ok(html.includes(BRAND.name));
   });
 
