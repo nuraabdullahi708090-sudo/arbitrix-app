@@ -226,7 +226,9 @@ describe('the public receipt page', function () {
       return html.replace('  <meta name="x-kalderix-simulated" content="1">\n', '')
         .replace(/\d+\.\d\d/g, 'AMOUNT')
         .replace(/RCPT-[0-9A-F]{10}/g, 'REFERENCE')
-        .replace(/<dd>[^<]*\d{4}[^<]*<\/dd>/g, '<dd>DATE</dd>');
+        .replace(/datetime="[^"]*"/g, 'datetime="INSTANT"')
+        .replace(/<dd>[^<]*\d{4}[^<]*<\/dd>/g, '<dd>DATE</dd>')
+        .replace(/<time id="kxReceiptTime" datetime="INSTANT">[^<]*<\/time>/g, '<time>TIME</time>');
     };
     assert.strictEqual(strip(sandboxHtml), strip(prodHtml), 'one template, one look');
   });
@@ -235,6 +237,35 @@ describe('the public receipt page', function () {
     const res = await fetch(server.base + new URL(shared.url).pathname);
     const html = await res.text();
     assert.ok(!/SIMULATED|Simulated/.test(html), 'a production receipt never claims to be simulated');
+  });
+
+  test('the page carries the WITHDRAWAL instant, not the receipt creation time', async function () {
+    const html = await (await fetch(server.base + new URL(shared.url).pathname)).text();
+    // seeded withdrawal created_at, never the receipt row's created_at (14:05).
+    assert.match(html, /<time id="kxReceiptTime" datetime="2026-12-04T10:00:00\.000Z">/, 'the withdrawal instant');
+    assert.ok(!/2026-12-04T1[4-9]:/.test(html), 'never the mint/link time');
+    // The no-script fallback stays in the document, locale independent.
+    assert.match(html, />04 Dec 2026, 10:00 UTC<\/time>/);
+  });
+
+  test('the sandbox page carries its own withdrawal instant in the same shape', async function () {
+    const minted = await (await createReceipt(7001, h.OWNER)).json();
+    const html = await (await fetch(server.base + new URL(minted.url).pathname)).text();
+    assert.match(html, /<time id="kxReceiptTime" datetime="2026-12-04T09:00:00\.000Z">/);
+  });
+
+  test('the local-time script is CSP-pinned by its exact hash', async function () {
+    const crypto = require('node:crypto');
+    const WithdrawalReceipts = require('../services/WithdrawalReceipts');
+    const res = await fetch(server.base + new URL(shared.url).pathname);
+    const csp = res.headers.get('content-security-policy');
+    const expected = 'sha256-' + crypto.createHash('sha256')
+      .update(WithdrawalReceipts.RECEIPT_TIME_SCRIPT, 'utf8').digest('base64');
+    assert.ok(csp.includes("script-src '" + expected + "'"), 'the hash of the shipped script: ' + csp);
+    assert.ok(!/script-src[^;]*unsafe-inline/.test(csp), 'no blanket inline-script permission');
+    const html = await res.text();
+    assert.ok(html.includes('<script>' + WithdrawalReceipts.RECEIPT_TIME_SCRIPT + '</script>'),
+      'the document runs exactly the hashed script');
   });
 
   test('discloses nothing about the customer or the wallet', async function () {

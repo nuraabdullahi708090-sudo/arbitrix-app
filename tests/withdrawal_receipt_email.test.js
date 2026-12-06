@@ -137,7 +137,8 @@ describe('the legal footer statement is gone from every withdrawal email', funct
     const mail = statusMail('completed');
     assert.ok(mail.html.includes(BRAND.name), 'wordmark');
     assert.match(mail.html, /Multi-Asset Arbitrage Platform/);
-    assert.match(mail.html, /Dear Customer,/);
+    // Neutral greeting for every recipient (the account name is never printed).
+    assert.match(mail.html, /Dear Kalderix User,/);
     assert.match(mail.html, /<title>/);
   });
 

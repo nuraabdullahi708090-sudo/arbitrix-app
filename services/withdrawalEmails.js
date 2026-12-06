@@ -23,6 +23,19 @@ const WITHDRAWAL_NETWORK = 'TRC20';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
+ * ONE neutral greeting for every recipient.
+ *
+ * The account's display name is deliberately NOT printed: it can be a sandbox
+ * name ("Marketing Demo") or a placeholder, and an email is forwarded more often
+ * than an in-app screen. "Dear Kalderix User," is brand-derived (so a rename
+ * follows) and needs no per-recipient data, which also keeps the message the
+ * same for a production customer and a marketing demonstration.
+ */
+function greeting() {
+    return 'Dear ' + BRAND.name + ' User,';
+}
+
+/**
  * Status labels for the values that already exist in the schema
  * (sandbox_withdrawals and withdrawals both use these). The stored values are
  * never changed here - this only decides how to print them.
@@ -120,13 +133,15 @@ function detailRow(label, value) {
 }
 
 /**
+ * `userName` is accepted (callers still pass it) but INTENTIONALLY NOT printed:
+ * the greeting is neutral for every recipient - see greeting() above.
+ *
  * @param {{ userName?: string, amount?: number|string, id?: number|string,
  *           status?: string, createdAt?: string|Date, address?: string }} input
  * @returns {{ subject: string, html: string, text: string }}
  */
 function buildWithdrawalEmail(input) {
     const opts = input || {};
-    const userName = String(opts.userName || '').trim() || 'Customer';
     const amount = formatAmount(opts.amount);
     const reference = withdrawalReference(opts.id);
     const status = normalizeStatus(opts.status);
@@ -157,7 +172,7 @@ function buildWithdrawalEmail(input) {
     <tr>
       <td style="background-color: #ffffff; padding: 36px 30px;">
         <h2 style="margin: 0 0 12px; color: #1f2937; font-size: 22px;">Withdrawal request received</h2>
-        <p style="margin: 0 0 20px; color: #4b5563; font-size: 15px; line-height: 1.6;">Dear ${escapeHtml(userName)},</p>
+        <p style="margin: 0 0 20px; color: #4b5563; font-size: 15px; line-height: 1.6;">${escapeHtml(greeting())}</p>
         <p style="margin: 0 0 24px; color: #4b5563; font-size: 15px; line-height: 1.6;">
           We have received your withdrawal request. The details are below. No further action is required from you
           at this stage - our team processes requests in the order they are received.
@@ -207,7 +222,7 @@ ${detailRow('Requested at', requestedAt)}
     const text = [
         'Withdrawal request received',
         '',
-        'Dear ' + userName + ',',
+        greeting(),
         '',
         'We have received your withdrawal request.',
         '',
@@ -238,6 +253,9 @@ ${detailRow('Requested at', requestedAt)}
  * authorises a payout without confirming it, and a rejected request must never
  * offer a "completed" receipt, so both are excluded here as well as in the API.
  *
+ * `userName` is accepted (callers still pass it) but INTENTIONALLY NOT printed:
+ * the greeting is neutral for every recipient - see greeting() above.
+ *
  * @param {{ userName?: string, amount?: number|string, id?: number|string,
  *           status?: string, createdAt?: string|Date, address?: string,
  *           receiptUrl?: string, receiptReference?: string }} input
@@ -245,7 +263,6 @@ ${detailRow('Requested at', requestedAt)}
  */
 function buildWithdrawalStatusEmail(input) {
     const opts = input || {};
-    const userName = String(opts.userName || '').trim() || 'Customer';
     const amount = formatAmount(opts.amount);
     const reference = withdrawalReference(opts.id);
     const status = rawStatus(opts.status);
@@ -313,7 +330,7 @@ function buildWithdrawalStatusEmail(input) {
     <tr>
       <td style="background-color: #ffffff; padding: 36px 30px;">
         <h2 style="margin: 0 0 12px; color: #1f2937; font-size: 22px;">${escapeHtml(heading)}</h2>
-        <p style="margin: 0 0 20px; color: #4b5563; font-size: 15px; line-height: 1.6;">Dear ${escapeHtml(userName)},</p>
+        <p style="margin: 0 0 20px; color: #4b5563; font-size: 15px; line-height: 1.6;">${escapeHtml(greeting())}</p>
         <p style="margin: 0 0 24px; color: #4b5563; font-size: 15px; line-height: 1.6;">${escapeHtml(intro)}</p>
 
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 24px;">
@@ -378,7 +395,7 @@ ${receiptUrl ? `
     const text = [
         heading,
         '',
-        'Dear ' + userName + ',',
+        greeting(),
         '',
         intro,
         '',
@@ -405,6 +422,7 @@ module.exports = {
     formatAmount,
     withdrawalReference,
     formatUtcDateTime,
+    greeting,
     maskAddress,
     rawStatus,
     TERMINAL_OUTCOMES,

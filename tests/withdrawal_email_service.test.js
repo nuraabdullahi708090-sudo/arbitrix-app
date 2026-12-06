@@ -242,7 +242,12 @@ test('2d. the email carries every required detail and the brand', function () {
     assert.match(mail.html, /05 Dec 2026 09:15 UTC/);
     assert.match(mail.html, /USDT \(TRC20\)/);
     assert.match(mail.html, /TXyzEx\.\.\.0001/);
-    assert.match(mail.html, /Unit &lt;b&gt;User&lt;\/b&gt;/, 'the name is escaped');
+    // The greeting is neutral by design: the account's display name is never printed
+    // (a sandbox account is called "Marketing Demo"), so it cannot be escaped - it
+    // is simply absent.
+    assert.match(mail.html, /Dear Kalderix User,/, 'the neutral greeting');
+    assert.ok(!/Unit/.test(mail.html), 'the display name is not printed at all');
+    assert.ok(!/Unit/.test(mail.text), 'and not in the plain-text part either');
     assert.match(mail.text, /Amount: 73\.40 USDT/);
     assert.match(mail.text, /Reference: WD-321/);
 });
