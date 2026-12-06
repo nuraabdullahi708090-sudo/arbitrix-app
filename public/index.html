@@ -1766,6 +1766,9 @@
         .receipt-format{flex:1;min-height:44px;font-size:12px;white-space:nowrap;}
         .receipt-view-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
         .receipt-view-actions .btn{flex:1;min-height:44px;font-size:12px;}
+        /* The design-system .btn rule sits LATER in the sheet and pins the height to
+           40px, so the modal's own buttons need an id scope to stay 44px. */
+        #receiptViewModal .btn{height:auto;min-height:44px;}
         .copy-btn{transition:all 0.2s;}
         .copy-btn:hover{opacity:0.85;}
         
