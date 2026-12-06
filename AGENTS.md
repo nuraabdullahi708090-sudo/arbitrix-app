@@ -13033,3 +13033,71 @@ wallet, deposit, withdrawal, payment, KYC, referral or subscription logic was to
   `EMAIL_SENDER_LEGACY_DOMAIN_MIGRATION`).
 - This work landed on the `fix/email-sender-and-green-equity-chart` branch because the
   completion-email templates it extends only exist there (PR #254, base `main`).
+
+
+## Receipt access + sandbox chrome colour (2026-12-06, public/index.html + tests, frontend-only)
+
+Two production symptoms reported after PR #256 (migrations 069/070 already applied).
+Neither regression is visible to the previous unit tests, so both suites below were
+written to FAIL against the code as it shipped.
+
+### 1. Completed withdrawals showed no Share/Copy receipt control
+- The SERVER half was already correct and was re-verified in production: with
+  `status='completed'` the route returns `receiptAvailable: true`, minting is
+  caller-scoped (`POST /api/withdrawals/:id/receipt`), the public page answers 200,
+  and the admin "Mark paid" action produces a completed row end to end (probed with
+  the real server + a Postgres-shaped fake; `https://kalderix.co/receipt/<token>`
+  serves the page live).
+- The CLIENT half had four real gaps, all fixed:
+  1. `#withdrawReceiptsSection` lived INSIDE `#withdrawForm`. The dialog opens on the
+     withdrawal-security-verification screen with the form hidden, so a customer who
+     cannot pass the gates saw nothing. It is now a SIBLING of the form (still inside
+     `#withdrawModal`), and the dialog loads receipts BEFORE the first gate returns.
+  2. Nothing loaded them on entry: only the final step of `openWithdrawModal()` and a
+     navigation to the Activity view did. `syncWalletFromServer()` now loads them once
+     per session, so the section is populated on first paint.
+  3. The filter was `receiptAvailable === true`, so a completed row arriving without
+     the field (an instance predating it during a rolling deploy, or a proxied
+     response) was dropped. New `withdrawalHasReceipt()` keeps an explicit `false`
+     authoritative and falls back to `status === 'completed'` only when the field is
+     absent.
+  4. The controls were 32px tall; they are now 44px tap targets.
+- Do NOT relax the server rule: pending/approved/rejected (and every sandbox row)
+  must never show a button, because `ensure_withdrawal_receipt()` refuses them.
+
+### 2. The sandbox chrome was still blue
+- The PREVIEW badge, intro-day chip and credentials line were already green (measured
+  on the live bundle). The blue that remained was a SUCCESS state painted with the
+  hardcoded brand azure `#5EA0FF`:
+  * `updateLiveWithdrawStatus()` -> every sandbox account reads "Ready to withdraw",
+    so its whole status line was blue;
+  * the recent deposit/withdrawal "tick" rows, the deposit payment status, and the
+    four-stage deposit progress widget (completed stages, connectors and the terminal
+    'credited' stage);
+  * the sandbox dashboard's own bot-state widget (ready pill, dot, metric);
+  * the admin sandbox "Simulated only" note (`var(--brand)`/`--brand-weak`).
+- All of those now resolve to `--kx-success` / `--kx-success-text` /
+  `--kx-success-border` / `--kx-success-weak`. An IN-PROGRESS stage keeps the brand
+  accent (in progress is not success); the terminal stage is green.
+- The dashboard pill/dot/metric are scoped with
+  `body[data-environment="MARKETING_SANDBOX"]`, stamped by `updateUI()` through a
+  DATA ATTRIBUTE because `document.body.className = 'mode-live'` wipes classes.
+  Production's "ready" state therefore stays brand blue - pinned by a test.
+- Remaining brand-blue elements are generic primary actions (buttons, active tab,
+  links, icon tiles), not sandbox chrome; a full computed-style scan of a sandbox
+  dashboard reports zero sandbox-specific blue element.
+
+### Tests
+- NEW `tests/withdrawal_receipt_access.test.js` (14; 10 FAIL on the pre-change file).
+- NEW `tests/sandbox_success_green.test.js` (10; 5 FAIL on the pre-change file).
+- `tests/withdrawal_receipt_ui.test.js` 21 rewritten for the new placement (sibling
+  of the form, before the verification screen).
+- `npm test` = 5237 tests, 5234 pass, 0 fail, 3 skipped. One run showed a single
+  timing flake in `tests/sandbox_withdrawal_email.test.js` ("reclaimed by the boot
+  sweep", waits on a real server boot under load); 4/4 in isolation and green on the
+  next full run, and the suite does not touch this change.
+- Verified in Chromium against the real page: receipts load at session sync, are
+  visible on the verification screen at 44px, and Copy mints + copies the link; the
+  sandbox dashboard renders badge/status/pill/dot/metric in rgb(46,189,133) /
+  rgb(95,211,166) while production keeps its own ready-state colours.
+- No migration, no server.js change, no wallet/trade/deposit/withdrawal logic change.

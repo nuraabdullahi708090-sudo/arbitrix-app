@@ -4509,6 +4509,19 @@
         font-size:11px; font-weight:600;
         padding:4px 10px; border-radius:10px;
     }
+    /* The SANDBOX dashboard's state widget follows the same rule. Scoped to
+       MARKETING_SANDBOX through the class-independent data attribute, so the
+       production dashboard keeps its own state colours while a sandbox screen
+       can never carry the brand blue again. Tokens only. */
+    body[data-environment="MARKETING_SANDBOX"] .kx-state-pill[data-state="ready"] {
+        color:var(--kx-success-text);
+        border-color:var(--kx-success-border);
+        background:var(--kx-success-weak);
+    }
+    body[data-environment="MARKETING_SANDBOX"] .kx-state-pill[data-state="ready"] .kx-dot {
+        background:var(--kx-success);
+        box-shadow:0 0 0 3px rgba(46,189,133,0.18);
+    }
     @keyframes kx-pulse { 0%,100% { opacity:1 } 50% { opacity:0.45 } }
     @media (prefers-reduced-motion: reduce) {
         .kx-state-pill[data-state="running"] .kx-dot { animation:none; }
@@ -9779,7 +9792,7 @@ function toggleFaq(btn) {
                         <div class="card" style="margin-bottom:12px;">
                             <div class="card-header"><span class="icon-bg gold"><i class="fas fa-money-bill-transfer"></i></span> <span data-i18n="sandbox.admin.payoutsTitle">Referral Partner Payouts (simulated)</span></div>
                             <div class="card-body">
-                                <div style="font-size:10px;color:var(--brand);background:var(--brand-weak);border:1px solid var(--gold-glow);border-radius:8px;padding:8px;margin-bottom:8px;overflow-wrap:anywhere;" data-i18n="sandbox.admin.payoutsSimulatedNote">Simulated only - recording a payment stores a demo reference. No real transfer is made.</div>
+                                <div style="font-size:10px;color:var(--kx-success-text);background:var(--kx-success-weak);border:1px solid var(--kx-success-border);border-radius:8px;padding:8px;margin-bottom:8px;overflow-wrap:anywhere;" data-i18n="sandbox.admin.payoutsSimulatedNote">Simulated only - recording a payment stores a demo reference. No real transfer is made.</div>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                                     <span id="sandboxPayoutEarnings" style="font-size:11px;color:var(--text-secondary);"></span>
                                     <button type="button" class="btn btn-secondary" onclick="loadSandboxPayouts()" data-i18n="sandbox.admin.payoutsRefresh">Refresh Payouts</button>
@@ -10465,13 +10478,17 @@ function toggleFaq(btn) {
                 <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--text-muted);"><span data-i18n="withdraw.recent">Recent</span><span id="withdrawHistoryCount">0</span></div>
                 <div id="withdrawHistoryList" style="font-size:10px;text-align:center;" data-i18n="withdraw.noWithdrawals">No withdrawals yet</div>
             </div>
-            <!-- Shareable receipts: rendered only for COMPLETED withdrawals (the
-                 server reports receiptAvailable per row). Hidden otherwise, so a
-                 pending/approved/rejected customer never sees a dead button. -->
-            <div id="withdrawReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
-                <div style="font-size:9px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
-                <div id="withdrawReceiptsList"></div>
-            </div>
+        </div>
+
+        <!-- Shareable receipts: rendered only for COMPLETED withdrawals (the
+             server reports receiptAvailable per row). Hidden otherwise, so a
+             pending/approved/rejected customer never sees a dead button.
+             DELIBERATELY A SIBLING OF #withdrawForm: the dialog also opens on the
+             withdrawal-security-verification screen, and a payout that already
+             completed must stay shareable from there. -->
+        <div id="withdrawReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
+            <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
+            <div id="withdrawReceiptsList"></div>
         </div>
         
         <!-- KYC Verification Required Screen (shown when KYC is not verified) -->
@@ -25594,7 +25611,7 @@ function updateLiveWithdrawStatus() {
         statusClass = 'text-muted';
     }
     statusEl.textContent = statusText;
-    statusEl.style.color = statusClass === 'text-success' ? '#5EA0FF' : statusClass === 'text-warning' ? '#E8973B' : 'var(--text-muted)';
+    statusEl.style.color = statusClass === 'text-success' ? 'var(--kx-success-text)' : statusClass === 'text-warning' ? '#E8973B' : 'var(--text-muted)';
     const infoText = document.getElementById('withdrawInfoText');
     if (infoText) {
         // This box lives INSIDE the withdraw modal, so it is only seen once the
@@ -25616,6 +25633,11 @@ function updateLiveWithdrawStatus() {
 
 // ============ MAIN UI UPDATE ============
 function updateUI() {
+    // Stable, class-independent environment marker. updateUI assigns
+    // document.body.className ('mode-live'), which would wipe a class-based
+    // marker; a data attribute is not affected, so the sandbox-scoped chrome
+    // rules can never lose their scope.
+    try { document.body.setAttribute('data-environment', APP.environment === 'MARKETING_SANDBOX' ? 'MARKETING_SANDBOX' : 'PRODUCTION'); } catch (e) {}
     const data = getCurrentData();
     const wallet = APP.currentWallet;
     getEl('totalEquity').textContent = formatCurrency(data.balance);
@@ -25630,9 +25652,9 @@ function updateUI() {
     getEl('bonusBalanceDisplay').textContent = formatCurrency(APP.bonusData.balance);
     updateTransactionLog();
     getEl('depositHistoryCount').textContent = APP.depositHistory.length;
-    getEl('depositHistoryList').innerHTML = APP.depositHistory.length ? APP.depositHistory.slice(0,5).map(function(d) { return '<div style="display:flex;justify-content:space-between;padding:2px 0;gap:8px;"><span>$' + d.amount.toFixed(2) + '</span><span style="color:#5EA0FF;">✅ ' + depositStatusLabel(d.status) + '</span><span>' + d.time + '</span></div>'; }).join('') : t('deposit.noDeposits');
+    getEl('depositHistoryList').innerHTML = APP.depositHistory.length ? APP.depositHistory.slice(0,5).map(function(d) { return '<div style="display:flex;justify-content:space-between;padding:2px 0;gap:8px;"><span>$' + d.amount.toFixed(2) + '</span><span style="color:var(--kx-success-text);">✅ ' + depositStatusLabel(d.status) + '</span><span>' + d.time + '</span></div>'; }).join('') : t('deposit.noDeposits');
     getEl('withdrawHistoryCount').textContent = APP.withdrawHistory.length;
-    getEl('withdrawHistoryList').innerHTML = APP.withdrawHistory.length ? APP.withdrawHistory.slice(0,5).map(function(w) { return '<div style="display:flex;justify-content:space-between;padding:2px 0;gap:8px;"><span>$' + w.amount.toFixed(2) + '</span><span style="color:#5EA0FF;">✅ ' + withdrawalStatusLabel(w.status) + '</span><span>' + w.time + '</span></div>'; }).join('') : t('withdraw.noWithdrawals');
+    getEl('withdrawHistoryList').innerHTML = APP.withdrawHistory.length ? APP.withdrawHistory.slice(0,5).map(function(w) { return '<div style="display:flex;justify-content:space-between;padding:2px 0;gap:8px;"><span>$' + w.amount.toFixed(2) + '</span><span style="color:var(--kx-success-text);">✅ ' + withdrawalStatusLabel(w.status) + '</span><span>' + w.time + '</span></div>'; }).join('') : t('withdraw.noWithdrawals');
     updateReferralDisplay();
     getEl('withdrawBalanceDisplay').textContent = formatCurrency(getWithdrawableTotal());
     getEl('accountStatusBadge').textContent = APP.liveData.hasRealDeposit ? t('status.funded') : t('status.pending');
@@ -25803,7 +25825,9 @@ function renderBotState() {
         metric.style.color = state === 'running' ? 'var(--success)'
             : state === 'paused' ? 'var(--warning, #E8973B)'
             : state === 'error' ? 'var(--destructive)'
-            : state === 'ready' ? 'var(--brand)'
+            // A sandbox dashboard is sandbox chrome: it uses the success token
+            // (the inline style would otherwise beat the scoped stylesheet rule).
+            : state === 'ready' ? (APP.environment === 'MARKETING_SANDBOX' ? 'var(--kx-success-text)' : 'var(--brand)')
             : 'var(--kx-text-2)';
     }
     updateBotToggleLabel();
@@ -26795,18 +26819,21 @@ function updatePaymentProgress(step) {
     
     if (stepIdx < stepIndex) {
       // Completed
-      circle.style.background = '#5EA0FF';
-      circle.style.borderColor = '#5EA0FF';
+      circle.style.background = 'var(--kx-success)';
+      circle.style.borderColor = 'var(--kx-success)';
       circle.innerHTML = '<i class="fas fa-check" style="font-size:11px;color:#fff;"></i>';
-      label.style.color = '#5EA0FF';
-      if (desc) desc.style.color = '#5EA0FF';
+      label.style.color = 'var(--kx-success-text)';
+      if (desc) desc.style.color = 'var(--kx-success-text)';
     } else if (stepIdx === stepIndex) {
-      // Current
-      circle.style.background = 'var(--brand)';
-      circle.style.borderColor = 'var(--brand)';
+      // Current. An in-progress stage keeps the brand accent; the TERMINAL
+      // stage ('credited') is a success state, so it uses the success token and
+      // a completed deposit reads green end to end.
+      const finalStep = stepIndex === steps.length - 1;
+      circle.style.background = finalStep ? 'var(--kx-success)' : 'var(--brand)';
+      circle.style.borderColor = finalStep ? 'var(--kx-success)' : 'var(--brand)';
       circle.innerHTML = '<i class="' + getStepIcon(stepName) + '" style="font-size:11px;color:#06121F;"></i>';
-      label.style.color = 'var(--brand)';
-      if (desc) desc.style.color = 'var(--brand)';
+      label.style.color = finalStep ? 'var(--kx-success-text)' : 'var(--brand)';
+      if (desc) desc.style.color = finalStep ? 'var(--kx-success-text)' : 'var(--brand)';
     } else {
       // Pending
       circle.style.background = 'var(--bg-input)';
@@ -26819,7 +26846,7 @@ function updatePaymentProgress(step) {
   
   // Update progress lines
   document.querySelectorAll('.progress-line').forEach((el, idx) => {
-    el.style.background = idx < stepIndex ? '#5EA0FF' : 'var(--border-color)';
+    el.style.background = idx < stepIndex ? 'var(--kx-success)' : 'var(--border-color)';
   });
 }
 
@@ -26879,7 +26906,7 @@ function updateDepositStatus(type, message) {
     info: 'var(--text-secondary)',
     loading: '#3B82F6',
     waiting: 'var(--warning)',
-    success: '#5EA0FF',
+    success: 'var(--kx-success-text)',
     error: '#E5484D',
     expired: '#E5484D'
   };
@@ -27029,7 +27056,7 @@ function startPollingForPayment(invoiceId) {
         // transaction as the credit (migration 058 trigger); pull the feed so it
         // is visible without a reload.
         Notifications.syncFromServer();
-        updateCurrentStatus(t('deposit.status.confirmed'), '#5EA0FF');
+        updateCurrentStatus(t('deposit.status.confirmed'), 'var(--kx-success-text)');
         
         // Get credited amount
         const creditedAmount = result.amountUsd || result.creditedAmount || 0;
@@ -27793,6 +27820,13 @@ async function openWithdrawModal() {
         syncSandboxWithdrawHistory();
         return;
     }
+
+    // Shareable receipts are loaded before any gate: a payout that already
+    // completed must be shareable even when this customer can no longer pass the
+    // gates for a NEW withdrawal (first deposit, verification, minimum). The
+    // fetch is display-only and the renderer hides the section when the server
+    // reports nothing to share.
+    if (typeof loadWithdrawalReceipts === 'function') loadWithdrawalReceipts();
 
     // PRODUCTION Gate 1 — FIRST-DEPOSIT PRIORITY. A production account that has
     // never made a real qualifying deposit must see the clear first-deposit
@@ -29822,6 +29856,13 @@ async function syncWalletFromServer() {
     // the server's simulated payout lifecycle (no-op for production accounts).
     await syncSandboxWithdrawHistory();
 
+    // Shareable receipts: load once per session so a payout the platform already
+    // completed is shareable without opening the (gated) withdraw dialog or
+    // navigating to the Activity view first. One authenticated GET, display only.
+    if (typeof loadWithdrawalReceipts === 'function') {
+        try { await loadWithdrawalReceipts(); } catch (e) { /* display only */ }
+    }
+
     return { ok: serverSynced, funded: fundedFromServer };
 }
 
@@ -29845,6 +29886,26 @@ const RECEIPT_HOSTS = [
     { section: 'activityReceiptsSection', list: 'activityReceiptsList' }
 ];
 
+/**
+ * Does this history row deserve a Share/Copy control?
+ *
+ * The server's `receiptAvailable` is authoritative when present: an explicit
+ * `false` is never overridden (pending/approved/rejected/sandbox rows must not
+ * show a dead button). The status fallback exists because a row can arrive
+ * without the field - an instance that predates the flag during a rolling
+ * deploy, or a cached/proxied response - and hiding a payout that the platform
+ * itself already marked COMPLETED is the failure this control exists to prevent.
+ */
+function withdrawalHasReceipt(row) {
+    if (!row) return false;
+    if (row.receiptAvailable === true) return true;
+    if (row.receiptAvailable === false) return false;
+    if (row.receiptAvailable == null) {
+        return String(row.status || '').trim().toLowerCase() === 'completed';
+    }
+    return false;
+}
+
 function renderWithdrawalReceipts() {
     const hosts = RECEIPT_HOSTS
         .map(function (h) { return { section: document.getElementById(h.section), list: document.getElementById(h.list) }; })
@@ -29858,9 +29919,9 @@ function renderWithdrawalReceipts() {
         return '<div class="withdraw-receipt-row" data-withdrawal-id="' + id + '" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;">'
             + '<span style="font-size:11px;font-weight:600;">' + escapeHtml(amount) + ' <span style="color:var(--text-muted);font-weight:400;">' + escapeHtml(when) + '</span></span>'
             + '<span style="display:flex;gap:6px;flex-wrap:wrap;">'
-            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:6px 10px;min-height:32px;" onclick="shareWithdrawalReceipt(' + id + ')">'
+            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:8px 12px;min-height:44px;" onclick="shareWithdrawalReceipt(' + id + ')">'
             + '<i class="fas fa-share-nodes"></i> ' + escapeHtml(t('withdraw.receipts.share')) + '</button>'
-            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:6px 10px;min-height:32px;" onclick="copyWithdrawalReceiptLink(' + id + ')">'
+            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:8px 12px;min-height:44px;" onclick="copyWithdrawalReceiptLink(' + id + ')">'
             + '<i class="fas fa-link"></i> ' + escapeHtml(t('withdraw.receipts.copy')) + '</button>'
             + '</span></div>';
     }).join('');
@@ -29882,7 +29943,7 @@ async function loadWithdrawalReceipts() {
         if (!res.ok) { renderWithdrawalReceipts(); return; }
         const rows = await res.json();
         APP.receiptRows = (Array.isArray(rows) ? rows : []).filter(function (w) {
-            return w && w.receiptAvailable === true && Number(w.id) > 0;
+            return w && Number(w.id) > 0 && withdrawalHasReceipt(w);
         });
     } catch (e) {
         APP.receiptRows = [];
