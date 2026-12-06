@@ -5341,9 +5341,11 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
       user,
       wallet,
       hasRealDeposit: !!funded,
-      // The in-app messenger is a production feature; sandbox accounts keep the
-      // existing support widget.
-      nativeSupport: false,
+      // The sandbox mirrors production here too: the same flag decides, so the
+      // support launcher on a demo account is the same 56px green messenger the
+      // customer sees. Hard-coding false made the sandbox render the retired
+      // legacy launcher (a headset) and the dashboards visibly diverged.
+      nativeSupport: nativeSupportEnabled,
       // Sandbox equivalent of the production flag, so the shared dashboard code
       // reads one field in both environments.
       hasTradingActivity: !!hasTraded,

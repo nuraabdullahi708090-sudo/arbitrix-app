@@ -253,9 +253,16 @@ test('D1. /api/auth/me is enough to enable the messenger (the regression)', () =
     assert.ok(assignments >= 3, 'signup, session sync and logout all set the flag (found ' + assignments + ')');
 });
 
-test('D2. a sandbox account keeps the legacy surface (nativeSupport: false)', () => {
-    // The server reports false for MARKETING_SANDBOX; the client must not enable
-    // the messenger there, or the marketing recorder would show a different widget.
+test('D2. a sandbox account gets the same surface as production (one flag)', () => {
+    // The server must NOT hard-code the sandbox off: a demo account renders the
+    // same launcher/panei as a customer, otherwise the marketing recordings show a
+    // different support widget (the retired headset launcher) than production.
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(!/nativeSupport:\s*false/.test(server), 'no branch may hard-code the messenger off');
+    const occurrences = server.match(/nativeSupport:\s*nativeSupportEnabled/g) || [];
+    assert.ok(occurrences.length >= 2, 'production AND sandbox both read the flag (found ' + occurrences.length + ')');
+    // The client still adopts it with a strict comparison, so a missing field is
+    // "off" rather than truthy.
     const fn = extractFunction('syncWalletFromServer');
     assert.ok(fn.indexOf('meData.nativeSupport === true') !== -1, 'strict comparison, no truthiness');
 });
