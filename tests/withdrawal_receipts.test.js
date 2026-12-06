@@ -259,7 +259,7 @@ describe('the public page', function () {
     assert.match(html, /750\.50/);
     assert.match(html, /USDT/);
     assert.match(html, /Completed/);
-    assert.match(html, /04 Dec 2026, 10:00 UTC/);
+    assert.match(html, /04 Dec 2026, 11:00:00 AM WAT/);
     assert.ok(html.includes(receipt.reference));
     assert.match(html, /confirms the recorded status/i);
     assert.ok(html.includes(BRAND.name));
@@ -308,8 +308,10 @@ describe('the public page', function () {
     });
   });
 
-  test('formats dates in UTC so the page is deterministic everywhere', function () {
-    assert.strictEqual(R.formatRecordedAt('2026-01-02T03:04:05Z'), '02 Jan 2026, 03:04 UTC');
+  test('formats the instant in WAT, the single customer-facing zone', function () {
+    // Server-rendered, so the page reads the same string whatever the reader's
+    // device is set to; the database keeps UTC (03:04:05Z is 04:04:05 AM in Lagos).
+    assert.strictEqual(R.formatRecordedAt('2026-01-02T03:04:05Z'), '02 Jan 2026, 4:04:05 AM WAT');
     assert.strictEqual(R.formatRecordedAt(null), '');
     assert.strictEqual(R.formatRecordedAt('not a date'), '');
   });

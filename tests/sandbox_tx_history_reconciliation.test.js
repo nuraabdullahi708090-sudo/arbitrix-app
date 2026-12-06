@@ -89,7 +89,10 @@ function buildMergeHarness(txs, preHistory) {
         `if (Array.isArray(txs)) {\n${extractMergeBlock().split('if (depositTxs.length) {')[0]}\n` +
         `if (depositTxs.length) { APP.liveData.hasRealDeposit = true; fundedFromServer = true; } }\n` +
         `;({ history: APP.liveData.history, funded: fundedFromServer, depHist: APP.depositHistory });`;
-    const sandbox = { scope: { txs, APP: ctx.APP } };
+    const sandbox = {
+        scope: { txs, APP: ctx.APP },
+        displayDateTime: require('../services/KxTime').formatDisplayDateTime,
+    };
     return vm.runInNewContext(code, sandbox);
 }
 

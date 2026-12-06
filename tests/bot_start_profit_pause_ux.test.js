@@ -100,6 +100,8 @@ function harness({ mode = 'live', environment = 'PRODUCTION', status = null,
   const sandbox = {
     console,
     Promise, JSON, Number, String, Date, Set, Object, Array, RegExp, Error,
+    // The page's one clock (public/index.html mirrors services/KxTime.js).
+    displayDateTime: require('../services/KxTime').formatDisplayDateTime,
     setInterval: () => { log.interval++; return { id: log.interval }; },
     clearInterval: () => { log.clear++; },
     localStorage: { getItem: (k) => (k === 'jwt_token' ? 'jwt-test' : null), setItem() {}, removeItem() {} },

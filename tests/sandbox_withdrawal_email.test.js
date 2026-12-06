@@ -187,7 +187,8 @@ test('1. a created sandbox withdrawal emails the registered address with the rea
     assert.match(mail.html, /125\.50 USDT/, 'the real amount');
     assert.match(mail.html, new RegExp('WD-' + body.id), 'the real reference');
     assert.match(mail.html, /Pending review/, 'the real status');
-    assert.match(mail.html, /\d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} UTC/, 'a UTC timestamp');
+    assert.match(mail.html, /\d{2} [A-Z][a-z]{2} \d{4}, \d{1,2}:\d{2}:\d{2} [AP]M WAT/,
+        'the single customer-facing zone (WAT)');
     assert.match(mail.html, /TXyzEx/, 'masked destination wallet');
     assert.match(mail.text, /125\.50 USDT/);
     assert.strictEqual(mail.idempotencyKey, 'sandbox_withdrawal:' + body.id, 'claim key doubles as the Resend idempotency key');

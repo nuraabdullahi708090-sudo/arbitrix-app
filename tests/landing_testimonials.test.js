@@ -128,9 +128,19 @@ test('the German testimonial is a German persona with natural, matter-of-fact co
         assert.strictEqual(T[l]['landing.testimonials.1.name'], 'Thomas Weber', l + ' keeps the name as written');
         assert.strictEqual(T[l]['landing.testimonials.1.initials'], 'TW', l + ' keeps Latin initials');
     });
-    // the previous Nigerian testimonial is gone everywhere
+    // The previous Nigerian testimonial is gone everywhere. Scanned in the
+    // TESTIMONIAL COPY and markup only: "Lagos" is also the name of the display
+    // timezone the app uses (Africa/Lagos), which is not testimonial content.
+    const testimonialCopy = Object.values(T).map((dict) => Object.keys(dict)
+        .filter((key) => key.startsWith('landing.testimonials.'))
+        .map((key) => dict[key]).join(' ')).join(' ');
     ['Chinedu', 'Okafor', 'Lagos', '\u0646\u064a\u062c\u064a\u0631\u064a\u0627', '\u5c3c\u65e5\u5229\u4e9a', '\u62c9\u5404\u65af']
-        .forEach((s) => assert.strictEqual(INDEX.includes(s), false, 'removed content must not return: ' + s));
+        .forEach((s) => {
+            assert.strictEqual(testimonialCopy.includes(s), false, 'removed copy must not return: ' + s);
+            assert.strictEqual(INDEX.includes('landing-testimonials') && INDEX.includes(s) &&
+                INDEX.indexOf(s) > INDEX.indexOf('landing-testimonials') &&
+                INDEX.indexOf(s) < INDEX.indexOf('landing-cta'), false, 'and not in the markup: ' + s);
+        });
 });
 
 test('the German testimonial does not imply a waiting period before going Live', () => {

@@ -32,6 +32,7 @@
 
 const crypto = require('crypto');
 const { BRAND } = require('./brand');
+const { formatDisplayDateTime } = require('./KxTime');
 
 /** 24 bytes -> 32 base64url characters (192 bits, far beyond guessing). */
 const RECEIPT_TOKEN_BYTES = 24;
@@ -308,56 +309,34 @@ function escapeHtml(value) {
 }
 
 /**
- * "05 Dec 2026, 09:15 UTC" - the NO-JAVASCRIPT fallback.
+ * "06 Dec 2026, 3:07:04 PM WAT" - the same string the email, Transaction History
+ * and the PDF print (services/KxTime). Rendered on the SERVER, so the page needs
+ * no script to be correct in the reader's own zone: there is only one zone.
  *
- * The receipt must show the SAME instant as Transaction History, which renders the
- * row's created_at with the viewer's local toLocaleTimeString(). A public document
- * cannot know the reader's zone on the server, so the page ships the exact instant
- * in a <time datetime> attribute and RECEIPT_PAGE_SCRIPT rewrites the text in the
- * reader's own zone with the same formatting the app uses. This UTC form is what
- * remains when scripts are unavailable (crawlers, strict CSP, text browsers).
- * Locale independent, so a test can assert it.
+ * The instant is the WITHDRAWAL's created_at (carried in <time datetime>), never
+ * the time the receipt was minted or the page opened.
  */
 function formatRecordedAt(value) {
-    const date = value ? new Date(value) : null;
-    if (!date || Number.isNaN(date.getTime())) return '';
-    const pad = (n) => String(n).padStart(2, '0');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return pad(date.getUTCDate()) + ' ' + months[date.getUTCMonth()] + ' ' + date.getUTCFullYear()
-        + ', ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + ' UTC';
+    return formatDisplayDateTime(value);
 }
 
 /**
- * Rewrites the date in the reader's local zone, formatted EXACTLY like Transaction
- * History (toLocaleDateString() + ' ' + toLocaleTimeString(), the browser's own
- * locale and zone - the same call the transaction log makes).
- *
- * Inline on purpose (no asset request, no dependency); the route pins it with a
- * SHA-256 CSP hash, so this exact string is the only script the page may run.
- * It reads the <time datetime> attribute - the WITHDRAWAL's created_at - and never
- * the time the page was generated or opened.
- */
-/**
  * The ONE script the receipt page may run (the route pins it with a SHA-256 CSP
- * hash). It does two things and nothing else:
+ * hash). It ONLY wires the Share / Copy buttons:
  *
- *  1. restates the date in the reader's own zone, formatted EXACTLY like
- *     Transaction History (toLocaleDateString() + ' ' + toLocaleTimeString()), from
- *     the <time datetime> attribute - never from the page load;
- *  2. wires the Share / Copy buttons. Sharing uses the Web Share API, so the reader
- *     picks WhatsApp, Telegram, Messages or anything else the device offers; the
- *     canonical URL is used, so a copied/shared link never carries the "#share"
- *     hint (or any other parameter) and always opens the same receipt.
+ *  - the date is rendered on the server in the single customer-facing zone
+ *    (Africa/Lagos, "WAT"), so no script may rewrite it - the reader's device
+ *    clock must never change what a receipt says;
+ *  - sharing uses the Web Share API, so the reader picks WhatsApp, Telegram,
+ *    Messages or anything else the device offers; the canonical URL is used, so a
+ *    copied/shared link never carries the "#share" hint (or any other parameter)
+ *    and always opens the same receipt.
  *
  * Written without '<' or '&' so the text is safe inside the element and the CSP
  * hash is trivial to reproduce.
  */
 const RECEIPT_PAGE_SCRIPT = "(function(){"
-    // 1. the date
-    + "var el=document.getElementById('kxReceiptTime');"
-    + "if(el){var d=new Date(el.getAttribute('datetime')||'');"
-    + "if(!isNaN(d.getTime())){try{el.textContent=d.toLocaleDateString()+' '+d.toLocaleTimeString();}catch(e){}}}"
-    // 2. share / copy
+    // share / copy (the date is server-rendered and never touched here)
     + "var note=document.getElementById('kxReceiptNote');"
     + "var shareBtn=document.getElementById('kxReceiptShare');"
     + "var copyBtn=document.getElementById('kxReceiptCopy');"
