@@ -86,7 +86,8 @@ test('4. the emails still carry their real content (no collateral loss)', functi
   assert.match(mail.subject, /Withdrawal completed/);
   assert.match(mail.html, /\$150\.00|150\.00/, 'the amount is still there');
   assert.match(mail.html, /RCPT-DDD0F9E4F1/, 'the receipt reference is still there');
-  assert.match(mail.html, /View \/ Share Receipt/);
+  assert.match(mail.html, /View Receipt/);
+  assert.match(mail.html, /Share Receipt/);
   assert.match(mail.text, /^Dear Kalderix User,$/m);
 });
 
@@ -108,13 +109,25 @@ test('6. the page script reformats that attribute in the reader’s zone, like H
   // Execute the SHIPPED script against a fake <time> element.
   const html = Receipts.renderReceiptPage({ amount: 10, reference: 'RCPT-AAAAAAAAAA', recordedAt: INSTANT });
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  assert.strictEqual(script, Receipts.RECEIPT_TIME_SCRIPT, 'the document runs exactly the hashed script');
+  assert.strictEqual(script, Receipts.RECEIPT_PAGE_SCRIPT, 'the document runs exactly the hashed script');
 
   const element = {
     textContent: '06 Dec 2026, 14:07 UTC',
     getAttribute: (name) => (name === 'datetime' ? INSTANT : null)
   };
-  const sandbox = { document: { getElementById: (id) => (id === 'kxReceiptTime' ? element : null) } };
+  // The script also wires the share buttons, so the sandbox needs those globals.
+  const sandbox = {
+    document: {
+      title: 'Kalderix - Withdrawal receipt',
+      getElementById: (id) => (id === 'kxReceiptTime' ? element : null),
+      createElement: () => ({ style: {}, setAttribute() {}, select() {} }),
+      body: { appendChild() {}, removeChild() {} },
+      execCommand: () => false
+    },
+    location: { origin: 'https://kalderix.co', pathname: '/receipt/tok', hash: '' },
+    navigator: {},
+    Promise
+  };
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
 
@@ -186,16 +199,16 @@ test('10. production and sandbox receipts share the one template and the one ins
 test('11. the CSP pins the script by hash and never allows blanket inline script', function () {
   const source = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   const route = source.slice(source.indexOf("app.get('/receipt/:token'"), source.indexOf("app.get('/receipt/:token'") + 1200);
-  assert.match(route, /WithdrawalReceipts\.receiptTimeScriptHash\(\)/, 'the header uses the module hash');
+  assert.match(route, /WithdrawalReceipts\.receiptScriptHash\(\)/, 'the header uses the module hash');
   assert.ok(!/script-src[^;]*unsafe-inline/.test(route), 'no unsafe-inline for scripts');
-  const hash = crypto.createHash('sha256').update(Receipts.RECEIPT_TIME_SCRIPT, 'utf8').digest('base64');
-  assert.strictEqual(Receipts.receiptTimeScriptHash(), "'sha256-" + hash + "'");
+  const hash = crypto.createHash('sha256').update(Receipts.RECEIPT_PAGE_SCRIPT, 'utf8').digest('base64');
+  assert.strictEqual(Receipts.receiptScriptHash(), "'sha256-" + hash + "'");
 });
 
 test('12. the script cannot be poisoned by the page content', function () {
   // The hash only matches the constant, so a value injected into the markup (which
   // is escaped anyway) can never become script.
-  assert.ok(!/[<>&]/.test(Receipts.RECEIPT_TIME_SCRIPT), 'the script contains no HTML-significant character');
+  assert.ok(!/[<>&]/.test(Receipts.RECEIPT_PAGE_SCRIPT), 'the script contains no HTML-significant character');
   const evil = Receipts.renderReceiptPage({
     amount: 10, reference: '"><script>alert(1)</script>', recordedAt: INSTANT
   });

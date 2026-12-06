@@ -313,7 +313,7 @@ function escapeHtml(value) {
  * The receipt must show the SAME instant as Transaction History, which renders the
  * row's created_at with the viewer's local toLocaleTimeString(). A public document
  * cannot know the reader's zone on the server, so the page ships the exact instant
- * in a <time datetime> attribute and RECEIPT_TIME_SCRIPT rewrites the text in the
+ * in a <time datetime> attribute and RECEIPT_PAGE_SCRIPT rewrites the text in the
  * reader's own zone with the same formatting the app uses. This UTC form is what
  * remains when scripts are unavailable (crawlers, strict CSP, text browsers).
  * Locale independent, so a test can assert it.
@@ -337,14 +337,54 @@ function formatRecordedAt(value) {
  * It reads the <time datetime> attribute - the WITHDRAWAL's created_at - and never
  * the time the page was generated or opened.
  */
-const RECEIPT_TIME_SCRIPT = "(function(){var el=document.getElementById('kxReceiptTime');"
-    + "if(!el)return;var d=new Date(el.getAttribute('datetime')||'');"
-    + "if(isNaN(d.getTime()))return;"
-    + "try{el.textContent=d.toLocaleDateString()+' '+d.toLocaleTimeString();}catch(e){}})();";
+/**
+ * The ONE script the receipt page may run (the route pins it with a SHA-256 CSP
+ * hash). It does two things and nothing else:
+ *
+ *  1. restates the date in the reader's own zone, formatted EXACTLY like
+ *     Transaction History (toLocaleDateString() + ' ' + toLocaleTimeString()), from
+ *     the <time datetime> attribute - never from the page load;
+ *  2. wires the Share / Copy buttons. Sharing uses the Web Share API, so the reader
+ *     picks WhatsApp, Telegram, Messages or anything else the device offers; the
+ *     canonical URL is used, so a copied/shared link never carries the "#share"
+ *     hint (or any other parameter) and always opens the same receipt.
+ *
+ * Written without '<' or '&' so the text is safe inside the element and the CSP
+ * hash is trivial to reproduce.
+ */
+const RECEIPT_PAGE_SCRIPT = "(function(){"
+    // 1. the date
+    + "var el=document.getElementById('kxReceiptTime');"
+    + "if(el){var d=new Date(el.getAttribute('datetime')||'');"
+    + "if(!isNaN(d.getTime())){try{el.textContent=d.toLocaleDateString()+' '+d.toLocaleTimeString();}catch(e){}}}"
+    // 2. share / copy
+    + "var note=document.getElementById('kxReceiptNote');"
+    + "var shareBtn=document.getElementById('kxReceiptShare');"
+    + "var copyBtn=document.getElementById('kxReceiptCopy');"
+    + "var url=location.origin+location.pathname;"
+    + "function say(m){if(note){note.textContent=m;}}"
+    + "function legacyCopy(){var ta=document.createElement('textarea');ta.value=url;ta.setAttribute('readonly','');"
+    + "ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();"
+    + "var ok=false;try{ok=document.execCommand('copy');}catch(e){ok=false;}"
+    + "document.body.removeChild(ta);return ok;}"
+    + "function copy(){if(navigator.clipboard){return navigator.clipboard.writeText(url)"
+    + ".then(function(){return true;},function(){return legacyCopy();});}return Promise.resolve(legacyCopy());}"
+    + "function done(ok){say(ok?'Link copied - paste it into WhatsApp, Telegram or any other app.'"
+    + ":'Could not copy the link. Use your browser menu to share this page.');}"
+    + "function doShare(){var payload={title:document.title,text:'Withdrawal receipt',url:url};"
+    + "if(navigator.share){navigator.share(payload).then(function(){say('');},function(err){"
+    + "if(err){if(err.name==='AbortError'){return;}}copy().then(done);});return;}copy().then(done);}"
+    + "if(copyBtn){copyBtn.addEventListener('click',function(){copy().then(done);});}"
+    + "if(shareBtn){shareBtn.addEventListener('click',doShare);"
+    // The email's Share button links here with #share: point the reader at it.
+    + "if(location.hash==='#share'){var box=document.getElementById('kxReceiptActions');"
+    + "if(box){try{box.scrollIntoView({block:'center'});}catch(e){}}"
+    + "try{shareBtn.focus({preventScroll:true});}catch(e){shareBtn.focus();}}}"
+    + "})();";
 
-/** The CSP source for RECEIPT_TIME_SCRIPT: only this script may execute. */
-function receiptTimeScriptHash() {
-    return "'sha256-" + crypto.createHash('sha256').update(RECEIPT_TIME_SCRIPT, 'utf8').digest('base64') + "'";
+/** The CSP source for RECEIPT_PAGE_SCRIPT: only this script may execute. */
+function receiptScriptHash() {
+    return "'sha256-" + crypto.createHash('sha256').update(RECEIPT_PAGE_SCRIPT, 'utf8').digest('base64') + "'";
 }
 
 function formatAmount(value) {
@@ -388,6 +428,15 @@ const PAGE_CSS = `
     dd { margin: 0; text-align: right; font-weight: 600; word-break: break-word; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
     .note { margin: 0; padding: 16px 22px 22px; color: #9AA8C6; font-size: 12.5px; line-height: 1.6; }
+    .actions { display: grid; gap: 10px; margin: 18px 0 0; }
+    .action { display: block; width: 100%; min-height: 48px; padding: 13px 18px; border-radius: 12px;
+      font: inherit; font-size: 15px; font-weight: 700; text-align: center; cursor: pointer;
+      -webkit-tap-highlight-color: transparent; }
+    .action-primary { background: ${escapeHtml(BRAND.accent)}; color: #0B111A; border: 1px solid ${escapeHtml(BRAND.accent)}; }
+    .action-secondary { background: transparent; color: #E8EEF7; border: 1px solid #26344F; }
+    .action:focus-visible { outline: 2px solid ${escapeHtml(BRAND.accent)}; outline-offset: 2px; }
+    .action-note { margin: 10px 2px 0; min-height: 17px; color: #9AA8C6; font-size: 12.5px;
+      line-height: 1.5; text-align: center; }
     footer { margin: 18px 4px 0; color: #7E8CAB; font-size: 11.5px; line-height: 1.6; text-align: center; }
     a { color: ${escapeHtml(BRAND.accent)}; }
     @media (max-width: 360px) { .amount { font-size: 28px; } .row { font-size: 13px; } }
@@ -427,7 +476,7 @@ function renderReceiptPage(receipt) {
     const reference = escapeHtml(data.reference || '');
     const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt));
     // The machine-readable instant travels in the attribute; the visible text is
-    // rewritten by RECEIPT_TIME_SCRIPT (and stays the UTC form without scripts).
+    // rewritten by RECEIPT_PAGE_SCRIPT (and stays the UTC form without scripts).
     const recordedAtIso = data.recordedAt ? escapeHtml(new Date(data.recordedAt).toISOString()) : '';
     // ONE template for both environments: a sandbox receipt must look exactly like
     // a production receipt (the owner tests the customer experience with it), so
@@ -451,13 +500,21 @@ function renderReceiptPage(receipt) {
         + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
         + 'account, wallet or personal details.</p>\n'
         + '    </main>\n'
+        // Share primary (Web Share API -> WhatsApp / Telegram / anything installed),
+        // copy secondary. Both use the canonical receipt URL, so a shared link never
+        // carries this page's "#share" hint or any other parameter.
+        + '    <div class="actions" id="kxReceiptActions">\n'
+        + '      <button type="button" class="action action-primary" id="kxReceiptShare">Share receipt</button>\n'
+        + '      <button type="button" class="action action-secondary" id="kxReceiptCopy">Copy link</button>\n'
+        + '      <p class="action-note" id="kxReceiptNote" role="status" aria-live="polite"></p>\n'
+        + '    </div>\n'
         + '    <footer>' + escapeHtml(BRAND.name) + ' &middot; <a href="' + escapeHtml(BRAND.origin) + '">'
         + escapeHtml(BRAND.domain) + '</a></footer>';
     // Invisible marker: a sandbox receipt is byte-identical on screen, but a
     // machine can still tell it apart (and the API keeps reporting `simulated`).
     const head = data.simulated === true ? '  <meta name="x-kalderix-simulated" content="1">\n' : '';
     // Only the completed page carries a timestamp, so only it needs the script.
-    const endScript = recordedAt ? RECEIPT_TIME_SCRIPT : '';
+    const endScript = RECEIPT_PAGE_SCRIPT;
     return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body, head, endScript);
 }
 
@@ -498,7 +555,7 @@ module.exports = {
     renderReceiptPage,
     renderReceiptNotFoundPage,
     formatRecordedAt,
-    RECEIPT_TIME_SCRIPT,
-    receiptTimeScriptHash,
+    RECEIPT_PAGE_SCRIPT,
+    receiptScriptHash,
     formatAmount
 };
