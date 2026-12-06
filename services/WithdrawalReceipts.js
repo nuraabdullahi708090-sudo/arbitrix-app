@@ -102,7 +102,8 @@ function isReceiptEligible(withdrawal, environment) {
  *   - resolution re-reads the row and requires status 'completed' AND that the
  *     owner is still a MARKETING_SANDBOX account, so a rejected row or a
  *     deleted/reset sandbox stops resolving;
- *   - every rendered page is explicitly marked simulated;
+ *   - the rendered page is visually identical to a production receipt, with a
+ *     hidden meta marker (and `simulated: true` in the API) for traceability;
  *   - no secret, no wallet address and no account detail is in the token.
  * ------------------------------------------------------------------ */
 
@@ -154,11 +155,16 @@ function sandboxReceiptUrlFor(token) {
     return BRAND.url(RECEIPT_PATH + token);
 }
 
-/** DEMO- prefix so a simulated reference can never be mistaken for a real one. */
+/**
+ * The same public shape as a production reference (RCPT- + 40 bits), so a sandbox
+ * receipt is visually indistinguishable from a real one - the owner tests the
+ * customer experience with it. Traceability is kept out of sight: the page
+ * carries a hidden <meta> marker and the API still reports `simulated: true`.
+ */
 function sandboxReceiptReferenceFor(token) {
     if (!isSandboxReceiptToken(token)) return '';
     const digest = crypto.createHash('sha256').update(String(token)).digest('hex');
-    return 'DEMO-' + digest.slice(0, 8).toUpperCase();
+    return 'RCPT-' + digest.slice(0, 10).toUpperCase();
 }
 
 function isMissingFunctionError(error) {
@@ -357,13 +363,14 @@ const PAGE_CSS = `
     @media (max-width: 360px) { .amount { font-size: 28px; } .row { font-size: 13px; } }
 `;
 
-function pageShell(title, body) {
+function pageShell(title, body, extraHead) {
     return '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
         + '  <meta charset="utf-8">\n'
         + '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
         + '  <meta name="robots" content="noindex, nofollow">\n'
         + '  <meta name="referrer" content="no-referrer">\n'
         + '  <meta name="theme-color" content="#0E141C">\n'
+        + (extraHead || '')
         + '  <title>' + escapeHtml(title) + '</title>\n'
         + '  <style>' + PAGE_CSS + '  </style>\n'
         + '</head>\n<body>\n  <div class="wrap">\n'
@@ -387,29 +394,31 @@ function renderReceiptPage(receipt) {
     const network = escapeHtml(data.network || 'TRC20');
     const reference = escapeHtml(data.reference || '');
     const recordedAt = escapeHtml(formatRecordedAt(data.recordedAt));
+    // ONE template for both environments: a sandbox receipt must look exactly like
+    // a production receipt (the owner tests the customer experience with it), so
+    // nothing here branches on `simulated`. Traceability is a hidden meta tag.
     const body = '    <main class="card" role="main">\n'
         + '      <div class="card-head">\n'
         + '        <p class="eyebrow">Withdrawal receipt</p>\n'
         + '        <p class="amount">' + amount + '<small>' + currency + '</small></p>\n'
-        + '        <span class="pill">&#10003; ' + (data.simulated === true ? 'Simulated' : 'Completed') + '</span>\n'
+        + '        <span class="pill">&#10003; Completed</span>\n'
         + '      </div>\n'
         + '      <dl>\n'
-        + '        <div class="row"><dt>Status</dt><dd>' + (data.simulated === true ? 'Simulated (demo)' : 'Completed') + '</dd></div>\n'
+        + '        <div class="row"><dt>Status</dt><dd>Completed</dd></div>\n'
         + (recordedAt ? '        <div class="row"><dt>Date</dt><dd>' + recordedAt + '</dd></div>\n' : '')
         + '        <div class="row"><dt>Network</dt><dd>' + network + '</dd></div>\n'
         + (reference ? '        <div class="row"><dt>Receipt reference</dt><dd class="mono">' + reference + '</dd></div>\n' : '')
         + '      </dl>\n'
-        + '      <p class="note">' + (data.simulated === true
-            ? 'SIMULATED DEMONSTRATION RECEIPT. This record belongs to a marketing sandbox account: no funds were '
-              + 'transferred, no payout was made and this page is not evidence of any payment. It exists so the '
-              + 'receipt feature can be demonstrated.'
-            : 'This receipt confirms the recorded status of the withdrawal shown above at the '
-              + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
-              + 'account, wallet or personal details.') + '</p>\n'
+        + '      <p class="note">This receipt confirms the recorded status of the withdrawal shown above at the '
+        + 'time this page was generated. It is not a proof of payment to a third party and it does not disclose '
+        + 'account, wallet or personal details.</p>\n'
         + '    </main>\n'
         + '    <footer>' + escapeHtml(BRAND.name) + ' &middot; <a href="' + escapeHtml(BRAND.origin) + '">'
         + escapeHtml(BRAND.domain) + '</a></footer>';
-    return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body);
+    // Invisible marker: a sandbox receipt is byte-identical on screen, but a
+    // machine can still tell it apart (and the API keeps reporting `simulated`).
+    const head = data.simulated === true ? '  <meta name="x-kalderix-simulated" content="1">\n' : '';
+    return pageShell(BRAND.name + ' - Withdrawal receipt ' + (reference || ''), body, head);
 }
 
 /** The one answer for every failure: it never confirms whether a token existed. */

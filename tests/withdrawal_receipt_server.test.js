@@ -149,7 +149,9 @@ describe('creating a receipt', function () {
     assert.strictEqual(body.success, true);
     assert.strictEqual(body.simulated, true, 'the client must know it is a demo link');
     assert.match(body.url, /\/receipt\/sbx1\.7001\.[A-Za-z0-9_-]{20,44}$/);
-    assert.match(body.reference, /^DEMO-[0-9A-F]{8}$/);
+    // The public reference now has the production shape, so the sandbox receipt
+    // looks like the real thing; `simulated` stays in the payload for machines.
+    assert.match(body.reference, /^RCPT-[0-9A-F]{10}$/);
   });
 
   test('the demo link is stable and cannot be forged', async function () {
@@ -196,7 +198,7 @@ describe('the public receipt page', function () {
     assert.match(html, /04 Dec 2026, 10:00 UTC/);
   });
 
-  test('a simulated receipt renders the amount and says it is a demonstration', async function () {
+  test('a sandbox receipt page is visually identical to a production one', async function () {
     const minted = await (await createReceipt(7001, h.OWNER)).json();
     const res = await fetch(server.base + new URL(minted.url).pathname);
     const html = await res.text();
@@ -204,12 +206,29 @@ describe('the public receipt page', function () {
     assert.strictEqual(res.headers.get('cache-control'), 'no-store');
     assert.strictEqual(res.headers.get('x-robots-tag'), 'noindex, nofollow');
     assert.match(html, /50\.00/);
-    assert.match(html, /SIMULATED DEMONSTRATION RECEIPT/);
-    assert.match(html, /Simulated/);
-    assert.match(html, /no funds were transferred/i);
-    assert.ok(html.includes(minted.reference), 'the demo reference is shown');
+    // The owner tests the customer experience with this page, so no demo banner,
+    // badge or wording may appear in the visible document.
+    assert.ok(!/SIMULATED|Simulated|DEMO-|demonstration/i.test(html.replace(/x-kalderix-simulated/g, '')),
+      'no demo wording on the page');
+    assert.match(html, /&#10003; Completed/, 'the same completed pill as production');
+    assert.ok(html.includes(minted.reference), 'the reference is shown');
+    // Traceability is machine-only: one hidden meta, no visual change.
+    assert.match(html, /<meta name="x-kalderix-simulated" content="1">/);
     assert.ok(!html.includes(h.ADDRESS), 'the wallet address is never published');
     assert.ok(!html.includes(h.OWNER.email), 'the customer is never published');
+  });
+
+  test('the sandbox page equals the production page once the hidden marker is removed', async function () {
+    const minted = await (await createReceipt(7001, h.OWNER)).json();
+    const sandboxHtml = await (await fetch(server.base + new URL(minted.url).pathname)).text();
+    const prodHtml = await (await fetch(server.base + new URL(shared.url).pathname)).text();
+    const strip = function (html) {
+      return html.replace('  <meta name="x-kalderix-simulated" content="1">\n', '')
+        .replace(/\d+\.\d\d/g, 'AMOUNT')
+        .replace(/RCPT-[0-9A-F]{10}/g, 'REFERENCE')
+        .replace(/<dd>[^<]*\d{4}[^<]*<\/dd>/g, '<dd>DATE</dd>');
+    };
+    assert.strictEqual(strip(sandboxHtml), strip(prodHtml), 'one template, one look');
   });
 
   test('the production page wording is unchanged for a real receipt', async function () {

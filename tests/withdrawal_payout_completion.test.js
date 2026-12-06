@@ -508,12 +508,11 @@ test('7a. the admin table shows "Mark paid" for approved rows and never for term
     'a pending row is approved first, never marked paid');
 });
 
-test('7b. the customer sees the share controls on the Activity view too', function () {
+test('7b. the customer sees the receipt controls on the Activity view too', function () {
   const INDEX = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   assert.match(INDEX, /id="activityReceiptsSection"/);
   assert.match(INDEX, /RECEIPT_HOSTS/);
-  assert.match(INDEX, /shareWithdrawalReceipt\(/);
-  assert.match(INDEX, /copyWithdrawalReceiptLink\(/);
+  assert.match(INDEX, /openWithdrawalReceipt\(/);
   const hook = INDEX.indexOf("if (view === 'activity' && typeof loadWithdrawalReceipts");
   assert.ok(hook > 0, 'the Activity view refreshes the receipts');
 });
