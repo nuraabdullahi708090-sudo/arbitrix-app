@@ -3,7 +3,7 @@
 /**
  * Withdrawal receipt in the completion email + the legal footer removal.
  *
- * Part 1 (receipt): a "View / Share Receipt" button and the receipt reference
+ * Part 1 (receipt): "View Receipt" / "Share Receipt" buttons and the receipt reference
  * belong to the COMPLETED email only - never to pending, approved-only or
  * rejected ones. The service resolves the link at build time, so the first send
  * and every retry embed the same URL; a receipt failure never blocks the email.
@@ -45,19 +45,22 @@ function statusMail(status, extra) {
 describe('the receipt link belongs to the completed email only', function () {
   test('completed: button, reference row and plain-text URL', function () {
     const mail = statusMail('completed', { receiptUrl: RECEIPT_URL, receiptReference: RECEIPT_REF });
-    assert.match(mail.html, /View \/ Share Receipt/);
+    assert.match(mail.html, /View Receipt/);
+    assert.match(mail.html, /Share Receipt/);
     assert.ok(mail.html.includes(RECEIPT_URL), 'the button links to the public receipt');
     assert.match(mail.html, /Receipt reference/);
     assert.ok(mail.html.includes(RECEIPT_REF));
     assert.match(mail.text, /Receipt reference: RCPT-0123456789/);
-    assert.match(mail.text, /View \/ share your receipt: https:\/\//);
+    assert.match(mail.text, /View your receipt: https:\/\//);
+    assert.match(mail.text, /Share your receipt: https:\/\/.*#share/);
     assert.ok(mail.text.includes(RECEIPT_URL));
     assert.match(mail.html, /never your account or wallet details/);
   });
 
   test('approved: no receipt button, reference or URL even when supplied', function () {
     const mail = statusMail('approved', { receiptUrl: RECEIPT_URL, receiptReference: RECEIPT_REF });
-    assert.ok(!/View \/ Share Receipt/.test(mail.html));
+    assert.ok(!/View Receipt/.test(mail.html));
+    assert.ok(!/Share Receipt/.test(mail.html));
     assert.ok(!mail.html.includes(RECEIPT_URL));
     assert.ok(!mail.text.includes(RECEIPT_URL));
     assert.ok(!mail.html.includes(RECEIPT_REF));
@@ -83,14 +86,16 @@ describe('the receipt link belongs to the completed email only', function () {
     const foreign = statusMail('completed', { receiptUrl: 'https://evil.example/receipt/' + TOKEN, receiptReference: 'X' });
     const insecure = statusMail('completed', { receiptUrl: RECEIPT_URL.replace('https:', 'http:'), receiptReference: 'X' });
     [foreign, insecure].forEach(function (mail) {
-      assert.ok(!/View \/ Share Receipt/.test(mail.html));
+      assert.ok(!/View Receipt/.test(mail.html));
+    assert.ok(!/Share Receipt/.test(mail.html));
       assert.ok(!/evil\.example|http:\/\//.test(mail.html));
     });
   });
 
   test('a missing reference still renders a working button', function () {
     const mail = statusMail('completed', { receiptUrl: RECEIPT_URL });
-    assert.match(mail.html, /View \/ Share Receipt/);
+    assert.match(mail.html, /View Receipt/);
+    assert.match(mail.html, /Share Receipt/);
     assert.ok(!/Receipt reference/.test(mail.html));
   });
 });
@@ -214,7 +219,8 @@ describe('the email service resolves the receipt at build time', function () {
     assert.deepStrictEqual(calls[0], { environment: PRODUCTION_ENV, withdrawalId: 4127, status: 'completed' });
     assert.ok(h.sends[0].payload.html.includes(RECEIPT_URL));
     assert.ok(h.sends[0].payload.text.includes(RECEIPT_URL));
-    assert.match(h.sends[0].payload.html, /View \/ Share Receipt/);
+    assert.match(h.sends[0].payload.html, /View Receipt/);
+    assert.match(h.sends[0].payload.html, /Share Receipt/);
   });
 
   test('approved: the resolver is never called and no link is embedded', async function () {
@@ -247,14 +253,16 @@ describe('the email service resolves the receipt at build time', function () {
     const result = await h.service.notifyWithdrawalStatus({ userId: USER.id, environment: PRODUCTION_ENV, withdrawalId: 4127, status: 'completed' });
     assert.strictEqual(result.sent, true, 'the customer is still told the withdrawal completed');
     assert.ok(!h.sends[0].payload.html.includes(RECEIPT_URL));
-    assert.ok(!/View \/ Share Receipt/.test(h.sends[0].payload.html));
+    assert.ok(!/View Receipt/.test(h.sends[0].payload.html));
+    assert.ok(!/Share Receipt/.test(h.sends[0].payload.html));
   });
 
   test('an unavailable receipt (null) still sends the email without a button', async function () {
     const h = makeService({ resolveReceipt: async function () { return null; } });
     const result = await h.service.notifyWithdrawalStatus({ userId: USER.id, environment: PRODUCTION_ENV, withdrawalId: 4127, status: 'completed' });
     assert.strictEqual(result.sent, true);
-    assert.ok(!/View \/ Share Receipt/.test(h.sends[0].payload.html));
+    assert.ok(!/View Receipt/.test(h.sends[0].payload.html));
+    assert.ok(!/Share Receipt/.test(h.sends[0].payload.html));
   });
 
   test('a retry embeds the SAME link and sends exactly one email', async function () {

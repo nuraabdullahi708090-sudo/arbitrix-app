@@ -283,6 +283,10 @@ function buildWithdrawalStatusEmail(input) {
         && /^https:\/\/[^\s]+$/.test(rawReceiptUrl)
         ? rawReceiptUrl : '';
     const receiptReference = receiptUrl ? String(opts.receiptReference || '').trim() : '';
+    // The Share button opens the SAME receipt and asks the page to point at its Share
+    // control. A fragment, not a query: it never reaches the server and is dropped
+    // from the link the page copies or shares.
+    const receiptShareUrl = receiptUrl ? receiptUrl + '#share' : '';
 
     const pillBackground = success ? '#E7F7EF' : '#FDE8E8';
     const pillColor = success ? '#047857' : '#B42318';
@@ -358,17 +362,26 @@ ${detailRow('Requested at', requestedAt)}
 ${receiptUrl ? `
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 0 0 22px;">
           <tr>
-            <td align="center">
+            <td style="padding: 0 0 10px;">
               <a href="${escapeHtml(receiptUrl)}" target="_blank" rel="noopener noreferrer"
-                 style="display: inline-block; background-color: #3F7BE0; color: #0B111A; text-decoration: none; font-size: 15px; font-weight: 700; padding: 13px 26px; border-radius: 10px;">
-                View / Share Receipt
+                 style="display: block; text-align: center; background-color: #3F7BE0; color: #0B111A; text-decoration: none; font-size: 15px; font-weight: 700; padding: 14px 26px; border-radius: 10px;">
+                View Receipt
               </a>
             </td>
           </tr>
           <tr>
-            <td align="center" style="padding-top: 10px; color: #6b7280; font-size: 12px; line-height: 1.6;">
-              A permanent public receipt for this withdrawal. It shows the amount, the date and the
-              receipt reference - never your account or wallet details.
+            <td style="padding: 0 0 12px;">
+              <a href="${escapeHtml(receiptShareUrl)}" target="_blank" rel="noopener noreferrer"
+                 style="display: block; text-align: center; background-color: #ffffff; color: #1F4FA8; text-decoration: none; font-size: 15px; font-weight: 700; padding: 13px 26px; border-radius: 10px; border: 1px solid #3F7BE0;">
+                Share Receipt
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="color: #6b7280; font-size: 12px; line-height: 1.6;">
+              A permanent public receipt for this withdrawal - the amount, the date and the receipt
+              reference, never your account or wallet details. Share it with WhatsApp, Telegram or any
+              other app.
             </td>
           </tr>
         </table>` : ''}
@@ -406,7 +419,9 @@ ${receiptUrl ? `
         'Destination wallet: ' + destination,
         'Requested at: ' + requestedAt,
         '',
-        ...(receiptUrl ? ['View / share your receipt: ' + receiptUrl, ''] : []),
+        ...(receiptUrl
+            ? ['View your receipt: ' + receiptUrl, 'Share your receipt: ' + receiptShareUrl, '']
+            : []),
         'Questions? Contact support: ' + BRAND.url('/?support=1')
     ].join('\n');
 

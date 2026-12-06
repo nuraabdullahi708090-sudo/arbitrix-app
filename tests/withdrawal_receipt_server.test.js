@@ -260,11 +260,11 @@ describe('the public receipt page', function () {
     const res = await fetch(server.base + new URL(shared.url).pathname);
     const csp = res.headers.get('content-security-policy');
     const expected = 'sha256-' + crypto.createHash('sha256')
-      .update(WithdrawalReceipts.RECEIPT_TIME_SCRIPT, 'utf8').digest('base64');
+      .update(WithdrawalReceipts.RECEIPT_PAGE_SCRIPT, 'utf8').digest('base64');
     assert.ok(csp.includes("script-src '" + expected + "'"), 'the hash of the shipped script: ' + csp);
     assert.ok(!/script-src[^;]*unsafe-inline/.test(csp), 'no blanket inline-script permission');
     const html = await res.text();
-    assert.ok(html.includes('<script>' + WithdrawalReceipts.RECEIPT_TIME_SCRIPT + '</script>'),
+    assert.ok(html.includes('<script>' + WithdrawalReceipts.RECEIPT_PAGE_SCRIPT + '</script>'),
       'the document runs exactly the hashed script');
   });
 

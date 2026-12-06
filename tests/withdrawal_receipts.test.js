@@ -284,7 +284,7 @@ describe('the public page', function () {
     // Exactly one inline script - it restates the date in the reader's own zone -
     // and the route pins it with a SHA-256 CSP hash, so nothing else can run.
     assert.strictEqual((html.match(/<script/gi) || []).length, 1, 'one script element');
-    assert.ok(html.includes('<script>' + R.RECEIPT_TIME_SCRIPT + '</script>'));
+    assert.ok(html.includes('<script>' + R.RECEIPT_PAGE_SCRIPT + '</script>'));
     assert.ok(!/<script[^>]+src=/i.test(html), 'never an external script');
     assert.ok(!/<form|<input|<iframe/i.test(html));
     assert.ok(!/https?:\/\/(?!kalderix\.co)/.test(html), 'no third-party host');

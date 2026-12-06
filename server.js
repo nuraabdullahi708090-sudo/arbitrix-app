@@ -1664,7 +1664,7 @@ const withdrawalEmailService = createWithdrawalEmailService({
     if (!client) throw new Error('email-not-configured');
     return client.emails.send(payload, sendOptions);
   },
-  // The completion email carries a "View / Share Receipt" link. Resolution is
+  // The completion email carries "View Receipt" / "Share Receipt" links. Resolution is
   // idempotent, so a retry re-uses the same token; a failure returns null and the
   // email is still sent (the link is a convenience, not a delivery dependency).
   resolveReceipt: async function (input) {
@@ -13875,7 +13875,7 @@ app.get('/receipt/:token', async (req, res) => {
     // reader's own zone, exactly like Transaction History). The script is pinned by
     // its SHA-256 hash, so nothing else can execute; no font, image or frame.
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
-      + 'script-src ' + WithdrawalReceipts.receiptTimeScriptHash() + '; '
+      + 'script-src ' + WithdrawalReceipts.receiptScriptHash() + '; '
       + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     'X-Frame-Options': 'DENY'
   });
