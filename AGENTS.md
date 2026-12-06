@@ -13226,3 +13226,42 @@ written to FAIL against the code as it shipped.
   pre-change code) + 6 suites updated for the intentional contract changes. Full suite
   5324/5323 pass, 0 fail, 1 pre-existing skip; `git diff --check` clean; rebrand gate PASS;
   `scripts/validate-migrations-syntax.js` parses 071 with the real PostgreSQL grammar.
+
+## Sandbox withdrawal clock + completion instant DEPLOYED + VERIFIED (2026-12-06)
+- PR #266 merged as 1c733cd (merge commit, head ff1feca pinned; base b929097). Render
+  auto-deployed; the served https://arbitrix.pro/ is BYTE-IDENTICAL to the merged
+  public/index.html after the CANONICAL token substitution (rendered==live, 2,098,232
+  chars). Live markers: `const SANDBOX_DISPLAY_TIME_ZONE` x1, `function displayZone()` x1,
+  `function withdrawalDisplayInstant` x1, `withdrawalDisplayInstant(tx)` x3,
+  `withdrawalDisplayInstant(w)` x2.
+- SERVER-side proof the new build runs: the LIVE sandbox receipt page
+  `/receipt/sbx1.61.jjoYn4zllx1JwbvjARJp3SlX9646wqfr` answers 200 and renders
+  `<time id="kxReceiptTime" datetime="2026-12-06T14:07:04.751Z">06 Dec 2026, 3:07:04 PM</time>`
+  - Amsterdam, and NO `WAT` anywhere (the pre-merge build printed "... PM WAT").
+- MIGRATION 071: applied by the owner in the Supabase SQL Editor and VERIFIED read-only
+  against the live project. The real project is `gabqgewycepcyyzqkvvt.supabase.co` -
+  hardcoded at server.js:579; the `SUPABASE_URL` in an OpenHands sandbox points at
+  `jmhgreazilmmvuqnghgt.supabase.co`, which no longer resolves (DoH NXDOMAIN), and its
+  service key returns `401 Invalid API key` against the live project. Read-only probes that
+  worked, using the anon key hardcoded in server.js:
+  * `select=completed_at` -> 200 (control `select=definitely_not_a_column` -> 400 42703),
+    also `order=completed_at.desc` and `completed_at=not.is.null` -> 200: the column is in
+    the live schema cache;
+  * `POST /rpc/sandbox_set_withdrawal_status` with the 3 real parameter names -> 401
+    `42501 permission denied for function` (with `{}` it is 404 PGRST202 "without
+    parameters"): the 3-arg function EXISTS and is service_role-only, exactly as 071's
+    REVOKE/GRANT intends. Privilege is checked before the body, so nothing executed.
+  * `pg_proc.prosrc` and row data are NOT readable from a sandbox without a service-role
+    key for that project, so the stamping body is proven by CONSTRUCTION: 071 is one
+    BEGIN..COMMIT whose terminal DO block RAISEs unless `completed_at` exists AND
+    `prosrc` contains `completed_at = v_completed_at`; the column exists, so the
+    transaction committed and that self-check passed.
+  * NO BACKFILL: 071 has no INSERT/UPDATE/DELETE/TRUNCATE outside the RPC body, and the
+    live receipt for withdrawal 61 (fetched 18:54:39Z, receipt now prefers completed_at)
+    still prints its original `2026-12-06T14:07:04.751Z` - untouched. anon sees
+    `content-range: */0` on sandbox_withdrawals, so per-row NULL counts need privilege.
+- STILL PENDING an observed event: no withdrawal has completed since 071 was applied, so
+  the stamp itself has not been exercised yet. Close it in Admin -> Sandbox by completing
+  one withdrawal: the email, the Activity receipts list, the viewer date and
+  `/receipt/<token>` must all print that completion minute, and the row's `completed_at`
+  must be non-null.
