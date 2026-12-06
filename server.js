@@ -4198,22 +4198,36 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-// Test endpoint to verify email sending works (without database)
-app.post('/api/test/send-test-email', async (req, res) => {
-  const { email } = req.body;
-  if (!email || !email.includes('@')) {
-    return res.status(400).json({ error: 'Valid email is required' });
+
+/**
+ * A plain test message, sent only to the caller's own address (see the route).
+ * Carries no link, no token and no account data beyond the timestamp.
+ */
+async function sendTestEmail(to) {
+  const sentAt = new Date().toISOString();
+  const resend = getResendClient();
+  if (!resend) {
+    console.log('[TEST EMAIL] Dev mode (no RESEND_API_KEY): a test message was not sent.');
+    return { sent: true, mode: 'dev' };
   }
-  
-  const testToken = 'test-token-' + Date.now();
-  const sent = await sendResetEmail(email, testToken);
-  
-  res.json({ 
-    success: sent,
-    message: sent ? 'Email function executed (check server logs)' : 'Failed to send email',
-    note: 'Configure RESEND_API_KEY in .env for real email delivery'
-  });
-});
+  try {
+    const { error } = await resend.emails.send({
+      from: EMAIL_CONFIG.from,
+      to,
+      subject: BRAND.name + ' test email',
+      text: 'This is a test message from ' + BRAND.name + ', sent at ' + sentAt + '. No action is required.',
+      html: '<p>This is a test message from ' + BRAND.name + ', sent at ' + sentAt + '.</p><p>No action is required.</p>'
+    });
+    if (error) {
+      console.error('[TEST EMAIL] Delivery failed:', (error && error.message) || 'unknown error');
+      return { sent: false, mode: 'resend' };
+    }
+    return { sent: true, mode: 'resend' };
+  } catch (e) {
+    console.error('[TEST EMAIL] Delivery failed:', (e && e.message) || 'unknown error');
+    return { sent: false, mode: 'resend' };
+  }
+}
 
 /**
  * Send password reset email
@@ -12366,6 +12380,26 @@ app.get('/api/admin/stats', authMiddleware, adminMiddleware, async (req, res) =>
   // qualifying amount stored in the database? (Read-only; never writes config.)
   const minDepositSync = await checkMinDepositSync();
   res.json({ totalUsers: totalUsers||0, totalDeposits, totalWithdrawals, totalVolume, activeBots: activeBots||0, totalLiveBalance, minDeposit: PLATFORM_MIN_DEPOSIT, minDepositSync });
+});
+
+/**
+ * Deliverability check for the platform's own transactional sender.
+ *
+ * Admin-only, and the recipient is ALWAYS the authenticated administrator's own
+ * address. The endpoint this replaces (`POST /api/test/send-test-email`) had no
+ * authentication and mailed a password-reset link to ANY address in the body,
+ * i.e. it let anonymous callers make the platform send mail on their behalf.
+ */
+app.post('/api/admin/test-email', authMiddleware, adminMiddleware, async (req, res) => {
+  const to = String((req.user && req.user.email) || '').trim();
+  if (!to || !to.includes('@')) {
+    return res.status(400).json({ error: 'This account has no email address' });
+  }
+  const result = await sendTestEmail(to);
+  if (!result.sent) {
+    return res.status(502).json({ error: 'Test email could not be sent', to, mode: result.mode });
+  }
+  res.json({ success: true, to, mode: result.mode });
 });
 
 app.get('/api/admin/users', authMiddleware, adminMiddleware, async (req, res) => {
