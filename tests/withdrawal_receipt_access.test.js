@@ -126,7 +126,7 @@ test('3. nothing else ever qualifies', function () {
 // Loading + rendering
 // ---------------------------------------------------------------------------
 
-test('4. a completed row without the flag still renders both controls in BOTH hosts', async function () {
+test('4. a completed row without the flag still renders the receipt control in BOTH hosts', async function () {
   const ctx = loadReceipts({ fetchImpl: historyResponse([
     { id: 9101, amount: 750.5, status: 'completed', created_at: '2026-12-04T10:00:00.000Z' },
     { id: 9102, amount: 300, status: 'approved', created_at: '2026-12-04T11:00:00.000Z', receiptAvailable: false }
@@ -140,8 +140,9 @@ test('4. a completed row without the flag still renders both controls in BOTH ho
   ['withdrawReceiptsList', 'activityReceiptsList'].forEach(function (id) {
     const html = ctx.nodes[id].innerHTML;
     assert.match(html, /750\.50/, id + ' renders the amount');
-    assert.match(html, /shareWithdrawalReceipt\(9101\)/, id + ' renders Share');
-    assert.match(html, /copyWithdrawalReceiptLink\(9101\)/, id + ' renders Copy');
+    assert.match(html, /openWithdrawalReceipt\(9101\)/, id + ' renders View Receipt');
+    assert.ok(!/shareWithdrawalReceipt|copyWithdrawalReceiptLink/.test(html), id + ' has no per-row share/copy');
+    assert.strictEqual((html.match(/<button/g) || []).length, 1, id + ' renders exactly one action');
     assert.ok(!/9102/.test(html), id + ' never renders the approved row');
   });
 });
@@ -166,14 +167,14 @@ test('6. a failed read never leaves stale buttons behind', async function () {
   assert.strictEqual(ctx.nodes.activityReceiptsList.innerHTML, '');
 });
 
-test('7. the receipt actions are 44px tap targets (was 32px)', function () {
+test('7. the row action is a 44px tap target and the row carries no large buttons', function () {
   const block = receiptsSource();
-  const buttons = block.match(/<button[^>]*onclick="(?:shareWithdrawalReceipt|copyWithdrawalReceiptLink)\([^>]*>/g) || [];
-  assert.strictEqual(buttons.length, 2, 'two actions per rendered row');
-  buttons.forEach(function (tag) {
-    assert.match(tag, /min-height:44px/, 'each receipt action is a 44px target: ' + tag);
-    assert.ok(!/min-height:32px/.test(tag), 'the old 32px target is gone');
-  });
+  const buttons = block.match(/<button[^>]*onclick="openWithdrawalReceipt\([^>]*>/g) || [];
+  assert.strictEqual(buttons.length, 1, 'ONE action per rendered row');
+  // The size lives in the stylesheet now (the row needs no inline style).
+  const css = INDEX.slice(INDEX.indexOf('.receipt-item-view{'), INDEX.indexOf('.receipt-item-view{') + 400);
+  assert.match(css, /min-height:44px/, 'the row action is a 44px target');
+  assert.ok(!/shareWithdrawalReceipt|copyWithdrawalReceiptLink/.test(block), 'no per-row share/copy markup');
 });
 
 // ---------------------------------------------------------------------------

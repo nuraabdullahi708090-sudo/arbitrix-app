@@ -1722,6 +1722,50 @@
         .support-panel .support-panel-footer input:focus{border-color:var(--kx-success-border);}
         .support-panel .support-human-action{border-color:var(--kx-success-border);background:var(--kx-success-weak);color:var(--kx-success-text);}
         .support-panel .support-human-action:hover{background:var(--kx-success);color:#04140D;}
+        /* -------- Completed receipts: collapsible list + viewer -------- */
+        .receipts-block{margin-top:12px;padding-top:10px;border-top:1px solid var(--border);}
+        .receipts-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:8px 2px;background:none;border:0;color:var(--text-secondary);font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-align:left;}
+        .receipts-toggle:hover{color:var(--text-primary);}
+        .receipts-toggle:focus-visible{outline:2px solid var(--kx-success-border);outline-offset:2px;border-radius:8px;}
+        .receipts-toggle-meta{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;}
+        .receipts-count{min-width:22px;padding:1px 7px;border-radius:999px;background:var(--kx-success-weak);color:var(--kx-success-text);font-size:11px;font-weight:700;text-align:center;}
+        .receipts-chevron{font-size:11px;transition:transform .18s ease;}
+        .receipts-toggle.open .receipts-chevron{transform:rotate(180deg);}
+        .receipts-list{margin-top:6px;}
+        .receipts-list[hidden]{display:none;}
+        .receipt-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(38,52,79,.5);}
+        .receipt-item:last-child{border-bottom:0;}
+        .receipt-item-main{display:flex;align-items:baseline;gap:10px;min-width:0;flex:1 1 130px;}
+        .receipt-item-amount{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;}
+        .receipt-item-date{font-size:11px;color:var(--text-muted);overflow-wrap:anywhere;}
+        .receipt-item-view{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;}
+        .receipt-item-view:hover{border-color:var(--kx-success-border);color:var(--kx-success-text);}
+        .receipt-item-view:focus-visible{outline:2px solid var(--kx-success-border);outline-offset:2px;}
+        .receipt-view-modal{max-width:420px;width:calc(100% - 24px);background:var(--bg-card);border-radius:16px;padding:0;overflow:hidden;}
+        .receipt-view-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);}
+        .receipt-view-head h3{margin:0;font-size:15px;font-weight:700;}
+        .receipt-view-close{background:none;border:0;color:var(--text-muted);font-size:18px;cursor:pointer;min-width:44px;min-height:44px;border-radius:10px;}
+        .receipt-view-close:hover{color:var(--text-primary);}
+        .receipt-view-body{padding:16px;max-height:76vh;overflow-y:auto;overscroll-behavior:contain;}
+        .receipt-card{background:#101828;border:1px solid #26344F;border-radius:14px;overflow:hidden;}
+        .receipt-card-head{padding:18px 18px 14px;border-bottom:1px solid #26344F;}
+        .receipt-eyebrow{margin:0 0 6px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#9AA8C6;}
+        .receipt-amount{margin:0;font-size:30px;line-height:1.1;font-weight:800;color:#E8EEF7;font-variant-numeric:tabular-nums;}
+        .receipt-amount small{font-size:12px;font-weight:600;color:#9AA8C6;margin-left:6px;}
+        .receipt-pill{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 11px;border-radius:999px;background:rgba(46,189,133,.10);border:1px solid rgba(46,189,133,.28);color:#5FD3A6;font-size:11.5px;font-weight:700;}
+        .receipt-pill .fa-check{font-size:9px;}
+        .receipt-rows{margin:0;padding:14px 18px 6px;}
+        .receipt-row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid rgba(38,52,79,.6);font-size:12.5px;}
+        .receipt-row:last-child{border-bottom:0;}
+        .receipt-row dt{margin:0;color:#9AA8C6;}
+        .receipt-row dd{margin:0;text-align:right;font-weight:600;color:#E8EEF7;overflow-wrap:anywhere;min-width:0;}
+        .receipt-row dd.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;}
+        .receipt-download{margin-top:14px;}
+        .receipt-download-label{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;}
+        .receipt-download-formats{display:flex;gap:8px;}
+        .receipt-format{flex:1;min-height:44px;font-size:12px;white-space:nowrap;}
+        .receipt-view-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
+        .receipt-view-actions .btn{flex:1;min-height:44px;font-size:12px;}
         .copy-btn{transition:all 0.2s;}
         .copy-btn:hover{opacity:0.85;}
         
@@ -9102,9 +9146,12 @@ function toggleFaq(btn) {
                      withdrawal gates, and "share the receipt of the payout I already
                      received" must not depend on being eligible for a new one.
                      Same renderer, same server data, completed rows only. -->
-                <div id="activityReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
-                    <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
-                    <div id="activityReceiptsList"></div>
+                <div id="activityReceiptsSection" class="receipts-block" style="display:none;">
+                    <button type="button" class="receipts-toggle" id="activityReceiptsToggle" aria-expanded="false" aria-controls="activityReceiptsList" onclick="toggleWithdrawalReceipts()">
+                        <span class="receipts-toggle-label" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</span>
+                        <span class="receipts-toggle-meta"><span class="receipts-count" id="activityReceiptsCount">0</span><i class="fas fa-chevron-down receipts-chevron" aria-hidden="true"></i></span>
+                    </button>
+                    <div id="activityReceiptsList" class="receipts-list" hidden></div>
                 </div>
             </div>
         </div>
@@ -10502,9 +10549,12 @@ function toggleFaq(btn) {
              DELIBERATELY A SIBLING OF #withdrawForm: the dialog also opens on the
              withdrawal-security-verification screen, and a payout that already
              completed must stay shareable from there. -->
-        <div id="withdrawReceiptsSection" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;display:none;">
-            <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px;" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</div>
-            <div id="withdrawReceiptsList"></div>
+        <div id="withdrawReceiptsSection" class="receipts-block" style="display:none;">
+            <button type="button" class="receipts-toggle" id="withdrawReceiptsToggle" aria-expanded="false" aria-controls="withdrawReceiptsList" onclick="toggleWithdrawalReceipts()">
+                <span class="receipts-toggle-label" data-i18n="withdraw.receipts.title">Completed withdrawal receipts</span>
+                <span class="receipts-toggle-meta"><span class="receipts-count" id="withdrawReceiptsCount">0</span><i class="fas fa-chevron-down receipts-chevron" aria-hidden="true"></i></span>
+            </button>
+            <div id="withdrawReceiptsList" class="receipts-list" hidden></div>
         </div>
         
         <!-- KYC Verification Required Screen (shown when KYC is not verified) -->
@@ -11221,6 +11271,43 @@ function toggleFaq(btn) {
             <div class="ios-step"><div class="ios-step-num">4</div><div class="ios-step-content" data-i18n="ios.step4">Launch <strong>Kalderix</strong> from your home screen! 🎉</div></div>
         </div>
         <div class="modal-actions"><button type="button" onclick="document.getElementById('iosInstallModal').classList.remove('open')" class="btn btn-primary btn-block" data-i18n="ios.gotIt">Got It!</button></div>
+    </div>
+</div>
+
+<!-- RECEIPT VIEWER -->
+<div class="modal-overlay" id="receiptViewModal" onclick="if (event.target === this) closeReceiptView()">
+    <div class="modal-content receipt-view-modal" role="dialog" aria-modal="true" aria-labelledby="receiptViewTitle">
+        <div class="receipt-view-head">
+            <h3 id="receiptViewTitle" data-i18n="receipt.title">Withdrawal receipt</h3>
+            <button type="button" class="receipt-view-close" onclick="closeReceiptView()" aria-label="Close"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <div class="receipt-view-body">
+            <div class="receipt-card" id="receiptViewCard">
+                <div class="receipt-card-head">
+                    <p class="receipt-eyebrow">Withdrawal receipt</p>
+                    <p class="receipt-amount"><span id="receiptViewAmount">0.00</span><small>USDT</small></p>
+                    <span class="receipt-pill"><i class="fas fa-check" aria-hidden="true"></i> <span data-i18n="receipt.completed">Completed</span></span>
+                </div>
+                <dl class="receipt-rows">
+                    <div class="receipt-row"><dt data-i18n="receipt.status">Status</dt><dd id="receiptViewStatus">Completed</dd></div>
+                    <div class="receipt-row"><dt data-i18n="receipt.date">Date</dt><dd id="receiptViewDate"></dd></div>
+                    <div class="receipt-row"><dt data-i18n="receipt.network">Network</dt><dd id="receiptViewNetwork">TRC20</dd></div>
+                    <div class="receipt-row"><dt data-i18n="receipt.reference">Receipt reference</dt><dd class="mono" id="receiptViewReference"></dd></div>
+                </dl>
+            </div>
+            <div class="receipt-download">
+                <div class="receipt-download-label" data-i18n="receipt.download">Download Receipt</div>
+                <div class="receipt-download-formats">
+                    <button type="button" class="btn btn-primary receipt-format" onclick="downloadWithdrawalReceipt('pdf')"><i class="fas fa-file-pdf" aria-hidden="true"></i> PDF</button>
+                    <button type="button" class="btn btn-secondary receipt-format" onclick="downloadWithdrawalReceipt('png')"><i class="fas fa-image" aria-hidden="true"></i> PNG</button>
+                    <button type="button" class="btn btn-secondary receipt-format" onclick="downloadWithdrawalReceipt('jpg')"><i class="fas fa-image" aria-hidden="true"></i> JPG</button>
+                </div>
+            </div>
+            <div class="receipt-view-actions">
+                <button type="button" class="btn btn-secondary" onclick="copyReceiptViewLink()"><i class="fas fa-link" aria-hidden="true"></i> <span data-i18n="withdraw.receipts.copy">Copy Receipt Link</span></button>
+                <button type="button" class="btn btn-secondary" onclick="shareReceiptView()"><i class="fas fa-share-nodes" aria-hidden="true"></i> <span data-i18n="withdraw.receipts.share">Share Receipt</span></button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -12037,6 +12124,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': 'A receipt is not available for this withdrawal yet.',
         'withdraw.receipts.shareTitle': 'Kalderix withdrawal receipt {{reference}}',
         'withdraw.receipts.shareText': 'Here is my Kalderix withdrawal receipt ({{reference}}):',
+        'withdraw.receipts.view': 'View Receipt',
+        'receipt.title': 'Withdrawal receipt',
+        'receipt.download': 'Download Receipt',
+        'receipt.status': 'Status',
+        'receipt.date': 'Date',
+        'receipt.network': 'Network',
+        'receipt.reference': 'Receipt reference',
+        'receipt.completed': 'Completed',
+        'receipt.downloadFailed': 'Could not create the file. Please try again.',
         'withdraw.needDeposit': 'A qualifying first deposit is required before you can withdraw your promotional credit or trading profits.',
         'withdraw.firstDeposit': 'Make your first deposit to unlock withdrawals.',
         'withdraw.needTrade': 'Complete at least 1 trade before withdrawing',
@@ -13664,6 +13760,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': 'Todav\u00eda no hay un recibo disponible para este retiro.',
         'withdraw.receipts.shareTitle': 'Recibo de retiro de Kalderix {{reference}}',
         'withdraw.receipts.shareText': 'Este es mi recibo de retiro de Kalderix ({{reference}}):',
+        'withdraw.receipts.view': 'Ver recibo',
+        'receipt.title': 'Recibo de retiro',
+        'receipt.download': 'Descargar recibo',
+        'receipt.status': 'Estado',
+        'receipt.date': 'Fecha',
+        'receipt.network': 'Red',
+        'receipt.reference': 'Referencia del recibo',
+        'receipt.completed': 'Completado',
+        'receipt.downloadFailed': 'No se pudo crear el archivo. Int\u00e9ntalo de nuevo.',
         'withdraw.needDeposit': 'Se requiere un primer depósito válido antes de poder retirar tu crédito promocional o las ganancias de trading.',
         'withdraw.firstDeposit': 'Haz tu primer depósito para desbloquear los retiros.',
         'withdraw.needTrade': 'Completa al menos 1 operación antes de retirar',
@@ -15292,6 +15397,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': 'Ainda n\u00e3o h\u00e1 recibo dispon\u00edvel para este saque.',
         'withdraw.receipts.shareTitle': 'Recibo de saque da Kalderix {{reference}}',
         'withdraw.receipts.shareText': 'Este \u00e9 o meu recibo de saque da Kalderix ({{reference}}):',
+        'withdraw.receipts.view': 'Ver recibo',
+        'receipt.title': 'Recibo de saque',
+        'receipt.download': 'Baixar recibo',
+        'receipt.status': 'Status',
+        'receipt.date': 'Data',
+        'receipt.network': 'Rede',
+        'receipt.reference': 'Refer\u00eancia do recibo',
+        'receipt.completed': 'Conclu\u00eddo',
+        'receipt.downloadFailed': 'N\u00e3o foi poss\u00edvel criar o arquivo. Tente novamente.',
         'withdraw.needDeposit': 'É necessário um primeiro depósito válido antes de sacar seu crédito promocional ou os lucros de trading.',
         'withdraw.firstDeposit': 'Faça seu primeiro depósito para desbloquear os saques.',
         'withdraw.needTrade': 'Conclua pelo menos 1 operação antes de sacar',
@@ -16920,6 +17034,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': 'Aucun re\u00e7u n\'est encore disponible pour ce retrait.',
         'withdraw.receipts.shareTitle': 'Re\u00e7u de retrait Kalderix {{reference}}',
         'withdraw.receipts.shareText': 'Voici mon re\u00e7u de retrait Kalderix ({{reference}}) :',
+        'withdraw.receipts.view': 'Voir le re\u00e7u',
+        'receipt.title': 'Re\u00e7u de retrait',
+        'receipt.download': 'T\u00e9l\u00e9charger le re\u00e7u',
+        'receipt.status': 'Statut',
+        'receipt.date': 'Date',
+        'receipt.network': 'R\u00e9seau',
+        'receipt.reference': 'R\u00e9f\u00e9rence du re\u00e7u',
+        'receipt.completed': 'Termin\u00e9',
+        'receipt.downloadFailed': 'Impossible de cr\u00e9er le fichier. R\u00e9essayez.',
         'withdraw.needDeposit': 'Un premier dépôt éligible est requis avant de pouvoir retirer votre crédit promotionnel ou vos bénéfices de trading.',
         'withdraw.firstDeposit': 'Effectuez votre premier dépôt pour débloquer les retraits.',
         'withdraw.needTrade': 'Effectuez au moins 1 transaction avant de retirer',
@@ -18548,6 +18671,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': '\u0644\u0627 \u064a\u062a\u0648\u0641\u0631 \u0625\u064a\u0635\u0627\u0644 \u0644\u0647\u0630\u0627 \u0627\u0644\u0633\u062d\u0628 \u0628\u0639\u062f.',
         'withdraw.receipts.shareTitle': '\u0625\u064a\u0635\u0627\u0644 \u0633\u062d\u0628 Kalderix {{reference}}',
         'withdraw.receipts.shareText': '\u0647\u0630\u0627 \u0625\u064a\u0635\u0627\u0644 \u0633\u062d\u0628 Kalderix \u0627\u0644\u062e\u0627\u0635 \u0628\u064a ({{reference}}):',
+        'withdraw.receipts.view': '\u0639\u0631\u0636 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'receipt.title': '\u0625\u064a\u0635\u0627\u0644 \u0627\u0644\u0633\u062d\u0628',
+        'receipt.download': '\u062a\u0646\u0632\u064a\u0644 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'receipt.status': '\u0627\u0644\u062d\u0627\u0644\u0629',
+        'receipt.date': '\u0627\u0644\u062a\u0627\u0631\u064a\u062e',
+        'receipt.network': '\u0627\u0644\u0634\u0628\u0643\u0629',
+        'receipt.reference': '\u0645\u0631\u062c\u0639 \u0627\u0644\u0625\u064a\u0635\u0627\u0644',
+        'receipt.completed': '\u0645\u0643\u062a\u0645\u0644',
+        'receipt.downloadFailed': '\u062a\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0645\u0644\u0641. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
         'withdraw.needDeposit': 'يلزم إجراء أول إيداع مؤهل قبل سحب رصيدك الترويجي أو أرباح التداول.',
         'withdraw.firstDeposit': 'قم بإجراء أول إيداع لفتح السحب.',
         'withdraw.needTrade': 'أتمم صفقة واحدة على الأقل قبل السحب',
@@ -20176,6 +20308,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': '\u6b64\u63d0\u73b0\u7684\u6536\u636e\u6682\u4e0d\u53ef\u7528\u3002',
         'withdraw.receipts.shareTitle': 'Kalderix \u63d0\u73b0\u6536\u636e {{reference}}',
         'withdraw.receipts.shareText': '\u8fd9\u662f\u6211\u7684 Kalderix \u63d0\u73b0\u6536\u636e\uff08{{reference}}\uff09\uff1a',
+        'withdraw.receipts.view': '\u67e5\u770b\u6536\u636e',
+        'receipt.title': '\u63d0\u73b0\u6536\u636e',
+        'receipt.download': '\u4e0b\u8f7d\u6536\u636e',
+        'receipt.status': '\u72b6\u6001',
+        'receipt.date': '\u65e5\u671f',
+        'receipt.network': '\u7f51\u7edc',
+        'receipt.reference': '\u6536\u636e\u7f16\u53f7',
+        'receipt.completed': '\u5df2\u5b8c\u6210',
+        'receipt.downloadFailed': '\u65e0\u6cd5\u521b\u5efa\u6587\u4ef6\uff0c\u8bf7\u91cd\u8bd5\u3002',
         'withdraw.needDeposit': '在提取您的促销信用或交易利润之前，需要先完成合格的首笔入金。',
         'withdraw.firstDeposit': '请完成首笔入金以解锁提现。',
         'withdraw.needTrade': '提现前请至少完成 1 笔交易',
@@ -21804,6 +21945,15 @@ const TRANSLATIONS = {
         'withdraw.receipts.unavailable': 'Ch\u01b0a c\u00f3 bi\u00ean nh\u1eadn cho l\u1ec7nh r\u00fat ti\u1ec1n n\u00e0y.',
         'withdraw.receipts.shareTitle': 'Bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n Kalderix {{reference}}',
         'withdraw.receipts.shareText': '\u0110\u00e2y l\u00e0 bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n Kalderix c\u1ee7a t\u00f4i ({{reference}}):',
+        'withdraw.receipts.view': 'Xem bi\u00ean nh\u1eadn',
+        'receipt.title': 'Bi\u00ean nh\u1eadn r\u00fat ti\u1ec1n',
+        'receipt.download': 'T\u1ea3i bi\u00ean nh\u1eadn',
+        'receipt.status': 'Tr\u1ea1ng th\u00e1i',
+        'receipt.date': 'Ng\u00e0y',
+        'receipt.network': 'M\u1ea1ng',
+        'receipt.reference': 'M\u00e3 bi\u00ean nh\u1eadn',
+        'receipt.completed': 'Ho\u00e0n t\u1ea5t',
+        'receipt.downloadFailed': 'Kh\u00f4ng th\u1ec3 t\u1ea1o t\u1ec7p. Vui l\u00f2ng th\u1eed l\u1ea1i.',
         'withdraw.needDeposit': 'Bạn cần thực hiện khoản nạp đủ điều kiện đầu tiên trước khi có thể rút tín dụng khuyến mại hoặc lợi nhuận giao dịch.',
         'withdraw.firstDeposit': 'Hãy thực hiện khoản nạp đầu tiên để mở khóa tính năng rút tiền.',
         'withdraw.needTrade': 'Hoàn thành ít nhất 1 lệnh giao dịch trước khi rút tiền',
@@ -23225,6 +23375,7 @@ function updateDynamicTranslations() {
         // Receipt buttons are built by JS (labels + locale-formatted dates), so
         // rebuild them for the active language without re-fetching.
         if (typeof renderWithdrawalReceipts === 'function') renderWithdrawalReceipts();
+        if (typeof renderReceiptView === 'function') renderReceiptView();
         // Re-render the Demo/LIVE deposit notice + balance breakdown on language
         // switch (dynamic text/values; display-only).
         if (typeof refreshDepositModeNotice === 'function') refreshDepositModeNotice();
@@ -29890,27 +30041,34 @@ async function syncWalletFromServer() {
 // ============ WITHDRAWAL RECEIPTS ============
 // A completed withdrawal can be shared as a permanent public link. The server
 // decides eligibility (status 'completed' only) and mints the token; this code
-// only renders the buttons and moves text around. Nothing here touches a
+// only renders the controls and moves text around. Nothing here touches a
 // balance, a status or a withdrawal record.
+//
+// The list is intentionally COMPACT: one collapsible group per host (the withdraw
+// dialog and the Activity card) with a row per receipt - amount, date, "View
+// Receipt". The large Share/Copy buttons live inside the receipt viewer, so a
+// customer with many payouts does not get a wall of buttons.
 APP.receiptRows = APP.receiptRows || [];
+APP.receiptsOpen = APP.receiptsOpen === true;   // collapsed by default
+APP.receiptView = APP.receiptView || null;
 
 // One renderer, several hosts: the withdraw dialog AND the Activity card. Both
-// show the same rows and the same buttons, so a customer who can no longer open
-// the withdraw dialog can still share a receipt they already earned.
+// show the same rows, so a customer who can no longer open the withdraw dialog
+// (an eligibility gate) can still open a receipt they already earned.
 const RECEIPT_HOSTS = [
-    { section: 'withdrawReceiptsSection', list: 'withdrawReceiptsList' },
-    { section: 'activityReceiptsSection', list: 'activityReceiptsList' }
+    { section: 'withdrawReceiptsSection', list: 'withdrawReceiptsList', toggle: 'withdrawReceiptsToggle', count: 'withdrawReceiptsCount' },
+    { section: 'activityReceiptsSection', list: 'activityReceiptsList', toggle: 'activityReceiptsToggle', count: 'activityReceiptsCount' }
 ];
 
 /**
- * Does this history row deserve a Share/Copy control?
+ * Does this history row deserve a receipt control?
  *
  * The server's `receiptAvailable` is authoritative when present: an explicit
- * `false` is never overridden (pending/approved/rejected/sandbox rows must not
- * show a dead button). The status fallback exists because a row can arrive
- * without the field - an instance that predates the flag during a rolling
- * deploy, or a cached/proxied response - and hiding a payout that the platform
- * itself already marked COMPLETED is the failure this control exists to prevent.
+ * `false` is never overridden (pending/approved/rejected rows must not show a
+ * dead button). The status fallback exists because a row can arrive without the
+ * field - an instance that predates the flag during a rolling deploy, or a
+ * cached/proxied response - and hiding a payout that the platform itself already
+ * marked COMPLETED is the failure this control exists to prevent.
  */
 function withdrawalHasReceipt(row) {
     if (!row) return false;
@@ -29922,27 +30080,46 @@ function withdrawalHasReceipt(row) {
     return false;
 }
 
+function toggleWithdrawalReceipts() {
+    APP.receiptsOpen = !APP.receiptsOpen;
+    renderWithdrawalReceipts();
+}
+
 function renderWithdrawalReceipts() {
     const hosts = RECEIPT_HOSTS
-        .map(function (h) { return { section: document.getElementById(h.section), list: document.getElementById(h.list) }; })
+        .map(function (h) {
+            return {
+                section: document.getElementById(h.section),
+                list: document.getElementById(h.list),
+                toggle: document.getElementById(h.toggle),
+                count: document.getElementById(h.count)
+            };
+        })
         .filter(function (h) { return h.section && h.list; });
     if (!hosts.length) return;
     const rows = Array.isArray(APP.receiptRows) ? APP.receiptRows : [];
+    const open = APP.receiptsOpen === true;
     const html = rows.map(function (w) {
         const id = Number(w.id);
         const amount = '$' + (Number(w.amount) || 0).toFixed(2);
         const when = w.created_at ? new Date(w.created_at).toLocaleDateString(appLocale()) : '';
-        return '<div class="withdraw-receipt-row" data-withdrawal-id="' + id + '" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;">'
-            + '<span style="font-size:11px;font-weight:600;">' + escapeHtml(amount) + ' <span style="color:var(--text-muted);font-weight:400;">' + escapeHtml(when) + '</span></span>'
-            + '<span style="display:flex;gap:6px;flex-wrap:wrap;">'
-            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:8px 12px;min-height:44px;" onclick="shareWithdrawalReceipt(' + id + ')">'
-            + '<i class="fas fa-share-nodes"></i> ' + escapeHtml(t('withdraw.receipts.share')) + '</button>'
-            + '<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px;padding:8px 12px;min-height:44px;" onclick="copyWithdrawalReceiptLink(' + id + ')">'
-            + '<i class="fas fa-link"></i> ' + escapeHtml(t('withdraw.receipts.copy')) + '</button>'
-            + '</span></div>';
+        return '<div class="receipt-item" data-withdrawal-id="' + id + '">'
+            + '<span class="receipt-item-main">'
+            + '<span class="receipt-item-amount">' + escapeHtml(amount) + '</span>'
+            + '<span class="receipt-item-date">' + escapeHtml(when) + '</span>'
+            + '</span>'
+            + '<button type="button" class="receipt-item-view" onclick="openWithdrawalReceipt(' + id + ')">'
+            + '<i class="fas fa-receipt" aria-hidden="true"></i> ' + escapeHtml(t('withdraw.receipts.view'))
+            + '</button></div>';
     }).join('');
     hosts.forEach(function (h) {
         h.list.innerHTML = rows.length ? html : '';
+        h.list.hidden = !open;
+        if (h.toggle) {
+            h.toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            h.toggle.classList.toggle('open', open);
+        }
+        if (h.count) h.count.textContent = String(rows.length);
         h.section.style.display = rows.length ? 'block' : 'none';
     });
 }
@@ -29950,10 +30127,9 @@ function renderWithdrawalReceipts() {
 async function loadWithdrawalReceipts() {
     if (typeof APP === 'undefined') return;
     APP.receiptRows = [];
-    // A MARKETING_SANDBOX account is served by the sandbox withdrawal branch,
-    // which marks its COMPLETED simulated payouts `receiptAvailable` - the link
-    // it mints is a demo link whose page is labelled simulated. No early return:
-    // the customer (and the demo recording) sees the same control everywhere.
+    // MARKETING_SANDBOX accounts are served by the sandbox withdrawal branch,
+    // which marks their COMPLETED payouts `receiptAvailable` too - the sandbox is
+    // where the customer experience is tested, so it must not hide the control.
     const token = localStorage.getItem('jwt_token');
     if (!token) { renderWithdrawalReceipts(); return; }
     try {
@@ -29983,37 +30159,297 @@ async function requestWithdrawalReceiptLink(id) {
     return data;
 }
 
-async function copyWithdrawalReceiptLink(id) {
+/* ---------------- the receipt viewer + downloads ---------------- */
+
+function receiptDateLabel(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) return '';
+    try {
+        return date.toLocaleDateString(appLocale(), { year: 'numeric', month: 'short', day: '2-digit' })
+            + ', ' + date.toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+            + ' UTC';
+    } catch (e) {
+        return date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    }
+}
+
+function renderReceiptView() {
+    const data = APP.receiptView;
+    if (!data) return;
+    const put = function (id, value) {
+        const node = document.getElementById(id);
+        if (node) node.textContent = value == null ? '' : String(value);
+    };
+    put('receiptViewAmount', (Number(data.amount) || 0).toFixed(2));
+    put('receiptViewStatus', t('receipt.completed'));
+    put('receiptViewDate', receiptDateLabel(data.recordedAt));
+    put('receiptViewNetwork', data.network || 'TRC20');
+    put('receiptViewReference', data.reference || '');
+}
+
+async function openWithdrawalReceipt(id) {
+    const row = (APP.receiptRows || []).filter(function (w) { return Number(w.id) === Number(id); })[0] || {};
     try {
         const data = await requestWithdrawalReceiptLink(id);
-        const copied = await copyTextToClipboard(data.url);
-        showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+        APP.receiptView = {
+            id: Number(id),
+            url: data.url,
+            reference: data.reference || '',
+            amount: Number(row.amount) || 0,
+            currency: 'USDT',
+            network: 'TRC20',
+            recordedAt: row.created_at || ''
+        };
+        renderReceiptView();
+        const modal = document.getElementById('receiptViewModal');
+        if (modal) modal.classList.add('open');
     } catch (e) {
         showToast(t('withdraw.receipts.unavailable'), 'error');
     }
 }
 
-async function shareWithdrawalReceipt(id) {
-    try {
-        const data = await requestWithdrawalReceiptLink(id);
-        if (navigator.share) {
-            try {
-                await navigator.share({
-                    title: t('withdraw.receipts.shareTitle', { reference: data.reference || '' }),
-                    text: t('withdraw.receipts.shareText', { reference: data.reference || '' }),
-                    url: data.url
-                });
-                return;
-            } catch (err) {
-                // A dismissed share sheet is not a failure: the customer changed
-                // their mind, so nothing is copied behind their back.
-                if (err && err.name === 'AbortError') return;
-            }
+function closeReceiptView() {
+    const modal = document.getElementById('receiptViewModal');
+    if (modal) modal.classList.remove('open');
+}
+
+async function copyReceiptViewLink() {
+    if (!APP.receiptView) return;
+    const copied = await copyTextToClipboard(APP.receiptView.url);
+    showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+}
+
+async function shareReceiptView() {
+    if (!APP.receiptView) return;
+    const data = APP.receiptView;
+    if (navigator.share) {
+        try {
+            await navigator.share({
+                title: t('withdraw.receipts.shareTitle', { reference: data.reference || '' }),
+                text: t('withdraw.receipts.shareText', { reference: data.reference || '' }),
+                url: data.url
+            });
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
         }
-        const copied = await copyTextToClipboard(data.url);
-        showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+    }
+    const copied = await copyTextToClipboard(data.url);
+    showToast(copied ? t('withdraw.receipts.copied') : t('withdraw.receipts.copyFailed'), copied ? 'success' : 'error');
+}
+
+function canvasToBlob(canvas, mime, quality) {
+    return new Promise(function (resolve, reject) {
+        if (canvas.toBlob) {
+            canvas.toBlob(function (blob) {
+                if (blob) resolve(blob); else reject(new Error('encode-failed'));
+            }, mime, quality);
+            return;
+        }
+        try {
+            const url = canvas.toDataURL(mime, quality);
+            const binary = atob(String(url).split(',')[1] || '');
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+            resolve(new Blob([bytes], { type: mime }));
+        } catch (e) { reject(e); }
+    });
+}
+
+function saveReceiptBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    // Cosmetic cleanup only: a sandbox without timers must not fail the download.
+    try {
+        setTimeout(function () { try { URL.revokeObjectURL(url); link.remove(); } catch (e) {} }, 10000);
+    } catch (e) { /* ignore */ }
+}
+
+/**
+ * The receipt as an image, drawn to a canvas instead of screenshotted: the same
+ * layout, colours and rows as the public page, at a fixed 900x1200 so the PNG,
+ * the JPG and the PDF are identical. No external library, so it works offline
+ * and on mobile.
+ */
+function renderReceiptCanvas(data) {
+    const W = 900;
+    const H = 1200;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const g = canvas.getContext('2d');
+    const sans = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+    const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    g.fillStyle = '#0E141C';
+    g.fillRect(0, 0, W, H);
+
+    g.textAlign = 'center';
+    g.fillStyle = '#E8EEF7';
+    g.font = '800 40px ' + sans;
+    g.fillText('Kalderix', W / 2, 96);
+
+    const x = 70;
+    const y = 150;
+    const w = W - 140;
+    const h = 890;
+    const radius = 28;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, radius);
+    else g.rect(x, y, w, h);
+    g.fillStyle = '#101828';
+    g.fill();
+    g.strokeStyle = '#26344F';
+    g.lineWidth = 2;
+    g.stroke();
+
+    g.textAlign = 'left';
+    g.fillStyle = '#9AA8C6';
+    g.font = '600 20px ' + sans;
+    g.fillText('WITHDRAWAL RECEIPT', x + 40, y + 64);
+
+    const amountText = '$' + (Number(data.amount) || 0).toFixed(2);
+    g.fillStyle = '#E8EEF7';
+    g.font = '800 82px ' + sans;
+    g.fillText(amountText, x + 38, y + 158);
+    const amountWidth = g.measureText(amountText).width;
+    g.fillStyle = '#9AA8C6';
+    g.font = '600 28px ' + sans;
+    g.fillText(data.currency || 'USDT', x + 48 + amountWidth, y + 158);
+
+    const pillY = y + 190;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x + 40, pillY, 210, 46, 23);
+    else g.rect(x + 40, pillY, 210, 46);
+    g.fillStyle = 'rgba(46,189,133,0.12)';
+    g.fill();
+    g.strokeStyle = 'rgba(46,189,133,0.35)';
+    g.stroke();
+    g.fillStyle = '#5FD3A6';
+    g.font = '700 22px ' + sans;
+    g.fillText('\u2713 Completed', x + 64, pillY + 31);
+
+    const rows = [
+        ['Status', 'Completed', false],
+        ['Date', receiptDateLabel(data.recordedAt), false],
+        ['Network', data.network || 'TRC20', false],
+        ['Receipt reference', data.reference || '', true]
+    ];
+    let ry = y + 300;
+    rows.forEach(function (row) {
+        g.textAlign = 'left';
+        g.fillStyle = '#9AA8C6';
+        g.font = '400 26px ' + sans;
+        g.fillText(row[0], x + 40, ry);
+        g.textAlign = 'right';
+        g.fillStyle = '#E8EEF7';
+        g.font = (row[2] ? '600 24px ' + mono : '600 26px ' + sans);
+        g.fillText(row[1], x + w - 40, ry);
+        g.strokeStyle = 'rgba(38,52,79,0.6)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(x + 40, ry + 24);
+        g.lineTo(x + w - 40, ry + 24);
+        g.stroke();
+        ry += 78;
+    });
+
+    const note = 'This receipt confirms the recorded status of the withdrawal shown above at the time this page '
+        + 'was generated. It is not a proof of payment to a third party and it does not disclose account, wallet '
+        + 'or personal details.';
+    g.textAlign = 'left';
+    g.fillStyle = '#9AA8C6';
+    g.font = '400 21px ' + sans;
+    let line = '';
+    let noteY = ry + 44;
+    note.split(' ').forEach(function (word) {
+        const test = line ? line + ' ' + word : word;
+        if (g.measureText(test).width > w - 80) {
+            g.fillText(line, x + 40, noteY);
+            noteY += 30;
+            line = word;
+        } else {
+            line = test;
+        }
+    });
+    if (line) g.fillText(line, x + 40, noteY);
+
+    g.textAlign = 'center';
+    g.fillStyle = '#7E8CAB';
+    g.font = '400 20px ' + sans;
+    g.fillText('Kalderix \u00b7 Withdrawal receipt', W / 2, H - 56);
+    return canvas;
+}
+
+/**
+ * A minimal single-page PDF that embeds the JPEG. Dependency-free: the page is
+ * the image at A4 width, so a PDF reader shows exactly what the PNG shows and
+ * the file opens on any phone.
+ */
+function buildReceiptPdf(jpegBytes, imageWidth, imageHeight) {
+    const encoder = new TextEncoder();
+    const parts = [];
+    const offsets = {};
+    let size = 0;
+    const put = function (bytes) { parts.push(bytes); size += bytes.length; };
+    const putText = function (text) { put(encoder.encode(text)); };
+    const putObject = function (number, body) {
+        offsets[number] = size;
+        putText(number + ' 0 obj\n' + body + '\nendobj\n');
+    };
+
+    const pageWidth = 595;
+    const pageHeight = Math.round((pageWidth * imageHeight / imageWidth) * 100) / 100;
+
+    putText('%PDF-1.4\n');
+    put(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+    putObject(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    putObject(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    putObject(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pageWidth + ' ' + pageHeight + ']'
+        + ' /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+    offsets[4] = size;
+    putText('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + imageWidth + ' /Height ' + imageHeight
+        + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpegBytes.length
+        + ' >>\nstream\n');
+    put(jpegBytes);
+    putText('\nendstream\nendobj\n');
+    const content = 'q\n' + pageWidth + ' 0 0 ' + pageHeight + ' 0 0 cm\n/Im0 Do\nQ\n';
+    putObject(5, '<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream');
+    const xrefAt = size;
+    let table = 'xref\n0 6\n0000000000 65535 f \n';
+    for (let n = 1; n <= 5; n += 1) {
+        table += String(offsets[n]).padStart(10, '0') + ' 00000 n \n';
+    }
+    putText(table);
+    putText('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefAt + '\n%%EOF\n');
+
+    const out = new Uint8Array(size);
+    let at = 0;
+    parts.forEach(function (part) { out.set(part, at); at += part.length; });
+    return out;
+}
+
+async function downloadWithdrawalReceipt(format) {
+    const data = APP.receiptView;
+    if (!data) return;
+    const base = 'Kalderix-Receipt-' + String(data.reference || data.id || 'receipt').replace(/[^A-Za-z0-9-]/g, '');
+    try {
+        const canvas = renderReceiptCanvas(data);
+        if (format === 'pdf') {
+            const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.94);
+            const bytes = new Uint8Array(await jpeg.arrayBuffer());
+            const pdf = buildReceiptPdf(bytes, canvas.width, canvas.height);
+            saveReceiptBlob(new Blob([pdf], { type: 'application/pdf' }), base + '.pdf');
+            return;
+        }
+        const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+        saveReceiptBlob(await canvasToBlob(canvas, mime, 0.94), base + '.' + (format === 'jpg' ? 'jpg' : 'png'));
     } catch (e) {
-        showToast(t('withdraw.receipts.unavailable'), 'error');
+        showToast(t('receipt.downloadFailed'), 'error');
     }
 }
 
