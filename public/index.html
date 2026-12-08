@@ -28417,28 +28417,92 @@ function showProfitPauseOnWithdraw() {
 
 
 
-async function loadVerificationStatus() {
+async function loadVerificationStatus(options) {
+    const opts = options || {};
+    const retriesLeft = opts.retries === undefined ? 1 : opts.retries;
     try {
         const token = localStorage.getItem('jwt_token');
         const res = await fetch('/api/kyc/status', {
             headers: { 'Authorization': 'Bearer ' + token }
         });
-        if (res.ok) {
-            const data = await res.json();
-            KYC_DATA = {
-                profile: data.profile,
-                documents: data.documents || [],
-                completion: data.completion,
-                history: data.history || [],
-                levels: data.levels || null,
-                identityDocId: null,
-                selfieDocId: null
-            };
-            populateVerificationUI();
-        }
+        if (!res.ok) throw new Error('status ' + res.status);
+        const data = await res.json();
+        KYC_DATA = {
+            profile: data.profile,
+            documents: data.documents || [],
+            completion: data.completion,
+            history: data.history || [],
+            levels: data.levels || null,
+            identityDocId: null,
+            selfieDocId: null
+        };
+        populateVerificationUI();
+        return true;
     } catch (e) {
         console.error('Failed to load verification status:', e);
+        // One retry keeps a transient blip from leaving the modal on stale state.
+        if (retriesLeft > 0) {
+            await new Promise(function (resolve) { setTimeout(resolve, 700); });
+            return loadVerificationStatus({ retries: retriesLeft - 1 });
+        }
+        return false;
     }
+}
+
+// ---- Local slot state ----------------------------------------------------
+// Removing or replacing a document must free/fill the slot even when the
+// reconciliation read cannot run (a transient /api/kyc/status failure). Without
+// this the toast said "Document removed" while the old preview stayed on screen
+// and the upload area stayed hidden - the customer could not retry the upload.
+// The SERVER is still the authority: the next successful read overwrites this,
+// and /api/kyc/upload + /api/kyc/submit re-check everything.
+const KYC_IDENTITY_DOC_TYPES = ['passport', 'national_id_front', 'drivers_license_front'];
+
+function recomputeLocalDocumentCompletion() {
+    const docs = KYC_DATA.documents || [];
+    const types = docs.map(function (d) { return d.type; });
+    const hasSelfie = types.indexOf('selfie_with_id') !== -1;
+    const hasIdentity = types.some(function (t) { return KYC_IDENTITY_DOC_TYPES.indexOf(t) !== -1; });
+    KYC_DATA.completion = {
+        complete: hasSelfie && hasIdentity && docs.length >= 2,
+        hasSelfie: hasSelfie,
+        hasIdentity: hasIdentity,
+        sufficientDocs: docs.length >= 2,
+        documentCount: docs.length,
+        requiredCount: 2,
+        uploadedTypes: types
+    };
+}
+
+function forgetLocalDocument(kind) {
+    const id = kind === 'identity' ? KYC_DATA.identityDocId : KYC_DATA.selfieDocId;
+    if (!id) return false;
+    KYC_DATA.documents = (KYC_DATA.documents || []).filter(function (d) {
+        return String(d.id) !== String(id);
+    });
+    if (kind === 'identity') KYC_DATA.identityDocId = null;
+    else KYC_DATA.selfieDocId = null;
+    return true;
+}
+
+function rememberUploadedDocument(kind, document) {
+    if (!document || !document.id) return null;
+    const doc = {
+        id: document.id,
+        type: document.type,
+        originalFilename: document.originalFilename,
+        fileSize: document.fileSize,
+        createdAt: new Date().toISOString()
+    };
+    // Mirror the server's supersede rule for this slot so the two cannot disagree.
+    const group = kind === 'identity' ? KYC_IDENTITY_DOC_TYPES : ['selfie_with_id'];
+    KYC_DATA.documents = (KYC_DATA.documents || []).filter(function (d) {
+        return group.indexOf(d.type) === -1;
+    });
+    KYC_DATA.documents.push(doc);
+    if (kind === 'identity') KYC_DATA.identityDocId = doc.id;
+    else KYC_DATA.selfieDocId = doc.id;
+    return doc;
 }
 
 // Render-time KYC modal header localization. Maps the RAW verification status
@@ -28843,7 +28907,17 @@ async function handleDocumentUpload(input, type) {
 
         if (res.ok) {
             showToast(t('kyc.docUploaded'), 'success');
-            await loadVerificationStatus();
+            // Reconcile with the server; if that read fails, still show the
+            // document the server just told us it stored (the upload succeeded).
+            const reloaded = await loadVerificationStatus();
+            if (!reloaded) {
+                const local = rememberUploadedDocument(type, data.document);
+                if (local) {
+                    renderKycDocumentSlot(type, local);
+                    recomputeLocalDocumentCompletion();
+                    updateVerificationReview();
+                }
+            }
         } else if (res.status === 413) {
             // The server's body limit is sized for one document; a bigger file is
             // refused before the handler runs, so say so in the customer's language.
@@ -28880,6 +28954,12 @@ async function removeDocument(type) {
 
         if (res.ok) {
             showToast(t('kyc.docRemoved'), 'success');
+            // Free the slot RIGHT NOW: the follow-up read may fail, and a removed
+            // document must never stay on screen with its upload area hidden.
+            forgetLocalDocument(type);
+            renderKycDocumentSlot(type, null);
+            recomputeLocalDocumentCompletion();
+            updateVerificationReview();
         } else {
             showToast(translateBackendMessage(data.error, 'kyc.removeFailed'), 'error');
         }
