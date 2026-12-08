@@ -50,10 +50,18 @@ const db = {
 //   storage: { "<bucket>/<path>": { base64, contentType } }
 // Anything not listed answers 404, exactly like a missing object.
 const storage = seed.storage && typeof seed.storage === 'object' ? seed.storage : {};
+// Observability for the tests: the child process cannot hand back live objects,
+// so every storage write is also written to stderr as one greppable line.
+const uploads = [];
+const removals = [];
 let nextId = 9000;
 
 function log(line) {
   process.stderr.write('[fake-supabase-kyc] ' + line + '\n');
+}
+
+function logStorage(action, detail) {
+  log('STORAGE_' + action + ' ' + detail);
 }
 
 function json(status, body) {
@@ -163,10 +171,12 @@ function applyPatch(list, parsed, init) {
   return json(200, updated);
 }
 
-function insertRow(list, init, extra) {
+function insertRow(list, init, defaults) {
   const body = parseBody(init);
   const rows = asArray(body).map(function (row) {
-    const stored = Object.assign({ id: nextId++ }, row, extra || {});
+    // Apply the column defaults the real table declares (the service relies on
+    // verification_documents.is_active DEFAULT TRUE, created_at, ...).
+    const stored = Object.assign({}, defaults || {}, row, { id: nextId++ });
     list.push(stored);
     return stored;
   });
@@ -217,6 +227,43 @@ globalThis.fetch = async function fakeKycFetch(input, init) {
       });
     }
 
+    // Upload: POST /storage/v1/object/<bucket>/<path>. The body is the raw file
+    // (supabase-js sends the Buffer/Blob), so keep its size/type for assertions.
+    if (rest.indexOf('object/') === 0 && method === 'POST') {
+      const key = rest.slice('object/'.length).split('?')[0];
+      const body = init && init.body;
+      const size = body && typeof body.byteLength === 'number' ? body.byteLength
+        : (body && typeof body.length === 'number' ? body.length : 0);
+      if (Object.prototype.hasOwnProperty.call(storage, key)) {
+        // Mirrors the `upsert: false` the service asks for.
+        return json(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' });
+      }
+      storage[key] = { base64: '', contentType: headerValue(init, 'content-type') || 'application/octet-stream', size: size };
+      uploads.push({ key: key, size: size });
+      logStorage('UPLOAD', key + ' size=' + size);
+      return json(200, { Key: key });
+    }
+
+    // Remove: DELETE /storage/v1/object/<bucket> with {"prefixes":[...]}.
+    if (rest.indexOf('object/') === 0 && method === 'DELETE') {
+      const body = parseBody(init) || {};
+      const prefixes = Array.isArray(body.prefixes) ? body.prefixes : [];
+      const bucketPrefix = rest.slice('object/'.length).split('?')[0].replace(/\/$/, '');
+      const removed = [];
+      prefixes.forEach(function (p) {
+        const raw = String(p);
+        // storage-js sends paths relative to the bucket; tolerate a full key too.
+        const key = raw.indexOf(bucketPrefix + '/') === 0 ? raw : bucketPrefix + '/' + raw;
+        if (Object.prototype.hasOwnProperty.call(storage, key)) {
+          delete storage[key];
+          removed.push({ name: key });
+        }
+      });
+      removals.push(removed.map(function (r) { return r.name; }));
+      logStorage('REMOVE', removed.length ? removed.map(function (r) { return r.name; }).join(',') : '(none)');
+      return json(200, removed);
+    }
+
     return json(400, { error: 'unsupported-storage-call' });
   }
 
@@ -239,7 +286,17 @@ globalThis.fetch = async function fakeKycFetch(input, init) {
 
   if (table === 'verification_documents') {
     if (method === 'GET') return pick(db.documents, parsed, init);
-    if (method === 'POST') return insertRow(db.documents, init);
+    if (method === 'POST') {
+      const now = new Date().toISOString();
+      return insertRow(db.documents, init, {
+        is_active: true,
+        is_uploaded: true,
+        replaced_at: null,
+        created_at: now,
+        updated_at: now
+      });
+    }
+    if (method === 'PATCH') return applyPatch(db.documents, parsed, init);
     if (method === 'DELETE') {
       const before = db.documents.length;
       db.documents = db.documents.filter(function (row) { return !matches(row, parsed); });

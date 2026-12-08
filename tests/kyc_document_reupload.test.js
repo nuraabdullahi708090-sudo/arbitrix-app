@@ -78,6 +78,12 @@ function grabConst(source, name) {
     throw new Error('unbalanced const: ' + name);
 }
 
+function grabArrayConst(source, name) {
+    const match = source.match(new RegExp('const ' + name + ' = \\[[^\\]]*\\];'));
+    if (!match) throw new Error('array const not found: ' + name);
+    return match[0];
+}
+
 // A DOM that behaves like the parts of index.html these functions touch.
 function makeDom(initialDisplay) {
     const nodes = {};
@@ -178,10 +184,14 @@ function loadKycUi(options) {
         grabConst(HTML, 'KYC_TITLE_KEY'),
         grabConst(HTML, 'KYC_SUBTITLE_KEY'),
         grabConst(HTML, 'KYC_DOC_TYPE_LABEL_KEYS'),
+        grabArrayConst(HTML, 'KYC_IDENTITY_DOC_TYPES'),
         grabFunction(HTML, 'updateVerificationModalHeader'),
         grabFunction(HTML, 'hasCompletePersonalInfo'),
         grabFunction(HTML, 'loadKycPreviewImage'),
         grabFunction(HTML, 'renderKycDocumentSlot'),
+        grabFunction(HTML, 'recomputeLocalDocumentCompletion'),
+        grabFunction(HTML, 'forgetLocalDocument'),
+        grabFunction(HTML, 'rememberUploadedDocument'),
         grabFunction(HTML, 'populateVerificationUI'),
         grabFunction(HTML, 'readKycFileAsDataUrl'),
         grabFunction(HTML, 'handleDocumentUpload'),
@@ -452,6 +462,123 @@ test('removal re-reads the server state and returns to the documents tab', async
     assert.strictEqual(calls.fetches[0].init.method, 'DELETE');
     assert.strictEqual(calls.statusLoads, 1, 'the interface must be rebuilt from the server, not from hope');
     assert.strictEqual(calls.tabs[calls.tabs.length - 1], 'documents');
+});
+
+test('a removal frees the slot even when the reconciliation read fails', async () => {
+    // Regression: removeDocument() used to update the interface ONLY through the
+    // follow-up /api/kyc/status read. If that read failed the toast said
+    // "Document removed" while the old preview stayed on screen and the upload
+    // area stayed hidden - the customer could not upload a replacement.
+    const { context, dom } = loadKycUi({
+        display: { identityDocPreview: 'block', identityUploadArea: 'none' },
+        kycData: {
+            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Leenewald 144' },
+            documents: [
+                { id: 21, type: 'passport', originalFilename: 'old.jpg' },
+                { id: 22, type: 'selfie_with_id', originalFilename: 'selfie.jpg' }
+            ],
+            identityDocId: 21,
+            selfieDocId: 22,
+            completion: { complete: true }
+        },
+        // The stub stands in for a failed read: it never repopulates the DOM.
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true }) })
+    });
+    dom.getElementById('identityDocInput').value = 'C:\\fakepath\\old.jpg';
+
+    await context.removeDocument('identity');
+
+    assert.strictEqual(dom.getElementById('identityDocPreview').style.display, 'none',
+        'the removed document must leave the screen immediately');
+    assert.strictEqual(dom.getElementById('identityUploadArea').style.display, '',
+        'the upload area must come back so the replacement can be chosen');
+    assert.strictEqual(dom.getElementById('identityDocInput').value, '',
+        'the picker is cleared so the SAME file can be re-selected');
+    assert.strictEqual(context.KYC_DATA.identityDocId, null);
+    assert.deepStrictEqual(context.KYC_DATA.documents.map((d) => d.id), [22], 'the other slot is untouched');
+    assert.strictEqual(context.KYC_DATA.completion.hasIdentity, false, 'the local completion follows the slot');
+});
+
+test('a successful upload is shown even when the reconciliation read fails', async () => {
+    const { context, dom } = loadKycUi({
+        display: { identityDocPreview: 'none', identityUploadArea: 'block' },
+        kycData: {
+            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Leenewald 144' },
+            documents: [{ id: 22, type: 'selfie_with_id', originalFilename: 'selfie.jpg' }],
+            selfieDocId: 22
+        },
+        fetch: async (url) => {
+            if (url === '/api/kyc/upload') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        success: true,
+                        document: { id: 77, type: 'passport', originalFilename: 'replacement.jpg', fileSize: 1048576 }
+                    })
+                };
+            }
+            return { ok: true, status: 200, json: async () => ({ signedUrl: 'https://signed.test/77' }) };
+        }
+    });
+
+    await context.handleDocumentUpload(fileInput(1024), 'identity');
+
+    assert.strictEqual(dom.getElementById('identityDocPreview').style.display, 'block',
+        'the stored replacement must be visible to the customer');
+    assert.strictEqual(dom.getElementById('identityUploadArea').style.display, 'none');
+    assert.ok(dom.getElementById('identityDocMeta').textContent.indexOf('replacement.jpg') !== -1);
+    assert.strictEqual(context.KYC_DATA.identityDocId, 77);
+    assert.strictEqual(context.KYC_DATA.completion.complete, true, 'a full set is ready to submit');
+});
+
+test('the status read retries once, then reports failure', async () => {
+    const attempts = [];
+    const context = {
+        console: { log() {}, warn() {}, error() {} },
+        Promise, Date, JSON, String, Number, Object, Array, setTimeout, clearTimeout,
+        localStorage: { getItem: () => 'test-token' },
+        document: makeDom({}),
+        populateVerificationUI: () => { throw new Error('must not repaint on failure'); },
+        fetch: async () => { attempts.push(1); return { ok: false, status: 503, json: async () => ({}) }; },
+        KYC_DATA: { profile: null, documents: [], completion: null, history: [], levels: null, identityDocId: null, selfieDocId: null }
+    };
+    vm.createContext(context);
+    vm.runInContext(grabFunction(HTML, 'loadVerificationStatus'), context);
+
+    const ok = await context.loadVerificationStatus();
+    assert.strictEqual(ok, false);
+    assert.strictEqual(attempts.length, 2, 'a transient blip must be retried once');
+});
+
+test('the status read reports success and repopulates', async () => {
+    let paints = 0;
+    const context = {
+        console: { log() {}, warn() {}, error() {} },
+        Promise, Date, JSON, String, Number, Object, Array, setTimeout, clearTimeout,
+        localStorage: { getItem: () => 'test-token' },
+        document: makeDom({}),
+        populateVerificationUI: () => { paints++; },
+        fetch: async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                profile: { status: 'rejected' },
+                documents: [{ id: 21, type: 'passport' }],
+                completion: { complete: false },
+                history: [],
+                levels: null
+            })
+        }),
+        KYC_DATA: { profile: null, documents: [], completion: null, history: [], levels: null, identityDocId: null, selfieDocId: null }
+    };
+    vm.createContext(context);
+    vm.runInContext(grabFunction(HTML, 'loadVerificationStatus'), context);
+
+    const ok = await context.loadVerificationStatus();
+    assert.strictEqual(ok, true);
+    assert.strictEqual(paints, 1);
+    assert.strictEqual(context.KYC_DATA.documents.length, 1);
 });
 
 test('removal with no stored document does nothing (no stale DELETE)', async () => {
