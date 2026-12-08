@@ -129,6 +129,10 @@ function renderVerification(profile, options) {
     },
     updateVerificationModalHeader: function () {},
     updateVerificationReview: function () {},
+    // Document slots are rendered by their own function (single renderer for the
+    // preview + upload area); this suite is about the TAB rules, so it is stubbed
+    // exactly like the other display collaborators above.
+    renderKycDocumentSlot: function () {},
     showVerificationTab: function (tab) { selected.push(tab); }
   };
   vm.createContext(sandbox);
@@ -178,6 +182,7 @@ test('2. removing those declarations reproduces the original ReferenceError', fu
     escapeHtml: function (v) { return String(v == null ? '' : v); },
     updateVerificationModalHeader: function () {},
     updateVerificationReview: function () {},
+    renderKycDocumentSlot: function () {},
     showVerificationTab: function () {}
   };
   vm.createContext(sandbox);

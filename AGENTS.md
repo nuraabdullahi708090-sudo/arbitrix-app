@@ -13378,3 +13378,35 @@ written to FAIL against the code as it shipped.
   preview + filename shown -> 413 leaves the slot usable -> retry succeeds -> no page errors.
 - Not deployed, not committed (working tree only), no production data or configuration
   touched.
+
+## KYC resubmission - merge reconciliation with main (2026-12-01, rebased onto 9ad168e)
+
+- The branch was cut from 5140a71; `main` had moved ~5 days (PRs up to #268) and had partly
+  reworked this exact screen. Rebasing meant RECONCILING, not just replaying - the details
+  that matter for anyone touching this code again:
+  * Upstream had ALREADY fixed the `ReferenceError` (`hasCompletePersonalInfo()` now owns the
+    completeness rule and the five tab constants are declared). That fix is KEPT as-is: its
+    suite (`tests/kyc_verification_tabs.test.js`, 15 tests) pins the declarations by name and
+    pins the tab matrix (Documents only when the profile is complete AND a document exists;
+    Personal otherwise; Review when approved/pending_review). The branch's own tab matrix was
+    rewritten to those semantics - it previously selected Documents for a complete profile
+    with no documents.
+  * Upstream had NOT fixed the three defects this branch is about: there was still no
+    empty-slot branch in `populateVerificationUI` (a removed document left a stale preview and
+    a hidden upload area), the preview was still a bare `<img src>` (which cannot send the
+    bearer token), the global 100kb JSON ceiling still answered 413 for every real photo, and
+    `uploadDocument()` still deleted the superseded document BEFORE storing the replacement.
+    Those four fixes are what this branch adds, on top of upstream's structure.
+  * `renderKycDocumentSlot()` is a new display collaborator of `populateVerificationUI`, so the
+    two upstream suites that execute that function in a vm needed it stubbed - the same way
+    they already stub `showVerificationTab` / `updateVerificationReview`. Those are the only
+    changes made to upstream test files, and each is one line plus a comment.
+- Verification on the merged tree: `npm test` = 5364 tests, 5362 pass, 0 fail (2 pre-existing
+  Chromium-dependent skips), and the browser harness re-run against the MERGED
+  `public/index.html` is 17/17 (rejected doc shown -> Remove -> upload area back -> 2MB
+  replacement stored -> preview + filename -> 413 releases the slot -> retry succeeds).
+- Review note for the Payments/Compliance mirror: `submitForReview()` (upstream) clears
+  `rejection_reason` when a resubmission is filed; the reason survives in
+  `verification_history` and `resolveReviewReason()` falls back to it, which is why the
+  customer-facing reason is still available after a resubmission.
+

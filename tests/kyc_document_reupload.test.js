@@ -179,6 +179,7 @@ function loadKycUi(options) {
         grabConst(HTML, 'KYC_SUBTITLE_KEY'),
         grabConst(HTML, 'KYC_DOC_TYPE_LABEL_KEYS'),
         grabFunction(HTML, 'updateVerificationModalHeader'),
+        grabFunction(HTML, 'hasCompletePersonalInfo'),
         grabFunction(HTML, 'loadKycPreviewImage'),
         grabFunction(HTML, 'renderKycDocumentSlot'),
         grabFunction(HTML, 'populateVerificationUI'),
@@ -291,7 +292,7 @@ function activeDocs(rows) {
 test('a stored document shows the preview and hides the upload area', async () => {
     const { context, dom } = loadKycUi({
         kycData: {
-            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Street 1' },
+            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Leenewald 144' },
             documents: [{ id: 21, type: 'passport', originalFilename: 'old.jpg', uploadedAt: '2026-11-02T10:00:00.000Z' }]
         },
         fetch: async () => ({ ok: true, status: 200, json: async () => ({ signedUrl: 'https://signed.test/21' }) })
@@ -309,7 +310,7 @@ test('REMOVING the document brings the upload area back and clears the preview',
     const { context, dom } = loadKycUi({
         display: { identityDocPreview: 'block', identityUploadArea: 'none' },
         kycData: {
-            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Street 1' },
+            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Leenewald 144' },
             documents: []
         }
     });
@@ -332,7 +333,7 @@ test('both slots are independent: removing the selfie leaves the identity docume
     const { context, dom } = loadKycUi({
         display: { selfieDocPreview: 'block', selfieUploadArea: 'none' },
         kycData: {
-            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Street 1' },
+            profile: { status: 'rejected', fullLegalName: 'Test User', country: 'NL', residentialAddress: 'Leenewald 144' },
             documents: [{ id: 21, type: 'passport', originalFilename: 'old.jpg' }]
         }
     });
@@ -349,18 +350,21 @@ test('populateVerificationUI no longer throws a ReferenceError', async () => {
     // `hasSelfieDoc` were referenced but never defined; the function aborted at the
     // tab block and the tabs were never enabled or selected.
     const { context, calls } = loadKycUi({
-        kycData: { profile: { status: 'rejected', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' }, documents: [] }
+        kycData: { profile: { status: 'rejected', fullLegalName: 'Ana Silva', dateOfBirth: '1990-04-12', country: 'NL', residentialAddress: 'Leenewald 144' }, documents: [] }
     });
     assert.doesNotThrow(() => context.populateVerificationUI());
     assert.strictEqual(calls.reviews, 1, 'the review summary must still be rendered');
 });
 
 test('tab selection follows the real state', async () => {
+    const complete = { fullLegalName: 'Ana Silva', dateOfBirth: '1990-04-12', country: 'NL', residentialAddress: 'Leenewald 144' };
+    const doc = [{ id: 21, type: 'passport', originalFilename: 'id.jpg' }];
     const cases = [
         { label: 'no personal info', profile: null, docs: [], expect: 'personal' },
-        { label: 'rejected with personal info', profile: { status: 'rejected', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' }, docs: [], expect: 'documents' },
-        { label: 'under review', profile: { status: 'pending_review', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' }, docs: [], expect: 'review' },
-        { label: 'approved', profile: { status: 'approved', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' }, docs: [], expect: 'review' }
+        { label: 'rejected, no document left', profile: Object.assign({ status: 'rejected' }, complete), docs: [], expect: 'personal' },
+        { label: 'rejected with a document to replace', profile: Object.assign({ status: 'rejected' }, complete), docs: doc, expect: 'documents' },
+        { label: 'under review', profile: Object.assign({ status: 'pending_review' }, complete), docs: [], expect: 'review' },
+        { label: 'approved', profile: Object.assign({ status: 'approved' }, complete), docs: [], expect: 'review' }
     ];
     for (const item of cases) {
         const { context, calls } = loadKycUi({ kycData: { profile: item.profile, documents: item.docs } });
@@ -374,7 +378,7 @@ test('the Documents tab is disabled until personal information exists', async ()
     without.context.populateVerificationUI();
     assert.strictEqual(without.dom.getElementById('verificationTabDocuments').disabled, true);
 
-    const withInfo = loadKycUi({ kycData: { profile: { status: 'rejected', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' }, documents: [] } });
+    const withInfo = loadKycUi({ kycData: { profile: { status: 'rejected', fullLegalName: 'Ana Silva', dateOfBirth: '1990-04-12', country: 'NL', residentialAddress: 'Leenewald 144' }, documents: [] } });
     withInfo.context.populateVerificationUI();
     assert.strictEqual(withInfo.dom.getElementById('verificationTabDocuments').disabled, false);
 });
@@ -382,7 +386,7 @@ test('the Documents tab is disabled until personal information exists', async ()
 test('a verified profile does not offer the Remove action', async () => {
     const { context, dom } = loadKycUi({
         kycData: {
-            profile: { status: 'approved', fullLegalName: 'A', country: 'NL', residentialAddress: 'B' },
+            profile: { status: 'approved', fullLegalName: 'Ana Silva', dateOfBirth: '1990-04-12', country: 'NL', residentialAddress: 'Leenewald 144' },
             documents: [{ id: 21, type: 'passport', originalFilename: 'id.jpg' }]
         }
     });

@@ -665,6 +665,9 @@ function renderVerification(profile, options) {
     },
     updateVerificationModalHeader: function () {},
     updateVerificationReview: function () {},
+    // The document slots have their own renderer (preview + upload area); this suite
+    // is about the resubmission reason, so it is stubbed like the collaborators above.
+    renderKycDocumentSlot: function () {},
     showVerificationTab: function () {}
     // The tab-rule values are derived inside populateVerificationUI (see
     // tests/kyc_verification_tabs.test.js); they are deliberately NOT provided
