@@ -433,29 +433,11 @@ class KYCService {
             throw new Error('Invalid document type');
         }
 
-        // Mark existing same-type documents as inactive
+        // Documents of the same type that this upload SUPERSEDES. Nothing is
+        // deactivated or deleted until the replacement is safely committed below,
+        // so a failed upload can never destroy the document the user already has.
         const existingDocs = await this.getUserDocuments(userId);
         const existingSameType = existingDocs.filter(d => d.document_type === documentType);
-        
-        for (const doc of existingSameType) {
-            // Delete from storage
-            if (this.storage && doc.storage_path) {
-                try {
-                    await this.storage.from(CONFIG.STORAGE_BUCKET).remove([doc.storage_path]);
-                } catch (e) {
-                    console.error('[KYCService] Failed to delete old storage file:', e);
-                }
-            }
-            // Mark as inactive in database
-            await this.supabase
-                .from('verification_documents')
-                .update({ 
-                    is_active: false, 
-                    replaced_at: new Date().toISOString(),
-                    updated_at: new Date().toISOString()
-                })
-                .eq('id', doc.id);
-        }
 
         // Generate secure storage path
         const secureFilename = this.generateSecureFilename(file.originalname);
@@ -514,6 +496,31 @@ class KYCService {
             throw error;
         }
 
+        // The replacement is committed, so the superseded documents can be retired.
+        // Best-effort: the new document is already the active one, so a bookkeeping
+        // failure must never fail the user's upload (or hide the success).
+        for (const oldDoc of existingSameType) {
+            if (String(oldDoc.id) === String(data.id)) continue;
+            const { error: retireError } = await this.supabase
+                .from('verification_documents')
+                .update({
+                    is_active: false,
+                    replaced_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', oldDoc.id);
+            if (retireError) {
+                console.error('[KYCService] Failed to retire superseded document', oldDoc.id, retireError.message);
+            }
+            if (this.storage && oldDoc.storage_path) {
+                try {
+                    await this.storage.from(CONFIG.STORAGE_BUCKET).remove([oldDoc.storage_path]);
+                } catch (e) {
+                    console.error('[KYCService] Failed to delete superseded storage file:', e);
+                }
+            }
+        }
+
         return data;
     }
 
@@ -541,28 +548,34 @@ class KYCService {
         if (profile && profile.status === VERIFICATION_STATUS.PENDING_REVIEW) {
             throw new Error('Cannot delete documents while verification is under review');
         }
-
-        // Delete from Supabase Storage
-        if (this.storage && doc.storage_path) {
-            try {
-                await this.storage.from(CONFIG.STORAGE_BUCKET).remove([doc.storage_path]);
-            } catch (storageError) {
-                console.error('[KYCService] Storage deletion error:', storageError);
-                // Continue with soft delete even if storage deletion fails
-            }
+        // The documents behind an approval are the evidence for it: a verified
+        // profile must not be able to drop them and stay verified.
+        if (profile && profile.status === VERIFICATION_STATUS.APPROVED) {
+            throw new Error('Cannot remove documents from a verified profile');
         }
 
-        // Mark as inactive (soft delete - document cannot be recovered by normal means)
+        // Soft delete FIRST, then drop the file. If the row update fails the document
+        // must still be listed (a row pointing at a removed file would be the
+        // inconsistent state); if the file removal fails the row is already inactive,
+        // so the user's upload slot is free either way.
         const { error } = await this.supabase
             .from('verification_documents')
-            .update({ 
-                is_active: false, 
+            .update({
+                is_active: false,
                 replaced_at: new Date().toISOString(),
                 updated_at: new Date().toISOString()
             })
             .eq('id', documentId);
 
         if (error) throw error;
+
+        if (this.storage && doc.storage_path) {
+            try {
+                await this.storage.from(CONFIG.STORAGE_BUCKET).remove([doc.storage_path]);
+            } catch (storageError) {
+                console.error('[KYCService] Storage deletion error:', storageError);
+            }
+        }
         return true;
     }
 
@@ -808,7 +821,9 @@ class KYCService {
     async addVerificationHistory(userId, previousStatus, newStatus, details = {}) {
         const profile = await this.getVerificationProfile(userId);
         
-        await this.supabase
+        // supabase-js RESOLVES with { error }; ignoring it silently lost history
+        // rows (a narrowed projection or schema drift would leave no trace).
+        const { error } = await this.supabase
             .from('verification_history')
             .insert({
                 verification_id: profile?.id,
@@ -819,6 +834,9 @@ class KYCService {
                 changed_fields: details.fields || [],
                 rejection_reason: details.rejectionReason || null
             });
+        if (error) {
+            console.error('[KYCService] Failed to record verification history', previousStatus, '->', newStatus, error.message);
+        }
     }
 
     /**

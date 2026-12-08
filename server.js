@@ -22,13 +22,25 @@ const {
 } = require('./services/q8qpaySettlement');
 
 // KYC Verification Service
-const { KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS, resolveReviewReason } = require('./services/KYCService');
+// KYC Verification Service
+const {
+  KYCService, VERIFICATION_STATUS, VERIFICATION_LEVELS, resolveReviewReason, CONFIG: KYC_CONFIG
+} = require('./services/KYCService');
 const {
   buildResubmissionEmail,
   buildRejectionEmail,
   buildApprovedEmail,
   buildSubmittedEmail
 } = require('./services/kycEmails');
+
+// The KYC upload endpoint receives the document BASE64-encoded inside JSON, so the
+// wire size is ~4/3 of the file. A 10 MB document therefore needs ~13.4 MB of body;
+// the global 100kb JSON ceiling rejected every real phone photo with 413 before the
+// handler ran (a re-upload could never succeed). The larger parser is applied to
+// that ONE route, AFTER authMiddleware, so the memory cost is paid only for an
+// authenticated request. Derived from the service limit so the two cannot drift.
+const KYC_UPLOAD_BODY_LIMIT_BYTES = Math.ceil(KYC_CONFIG.MAX_FILE_SIZE * (4 / 3)) + 128 * 1024;
+const KYC_UPLOAD_JSON_LIMIT = (Math.ceil(KYC_UPLOAD_BODY_LIMIT_BYTES / (1024 * 1024)) + 1) + 'mb';
 
 // TOTP 2FA Service (RFC 6238 compliant)
 // NOTE: TOTP is currently DISABLED in favor of Email 2FA
@@ -1230,11 +1242,19 @@ app.use((req, res, next) => {
 // on req.rawBody so webhook routes (q8qpay) can compute HMAC-SHA256 signatures
 // over the exact bytes received. This is additive: req.body behaves exactly as
 // before; existing routes (including Paymento) are unaffected.
-app.use(express.json({
+const jsonBodyParser = express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
-}));
+});
+// The KYC document upload carries a base64 image, which cannot fit the default
+// 100kb ceiling. It is parsed by its own larger parser INSIDE the route (after
+// authMiddleware) so no other endpoint gains a bigger body allowance.
+const kycUploadBodyParser = express.json({ limit: KYC_UPLOAD_JSON_LIMIT });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && req.path === '/api/kyc/upload') return next();
+  return jsonBodyParser(req, res, next);
+});
 // ---------- WWW -> APEX (opt-in, only for the canonical host) ----------
 // www.<canonical> is redirected to the apex so a customer can never sit on two
 // hosts for the same page (cookies and localStorage are origin-scoped). Only
@@ -8912,16 +8932,15 @@ app.post('/api/kyc/personal-info', authMiddleware, async (req, res) => {
 });
 
 // Upload document
-app.post('/api/kyc/upload', authMiddleware, async (req, res) => {
+// The body parser is route-scoped (see kycUploadBodyParser) because a document is
+// sent as base64 JSON: the global 100kb ceiling rejected any real photo with 413.
+app.post('/api/kyc/upload', authMiddleware, kycUploadBodyParser, async (req, res) => {
   if (await blockSandboxKyc(req, res)) return;
   try {
     const userId = req.user.id;
     
-    // Parse multipart form data manually (or use multer in production)
-    const contentType = req.headers['content-type'] || '';
-    
     // For now, accept base64 encoded files in JSON format
-    const { documentType, fileData, fileName, mimeType } = req.body;
+    const { documentType, fileData, fileName, mimeType } = req.body || {};
     
     if (!documentType || !fileData || !fileName || !mimeType) {
       return res.status(400).json({ error: 'Missing required fields: documentType, fileData, fileName, mimeType' });
@@ -14520,6 +14539,17 @@ app.use((err, req, res, next) => {
     }
   }
   
+  // A body over the route's limit (the KYC upload carries a base64 document) is a
+  // client-side size problem, not a server fault: answer 413 with a stable code and
+  // never echo the parser's stack or the request contents.
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: 'Uploaded file is too large',
+      code: 'PAYLOAD_TOO_LARGE',
+      maxBodyBytes: KYC_UPLOAD_BODY_LIMIT_BYTES
+    });
+  }
+
   const errorResponse = {
     error: errorMessage
   };

@@ -13265,3 +13265,116 @@ written to FAIL against the code as it shipped.
   one withdrawal: the email, the Activity receipts list, the viewer date and
   `/receipt/<token>` must all print that completion minute, and the row's `completed_at`
   must be non-null.
+## Promo video v9 - Meta rejection rework (2026-12-07, build/ only, NOT committed)
+
+- Rebuilt the Kalderix trading promo (build/video/kalderix-trading-promo/) after Meta
+  rejected v8. Master is now 71.50 s, 1080x1920, 30 fps, -15.6 LUFS / -1.44 dBTP.
+- COMPLIANCE (what changed): no return percentage, no profit headline, no income claim
+  anywhere in VO/captions/cards; the session shown LOSES money (funded $1,500, ~$1,133 at
+  the trades beat) and lists wins and losses together; a persistent risk bar runs from the
+  first money beat (30.0 s) to the closing card (65.5 s); the closing card repeats the risk
+  line plus "$50 promotional credit is for trading only and is not withdrawable until you
+  make a qualifying deposit and complete a trade"; the promo card in frame states the real
+  "$30 profit cap"; the deposit address is an opaque redaction bar, the QR is gblurred and
+  the invoice reference is redacted.
+- TWO PRODUCT DEFECTS AVOIDED (not faked): the sandbox trading-statistics grid renders
+  duplicated rows (the grid is hidden during capture and only the genuine recent-trades
+  list is framed) and /api/equity/performance returns 0 for sandbox accounts (chart hidden).
+  Both were previously reported; still unfixed in production.
+- PIPELINE LESSON (timeline drift): a scene whose trim window is shorter than its planned
+  duration silently shortens the cut, so VO/captions/sfx drift. Every footage scene now
+  ends with `tpad=stop_mode=clone:stop_duration=2` and the mix derives VO/SFX times from the
+  RENDERED scene durations (`actualTimeline()` in source/v9/edit9.js), not from the plan.
+  With 16 scenes the drift was 1.5 s before the fix.
+- CAPTURE LESSON: at 540 CSS px the trade rows are too small to read at 9:16; capturing the
+  trade card and the withdrawal modal at 360 px @dpr3 (1080x1920 native) is what makes them
+  legible. Only zoom >= 1.0 is safe there - any zoom crops the asset-name column.
+- CAPTURE LESSON: the landing page must be scrolled to 1955 px for the "what you trade
+  with" beat; further down the retired "14-Day Live Experience" block enters the frame.
+- REDACTION: boxblur is too weak for 46 px UI text - use an opaque drawbox (0x16242F fill,
+  0x2B3E52 hairline) for address/reference fields and gblur sigma 26 for the QR.
+- Deliverables: master + v9 copy, 42 s / 30 s / 15 s cuts (scene-aligned, VO intact),
+  1:1 and 16:9 blurred-bed variants, thumbnail + three alt stills, index.html review page,
+  PRODUCTION-REPORT.md, source/v9/ (scripts, gfx, fonts, captions, VO offsets, scenes).
+- Nothing committed, pushed or deployed; the site and the Partners video are untouched.
+
+## KYC document rejection -> replacement: the resubmission flow repaired (2026-12-01)
+
+- A customer whose identity document was REJECTED could not recover: removing it left the
+  rejected document on screen, the upload area stayed hidden (nowhere to click), and a new
+  photo was refused. Three independent defects produced that one experience; each is fixed
+  and pinned by `tests/kyc_document_reupload.test.js` (24, 18 fail on the pre-fix build)
+  and `tests/kyc_upload_body_limit.test.js` (4, 3 fail pre-fix, boots the REAL server).
+
+### 1. `populateVerificationUI()` never implemented the "empty slot" state
+- It only ever did `preview.style.display='block'` / `uploadArea.style.display='none'`.
+  With no document there was no inverse branch, so after a removal the stale preview (and
+  its `<img src="/api/kyc/document/<old id>">`) stayed and the upload `<label>` stayed
+  hidden. Nothing in the UI could bring it back short of a full reload - which re-ran the
+  same function and produced the same state.
+- The same function referenced FIVE identifiers that did not exist
+  (`hasPersonalInfo`, `isApproved`, `isSubmitted`, `hasIdentityDoc`, `hasSelfieDoc`), so it
+  threw a `ReferenceError` at the tab block: the Documents tab was never enabled and never
+  auto-selected, i.e. the customer could not even reach the upload form.
+- FIX: one renderer per slot, `renderKycDocumentSlot(kind, doc)`, owns BOTH halves (preview,
+  image, filename line, upload area, file input) and has a real else-branch that clears the
+  image, the filename and `input.value` (a picker that keeps its value fires no `change`
+  event when the SAME file is chosen again - that looks like a dead slot). `populate...`
+  now computes the five facts and drives tabs from them.
+- The preview is loaded through the authenticated endpoint
+  (`loadKycPreviewImage` -> `GET /api/kyc/document/:id` -> short-lived `signedUrl`).
+  A bare `<img src>` cannot send the bearer token, so the preview never rendered for
+  ANY customer, resolved or not.
+
+### 2. `express.json()`'s 100kb ceiling rejected every real photo (413)
+- The document is posted base64-in-JSON (~4/3 of the file), so a 2MB phone photo is a
+  2.7MB body: the global parser answered `413 request entity too large` BEFORE the handler,
+  which is why nothing could be uploaded and why the message was useless.
+- FIX: `const jsonBodyParser = express.json({verify})` + a small dispatcher that skips
+  `POST /api/kyc/upload`; the route installs `kycUploadBodyParser` (limit derived from
+  `KYC_CONFIG.MAX_FILE_SIZE` = 10MB -> 15mb of JSON) AFTER `authMiddleware`, so only an
+  authenticated request can buffer that much. The error handler maps
+  `err.type === 'entity.too.large'` to `{error, code:'PAYLOAD_TOO_LARGE', maxBodyBytes}`.
+- `tests/security_headers.test.js` pinned the literal `app.use(express.json(`; the anchor
+  moved to `express.json(` with its intent (headers before any body parsing) unchanged.
+
+### 3. A replacement DESTROYED the document it replaced
+- `uploadDocument()` deactivated and DELETED the existing same-type document BEFORE storing
+  the new one, so a storage/DB failure left the customer with nothing (and the old file
+  gone). It now inserts first, and only then retires the superseded rows (soft delete +
+  best-effort storage removal). `deleteDocument()` does the same in the opposite order:
+  soft delete FIRST (a row that still points at a removed file is the inconsistent state),
+  then the file. Both are guarded: `PENDING_REVIEW` cannot drop documents, and a VERIFIED
+  profile cannot either - the documents are the evidence for the approval.
+
+### 4. Smaller things worth knowing
+- `addVerificationHistory()` ignored the `{error}` that supabase-js RESOLVES with, so a
+  narrowed projection silently lost history rows. It now logs (never throws: history must
+  not be able to fail a submission).
+- `removeDocument()` disabled its button, re-reads the server state in `finally` (so the UI
+  always shows what the backend holds), and returns to the Documents tab.
+- `handleDocumentUpload()` releases the `.uploading` class in `finally`: that class sets
+  `pointer-events:none`, so a stuck one locks the customer out of ever retrying.
+- A 413 is now reported as `kyc.fileTooLarge` in the customer's language rather than as the
+  raw parser message.
+
+### 5. Test-double lessons
+- `createFakeSupabase()` CLONES the seed rows, so assert against `client._tables`, never
+  against the array you passed in (a stale seed makes every update look ignored).
+- Model DB defaults in the schema spec (`defaults: {is_active: true}`): without it the
+  double reports a freshly inserted document as inactive, and `getUserDocuments()`
+  (`.eq('is_active', true)`) hides it - a test-only failure that looks like a real bug.
+- `grabFunction()` in a vm harness must capture `async function` WITH its `async` keyword,
+  otherwise the extracted body contains a top-level `await` and the vm refuses the script.
+- Browser harness: `openVerificationModal()` is gated on `hasTradingActivity`; set it
+  before driving the KYC form. Removing the `#identityRemoveBtn` id to test the pre-fix
+  build is not possible - click `#identityDocPreview button` instead.
+
+### 6. Verified
+- `npm test` = 4879 tests, 4877 pass, 0 fail (2 pre-existing Chromium-dependent skips).
+- Real browser (puppeteer-core + /usr/bin/chromium, real `public/index.html`, a stateful
+  fake of the KYC API): 17/17 post-fix vs 6 failures on the pre-fix build -
+  rejected document displayed -> Remove -> upload area back -> 2MB replacement uploaded ->
+  preview + filename shown -> 413 leaves the slot usable -> retry succeeds -> no page errors.
+- Not deployed, not committed (working tree only), no production data or configuration
+  touched.

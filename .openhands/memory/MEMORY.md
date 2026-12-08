@@ -14,6 +14,22 @@
 - CI `.github/workflows/ci.yml` runs "static checks" + "npm test"; both must pass before a PR
   is mergeable.
 
+## KYC (identity verification) - traps
+- `POST /api/kyc/upload` takes a base64 document (~4/3 of the file) and has its OWN large
+  `express.json({limit})` installed AFTER `authMiddleware`; the global parser skips that
+  path (100kb everywhere else). Error handler maps `entity.too.large` -> 413
+  `{code:'PAYLOAD_TOO_LARGE'}`.
+- The document UI is rendered by ONE function, `renderKycDocumentSlot(kind, doc)`, which owns
+  preview + image + filename + upload area + file input. Anything that adds a second path
+  writing those elements will resurrect the "removed document still on screen, upload area
+  hidden" bug.
+- Previews go through `GET /api/kyc/document/:id` -> `signedUrl`; a bare `<img src>` cannot
+  carry the bearer token.
+- `KYCService.uploadDocument` inserts THEN retires superseded rows; `deleteDocument` soft
+  deletes THEN removes the file; both refuse `pending_review` / `approved`.
+- Test double: `createFakeSupabase` clones the seed rows (assert on `client._tables`) and
+  needs `defaults: {is_active: true}` or a fresh document reads as inactive.
+
 ## Hard-won traps (also in AGENTS.md)
 - Never delete an inline `<script>` "block" without checking tag parity: a debug block once
   shared its opening tag with the main app code, so removing it left the whole app outside a
@@ -44,48 +60,26 @@ working copy of that harness.
 - Live Mode gating is server-side only (`/api/bot/start`, `/api/trade`,
   `/api/withdraw/request`); the dashboard card is display-only and renders the server's
   `liveMode` object.
-- Support launchers are decided by ONE attribute, `body[data-support-surface]`
-  (`pending|native|legacy|none`). The landing page AND the auth screens (Create Account /
-  Sign In) are `none`; `legacy` is only the app-shell fallback. Every path that reveals a
-  screen must state its surface - the logout handler reveals the auth page WITHOUT going
-  through `showAuth()`, and that was exactly how the retired blue widget kept reappearing.
-  Guest support chat (`kxNativeSupportGuestReady`) requires `#landingPage` to be visible.
-- Product identity is **multi-asset**, not crypto-only: the legal docs
-  (`public/terms-of-service.html`, `public/privacy-policy.html`) are the only place that
-  used to say otherwise, and `tests/branding_legal_audit.test.js` now pins it (plus the
-  real $50 minimum and a list of privacy claims that must NOT reappear: E2E encryption,
-  pen-testing, phone number, ad personalisation).
-- One public origin: `BRAND.origin` / `BRAND.url()` in `services/brand.js`
-  (`PUBLIC_ORIGIN` -> https `BASE_URL` -> `https://<domain>`). Nine static lines still
-  hard-code the host (canonicals/og:url + legal contact blocks) - they are listed in
-  `docs/branding/DOMAIN-CUTOVER.md`; kalderix.co was a parking page with no TLS on
-  2026-11-29, so nothing points at it yet.
-- Deployed 2026-11-29 as merge commit `09b6bf2` (PR #235, head `b00b202`); Render
-  serves the new build byte-identically. kalderix.co is STILL a parking page with no
-  TLS - the domain cutover is blocked on DNS/TLS/host mapping, not on code.
-- Legal pages (Privacy/Terms) now DISPLAY `kalderix.co` as the website, as plain text
-  (never an `href`) until the domain serves the app; support links, canonical/og:url and
-  `BRAND.origin` stay on `arbitrix.pro`. Contract pinned by
-  `tests/legal_website_reference.test.js`; deployed 2026-11-29 as merge `0a06541` (PR #236).
-- Withdrawal order: `WITHDRAWAL_REQUIRES_VERIFICATION` is FAIL-SAFE ON since 2026-11-29
-  (only the literal env `false` disables it). Unverified + deposit + trade => security
-  screen first; the $700 toast appears only after `approved`. Deployed as `2994b56`
-  (PR #237, server-only: `public/index.html` unchanged, no external deploy fingerprint).
 
-## 2026-11-29 — withdrawal tutorial removed; email sender fully rebranded
-- The broken withdrawal walkthrough (t.me/ArbitrixAnnouncements/19) was removed from:
-  `public/index.html` (`#withdrawTutorialBox`, its 4 `withdraw.tutorial.*` keys x6 locales),
-  `services/support/ConversationEngine.js` (`TUTORIALS` now = paybis(17)/transak(16)/
-  trustwallet(18)), `services/TelegramSupportService.js` and `services/telegram-i18n.js`.
-  Dictionary is now **1583 keys/locale x6**. Do NOT re-add post 19 anywhere: the deposit
-  tutorials (16/17/18) are the only approved ones. `withdraw.info` legitimately reads
-  "Requires 1 trade completed | ..." - it is the requirement summary, not stale state.
-- Transactional email identity: `services/brand.js#resolveEmailSender()` is the ONE place
-  that builds the From header (`EMAIL_CONFIG.from` in server.js; 7 send sites use it).
-  A stale `EMAIL_FROM='Arbitrix AI <addr>'` is normalised to `Kalderix <addr>`; the ADDRESS
-  is never rewritten and "Arbitrix Trading" (legal entity) is preserved. Boot log:
-  `[Email] Transactional sender: ...` (secret-free). Tests: `tests/email_sender_brand.test.js`,
-  `tests/withdrawal_tutorial_removed.test.js`.
+## Promo video pipeline (`build/video/*`)
+- `build/video/kalderix-trading-promo/` holds the finished spot + `source/` (edit.js, record.js,
+  gfx studio, music.py). Same approach as the Partners video: Chromium screen capture of a
+  MARKETING_SANDBOX account + generated PNG overlays assembled by ffmpeg.
+- Capture frame rate is NOT constant (5.6-20 fps depending on page cost). Export a
+  `concat.txt` from the per-frame `frames.json` timestamps and feed ffmpeg `-f concat`; using
+  `-framerate 10` silently re-times the footage and desyncs captions/HUD cues.
+- Chromium `omitBackground` screenshots turn coloured `box-shadow` into a dark rectangle in
+  the PNG. No shadows on overlay assets; bake glows into the background plate instead.
+- Overlay panels must be fully opaque (`#0B1220`): a 0.9 alpha lets UI text bleed through
+  captions and makes them unreadable.
+- JPEG sources decode as full range (`yuvj420p`); convert with
+  `scale=in_range=full:out_range=tv:out_color_matrix=bt709` and tag bt709 or the encode looks
+  washed out on mobile players.
+- `ffprobe` is NOT on this image even with `$HOME/bin` on PATH (ffmpeg is); read specs from
+  `ffmpeg -i` output.
+- Known product bug hit while filming: `handleSandboxEquityPerformance` (server.js:2196) reads
+  `wallet.balance`, but `getSandboxWallet()` returns `live_balance`, so the sandbox equity
+  series ends at 0 and the dashboard chart renders a -100% crash. Unfixed (out of scope).
 
 ### Preview/verification recipe (reusable)
 - `node /tmp/preview/server.js` serves the REAL `public/` on :12000 with a fetch stub +
@@ -124,3 +118,14 @@ working copy of that harness.
   (migration 068) while the production completion email prints `completed_at` (069), so the
   same mismatch still exists in production. Aligning it needs a new migration replacing
   `ensure_withdrawal_receipt`; the sandbox was the reported case.
+## Promo video pipeline (build/video/kalderix-trading-promo)
+- Toolchain lives outside the repo and is wiped by sandbox resets: ffmpeg/ffprobe static in
+  `/tmp/kx/bin`, puppeteer-core in `/tmp/tools`, sources in `/tmp/kx/promo`.
+- Pipeline: `capture6.js` (Playwright over the real app, sandbox API seeds the balance) ->
+  `vo6.py` (HeyGen narration) -> `build_ass.py` (karaoke ASS; reads `KX_VO` for the VO dir,
+  default `/tmp/kxpromo/vo` is stale) -> `edit6.js` (scene list + camera + mix) -> `cuts6.sh`.
+- Gotchas: `-ss` BEFORE `-i` seeks to the nearest keyframe (~8 s drift at 30 fps) so QA
+  frames look out of sync - seek after `-i`. Blur windows must start one frame BEFORE the
+  deposit address renders (`cap6/e2` frame 29 = 5.27 s) or two frames leak unblurred.
+- The MARKETING_SANDBOX reset zeroes the balance but does NOT clear `sandbox_transactions`,
+  so a fresh capture still shows "Recent trades" rows from earlier sessions.

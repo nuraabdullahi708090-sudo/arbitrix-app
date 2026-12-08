@@ -127,6 +127,9 @@ test('the middleware is registered before the body parser and the routes', () =>
   const src = require('node:fs').readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   const mw = src.indexOf("res.setHeader('X-Frame-Options', 'DENY')");
   assert.ok(mw > 0, 'the middleware exists');
-  assert.ok(mw < src.indexOf('app.use(express.json('), 'registered before the body parser');
+  // The JSON parser is constructed once (`const jsonBodyParser = express.json({`)
+  // and installed by a dispatcher, so the anchor is the parser itself: the header
+  // middleware must still be registered before any body parsing happens.
+  assert.ok(mw < src.indexOf('express.json('), 'registered before the body parser');
   assert.ok(mw < src.indexOf("app.post('/api/payhip/webhook'"), 'registered before the routes');
 });

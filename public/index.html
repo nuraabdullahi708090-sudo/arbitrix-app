@@ -10695,7 +10695,8 @@ function toggleFaq(btn) {
                     </div>
                     <div id="identityDocPreview" style="display:none;margin-bottom:8px;">
                         <img id="identityDocImage" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;background:var(--bg-primary);">
-                        <button type="button" onclick="removeDocument('identity')" class="btn btn-secondary btn-sm" style="margin-top:8px;width:100%;"><i class="fas fa-trash"></i> <span data-i18n="kyc.remove">Remove</span></button>
+                        <div id="identityDocMeta" style="font-size:10px;color:var(--text-secondary);margin-top:6px;"></div>
+                        <button type="button" id="identityRemoveBtn" onclick="removeDocument('identity')" class="btn btn-secondary btn-sm" style="margin-top:8px;width:100%;"><i class="fas fa-trash"></i> <span data-i18n="kyc.remove">Remove</span></button>
                     </div>
                     <label class="upload-area" id="identityUploadArea">
                         <input type="file" id="identityDocInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleDocumentUpload(this, 'identity')">
@@ -10710,7 +10711,8 @@ function toggleFaq(btn) {
                     <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px;" data-i18n="kyc.selfieInstruction">Take a selfie holding your uploaded ID document</div>
                     <div id="selfieDocPreview" style="display:none;margin-bottom:8px;">
                         <img id="selfieDocImage" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;background:var(--bg-primary);">
-                        <button type="button" onclick="removeDocument('selfie')" class="btn btn-secondary btn-sm" style="margin-top:8px;width:100%;"><i class="fas fa-trash"></i> <span data-i18n="kyc.remove">Remove</span></button>
+                        <div id="selfieDocMeta" style="font-size:10px;color:var(--text-secondary);margin-top:6px;"></div>
+                        <button type="button" id="selfieRemoveBtn" onclick="removeDocument('selfie')" class="btn btn-secondary btn-sm" style="margin-top:8px;width:100%;"><i class="fas fa-trash"></i> <span data-i18n="kyc.remove">Remove</span></button>
                     </div>
                     <label class="upload-area" id="selfieUploadArea">
                         <input type="file" id="selfieDocInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="handleDocumentUpload(this, 'selfie')">
@@ -28485,6 +28487,68 @@ function hasCompletePersonalInfo(profile) {
     return name.length >= 2 && !!dateOfBirth && !!country && address.length >= 5;
 }
 
+// ---- KYC document slots -------------------------------------------------
+// A stored document is rendered by ONE function so the preview and the upload
+// area can never disagree about whether a slot is filled. Removing a document
+// must always bring the upload area back; the previous build only ever hid it,
+// which is how a rejected document stayed on screen with no way to replace it.
+const KYC_DOC_TYPE_LABEL_KEYS = {
+    passport: 'kyc.docType.passport',
+    national_id_front: 'kyc.docType.nationalId',
+    national_id_back: 'kyc.docType.nationalId',
+    drivers_license_front: 'kyc.docType.driversLicense',
+    drivers_license_back: 'kyc.docType.driversLicense',
+    selfie_with_id: 'kyc.selfieWithId'
+};
+
+// The preview endpoint is authenticated and answers a short-lived signed URL, so a
+// plain <img src="/api/kyc/document/:id"> could never load (no bearer header).
+async function loadKycPreviewImage(docId, img) {
+    if (!img || img.dataset.kycDoc === String(docId)) return;
+    img.dataset.kycDoc = String(docId);
+    img.removeAttribute('src');
+    try {
+        const token = localStorage.getItem('jwt_token');
+        const res = await fetch('/api/kyc/document/' + docId, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.signedUrl) img.src = data.signedUrl;
+    } catch (e) {
+        // The filename line still names the stored document; a preview failure
+        // must never hide the fact that the document exists.
+    }
+}
+
+function renderKycDocumentSlot(kind, doc) {
+    const preview = document.getElementById(kind + 'DocPreview');
+    const uploadArea = document.getElementById(kind + 'UploadArea');
+    const img = document.getElementById(kind + 'DocImage');
+    const meta = document.getElementById(kind + 'DocMeta');
+    const input = document.getElementById(kind + 'DocInput');
+    if (!preview || !uploadArea) return;
+
+    if (doc) {
+        preview.style.display = 'block';
+        uploadArea.style.display = 'none';
+        if (meta) {
+            const labelKey = KYC_DOC_TYPE_LABEL_KEYS[doc.type];
+            const label = labelKey ? t(labelKey) : '';
+            meta.textContent = [label, doc.originalFilename].filter(Boolean).join(' - ');
+        }
+        loadKycPreviewImage(doc.id, img);
+    } else {
+        preview.style.display = 'none';
+        uploadArea.style.display = '';
+        if (img) { img.removeAttribute('src'); img.dataset.kycDoc = ''; }
+        if (meta) meta.textContent = '';
+        // Clear the picker, otherwise re-selecting the SAME file fires no change
+        // event and the slot looks dead.
+        if (input) input.value = '';
+    }
+}
+
 function populateVerificationUI() {
     const statusBanner = document.getElementById('verificationStatusBanner');
     const checklistItems = document.getElementById('verificationChecklistItems');
@@ -28607,28 +28671,23 @@ function populateVerificationUI() {
         document.getElementById('kycAddress').value = profile.residentialAddress || '';
     }
     
-    // Populate document previews
+    // Populate document previews. ONE renderer decides both halves of each slot,
+    // so a document that is gone (removed by the user, or retired by the server)
+    // can never leave a stale preview with its upload area hidden - the state the
+    // rejected-document resubmission flow used to get stuck in.
     const identityDoc = docs.find(d => ['passport', 'national_id_front', 'drivers_license_front'].includes(d.type));
     const selfieDoc = docs.find(d => d.type === 'selfie_with_id');
-    
-    if (identityDoc) {
-        KYC_DATA.identityDocId = identityDoc.id;
-        document.getElementById('identityDocPreview').style.display = 'block';
-        document.getElementById('identityUploadArea').style.display = 'none';
-        document.getElementById('identityDocImage').src = '/api/kyc/document/' + identityDoc.id;
-        document.getElementById('identityDocType').value = identityDoc.type;
-    }
-    
-    if (selfieDoc) {
-        KYC_DATA.selfieDocId = selfieDoc.id;
-        document.getElementById('selfieDocPreview').style.display = 'block';
-        document.getElementById('selfieUploadArea').style.display = 'none';
-        document.getElementById('selfieDocImage').src = '/api/kyc/document/' + selfieDoc.id;
-    }
-    
+
+    KYC_DATA.identityDocId = identityDoc ? identityDoc.id : null;
+    KYC_DATA.selfieDocId = selfieDoc ? selfieDoc.id : null;
+    if (identityDoc) document.getElementById('identityDocType').value = identityDoc.type;
+
+    renderKycDocumentSlot('identity', identityDoc);
+    renderKycDocumentSlot('selfie', selfieDoc);
+
     // Update review tab
     updateVerificationReview();
-    
+
     // Enable/disable tabs based on status
     const tabs = ['personal', 'documents', 'review'];
     const canEdit = !profile || ['not_started', 'rejected', 'resubmission_required'].includes(profile.status);
@@ -28641,10 +28700,17 @@ function populateVerificationUI() {
     const isSubmitted = !!profile && profile.status === 'pending_review';
     const hasIdentityDoc = !!identityDoc;
     const hasSelfieDoc = !!selfieDoc;
-    
+
+    // A verified or in-review profile is read-only: the documents behind it are
+    // the evidence for that decision, and the server refuses to drop them anyway.
+    const removeIdentityBtn = document.getElementById('identityRemoveBtn');
+    const removeSelfieBtn = document.getElementById('selfieRemoveBtn');
+    if (removeIdentityBtn) removeIdentityBtn.style.display = canEdit ? '' : 'none';
+    if (removeSelfieBtn) removeSelfieBtn.style.display = canEdit ? '' : 'none';
+
     document.getElementById('verificationTabDocuments').disabled = !hasPersonalInfo;
     document.getElementById('verificationTabReview').disabled = !profile;
-    
+
     // Auto-select appropriate tab
     if (isApproved) {
         showVerificationTab('review');
@@ -28718,10 +28784,19 @@ async function savePersonalInfo() {
     }
 }
 
+function readKycFileAsDataUrl(file) {
+    return new Promise(function(resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function(e) { resolve(e && e.target ? e.target.result : ''); };
+        reader.onerror = function() { reject(new Error('read-failed')); };
+        reader.readAsDataURL(file);
+    });
+}
+
 async function handleDocumentUpload(input, type) {
-    const file = input.files[0];
+    const file = input && input.files && input.files[0];
     if (!file) return;
-    
+
     // Validate file
     const maxSize = 10 * 1024 * 1024; // 10MB
     if (file.size > maxSize) {
@@ -28736,49 +28811,52 @@ async function handleDocumentUpload(input, type) {
         input.value = '';
         return;
     }
-    
+
     const uploadArea = document.getElementById(type + 'UploadArea');
-    uploadArea.classList.add('uploading');
-    
+    if (uploadArea) uploadArea.classList.add('uploading');
+
     try {
-        // Read file as base64
-        const reader = new FileReader();
-        reader.onload = async function(e) {
-            const base64 = e.target.result.split(',')[1];
-            
-            const documentType = type === 'identity' ? 
-                document.getElementById('identityDocType').value : 
-                'selfie_with_id';
-            
-            const token = localStorage.getItem('jwt_token');
-            const res = await fetch('/api/kyc/upload', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + token
-                },
-                body: JSON.stringify({
-                    documentType: documentType,
-                    fileData: base64,
-                    fileName: file.name,
-                    mimeType: file.type
-                })
-            });
-            
-            const data = await res.json();
-            if (res.ok) {
-                showToast(t('kyc.docUploaded'), 'success');
-                await loadVerificationStatus();
-            } else {
-                showToast(translateBackendMessage(data.error, 'kyc.uploadFailed'), 'error');
-            }
-            uploadArea.classList.remove('uploading');
-            input.value = '';
-        };
-        reader.readAsDataURL(file);
+        const dataUrl = await readKycFileAsDataUrl(file);
+        const base64 = String(dataUrl).split(',')[1] || '';
+
+        const documentType = type === 'identity' ?
+            document.getElementById('identityDocType').value :
+            'selfie_with_id';
+
+        const token = localStorage.getItem('jwt_token');
+        const res = await fetch('/api/kyc/upload', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+            },
+            body: JSON.stringify({
+                documentType: documentType,
+                fileData: base64,
+                fileName: file.name,
+                mimeType: file.type
+            })
+        });
+
+        let data = {};
+        try { data = await res.json(); } catch (parseError) { data = {}; }
+
+        if (res.ok) {
+            showToast(t('kyc.docUploaded'), 'success');
+            await loadVerificationStatus();
+        } else if (res.status === 413) {
+            // The server's body limit is sized for one document; a bigger file is
+            // refused before the handler runs, so say so in the customer's language.
+            showToast(t('kyc.fileTooLarge'), 'error');
+        } else {
+            showToast(translateBackendMessage(data.error, 'kyc.uploadFailed'), 'error');
+        }
     } catch (e) {
         showToast(t('kyc.uploadFailed'), 'error');
-        uploadArea.classList.remove('uploading');
+    } finally {
+        // ALWAYS release the slot: leaving `.uploading` on the area sets
+        // pointer-events:none, which would lock the customer out of retrying.
+        if (uploadArea) uploadArea.classList.remove('uploading');
         input.value = '';
     }
 }
@@ -28786,23 +28864,33 @@ async function handleDocumentUpload(input, type) {
 async function removeDocument(type) {
     const docId = type === 'identity' ? KYC_DATA.identityDocId : KYC_DATA.selfieDocId;
     if (!docId) return;
-    
+
+    const btn = document.getElementById(type === 'identity' ? 'identityRemoveBtn' : 'selfieRemoveBtn');
+    if (btn) btn.disabled = true;
+
     try {
         const token = localStorage.getItem('jwt_token');
         const res = await fetch('/api/kyc/document/' + docId, {
             method: 'DELETE',
             headers: { 'Authorization': 'Bearer ' + token }
         });
-        
+
+        let data = {};
+        try { data = await res.json(); } catch (parseError) { data = {}; }
+
         if (res.ok) {
             showToast(t('kyc.docRemoved'), 'success');
-            await loadVerificationStatus();
         } else {
-            const data = await res.json();
             showToast(translateBackendMessage(data.error, 'kyc.removeFailed'), 'error');
         }
     } catch (e) {
         showToast(t('kyc.removeFailed'), 'error');
+    } finally {
+        // Re-read the server state either way: the interface must show what the
+        // backend actually holds, never what we hoped it holds.
+        await loadVerificationStatus();
+        if (btn) btn.disabled = false;
+        showVerificationTab('documents');
     }
 }
 
