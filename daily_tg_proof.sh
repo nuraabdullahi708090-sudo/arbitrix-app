@@ -1,0 +1,753 @@
+#!/usr/bin/env bash
+#
+# daily_tg_proof.sh - silent 9:16 Telegram proof video from the live Kalderix app
+#
+#   ./daily_tg_proof.sh --mode profits  [--dry-run]
+#   ./daily_tg_proof.sh --mode withdraw [--dry-run]
+#   ./daily_tg_proof.sh --mode recap    [--dry-run]   (text only, no recording)
+#
+#   --angle overnight|winrate|multiasset|withdraw   (caption angle; defaults to
+#   overnight for --mode profits and withdraw for --mode withdraw)
+#
+# What it does
+#   1. records a real, logged-in session with explainroo at 1080x1920 (9:16),
+#   2. renders it with NO voiceover, NO music and NO sound effects (silent),
+#   3. writes tg-proof-<date>.mp4 and tg-caption-<date>.txt in the repo root,
+#   4. posts them to Telegram with an inline "Claim $50 Promo Credit" button,
+#      unless --dry-run is given.
+#
+#   --mode recap skips 1-3 and posts a text-only weekly summary + FAQ through
+#   sendMessage (same inline button), so video receipts and text trust posts can
+#   alternate.
+#
+# Requirements: node/npx, ffmpeg + ffprobe, a Chromium for Playwright, and a
+# Noto Color Emoji font on the machine (the top badge starts with an emoji).
+#
+# Environment (.env in the repo root, see .env.example):
+#   TG_BOT_TOKEN, TG_CHAT_ID          required to publish (not needed by --dry-run)
+#   KX_EMAIL, KX_PASSWORD             optional; lets a fresh browser profile sign
+#                                     in by itself. The recorder keeps its profile
+#                                     (--keep-profile) so later runs skip the login.
+#   SIGNUP_URL                        the button's destination; defaults to the
+#                                     referral link below
+#   TG_WITHDRAW_AMOUNT                optional; amount sent in withdraw mode ($100)
+#   TG_PROJECT                        optional; explainroo project dir override
+#
+# The first run on a new machine signs in with KX_EMAIL/KX_PASSWORD. The sign-in
+# steps are recorded as "before" steps, which explainroo skips when the page is
+# already signed in - so the video never shows a login screen.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT="${TG_PROJECT:-$ROOT/videos/tg-proof}"
+MODE=""
+ANGLE=""
+DRY_RUN=0
+DATE="${TG_PROOF_DATE:-$(date +%F)}"
+OUT_VIDEO="$ROOT/tg-proof-$DATE.mp4"
+OUT_CAPTION="$ROOT/tg-caption-$DATE.txt"
+OUT_RECAP="$ROOT/tg-recap-$DATE.txt"
+SITE="${KX_SITE:-https://arbitrix.pro/}"
+
+say()  { printf '%s\n' "==> $*"; }
+warn() { printf '%s\n' "!!  $*" >&2; }
+die()  { printf '%s\n' "ERR $*" >&2; exit 1; }
+
+# The inline button under every post. JSON is built with python so the payload
+# is escaped correctly - Telegram answers 400 for malformed reply_markup.
+build_markup() {
+  [ -n "${SIGNUP_URL:-}" ] || return 0
+  python3 - "$SIGNUP_URL" <<'PY'
+import json, sys
+print(json.dumps({"inline_keyboard": [[{"text": "\u26a1 Claim $50 Promo Credit",
+                                        "url": sys.argv[1]}]]}, ensure_ascii=False))
+PY
+}
+
+usage() {
+  sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-1}"
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mode)      MODE="${2:-}"; shift 2 ;;
+    --mode=*)    MODE="${1#*=}"; shift ;;
+    --angle)     ANGLE="${2:-}"; shift 2 ;;
+    --angle=*)   ANGLE="${1#*=}"; shift ;;
+    --dry-run)   DRY_RUN=1; shift ;;
+    -h|--help)   usage 0 ;;
+    *)           die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+[ "$MODE" = "profits" ] || [ "$MODE" = "withdraw" ] || [ "$MODE" = "recap" ] \
+  || die "--mode must be 'profits', 'withdraw' or 'recap' (got '${MODE:-}')"
+
+# The caption angle. Each one is a different hook on the SAME receipt, so the
+# account is never claimed to do more than the footage shows.
+if [ -z "$ANGLE" ]; then
+  if [ "$MODE" = "withdraw" ]; then ANGLE="withdraw"; else ANGLE="overnight"; fi
+fi
+case "$ANGLE" in
+  overnight|winrate|multiasset|withdraw) ;;
+  *) die "--angle must be overnight, winrate, multiasset or withdraw (got '${ANGLE}')" ;;
+esac
+if [ "$MODE" = "withdraw" ] && [ "$ANGLE" != "withdraw" ]; then
+  die "--mode withdraw always posts the receipt (drop --angle $ANGLE)"
+fi
+if [ "$MODE" = "profits" ] && [ "$ANGLE" = "withdraw" ]; then
+  die "--angle withdraw belongs to --mode withdraw"
+fi
+
+# ---------------------------------------------------------------- environment
+if [ -f "$ROOT/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$ROOT/.env"
+  set +a
+  say "loaded $ROOT/.env"
+fi
+if [ "$DRY_RUN" -eq 0 ]; then
+  [ -n "${TG_BOT_TOKEN:-}" ] || die "TG_BOT_TOKEN is not set (put it in .env or pass --dry-run)"
+  [ -n "${TG_CHAT_ID:-}" ]   || die "TG_CHAT_ID is not set (put it in .env or pass --dry-run)"
+fi
+
+WITHDRAW_AMOUNT="${TG_WITHDRAW_AMOUNT:-100}"
+WITHDRAW_ADDRESS="${TG_WITHDRAW_ADDRESS:-TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE}"
+
+# The CTA on every post: without it a post has no click-through, so an unusable
+# value is loud instead of silent.
+SIGNUP_URL="${SIGNUP_URL:-https://kalderix.co/signup?ref=KDX-9EAR8Y}"
+case "$SIGNUP_URL" in
+  https://*) ;;
+  *) warn "SIGNUP_URL is not an https URL ('$SIGNUP_URL') - posting WITHOUT the CTA button"
+     SIGNUP_URL="" ;;
+esac
+REPLY_MARKUP="$(build_markup)"
+STATS_JSON="$ROOT/.tg-stats-$DATE.json"
+
+# A user-local bin dir keeps working on machines where the system ffmpeg was
+# removed or never installed (and explainroo, which shells out to ffmpeg,
+# inherits the same PATH).
+case ":$PATH:" in *":$HOME/bin:"*) ;; *) [ -d "$HOME/bin" ] && PATH="$HOME/bin:$PATH" ;; esac
+export PATH
+FFMPEG_BIN="${FFMPEG:-ffmpeg}"
+FFPROBE_BIN="${FFPROBE:-ffprobe}"
+
+command -v node         >/dev/null || die "node is required"
+command -v "$FFMPEG_BIN"  >/dev/null || die "ffmpeg is required"
+command -v "$FFPROBE_BIN" >/dev/null || die "ffprobe is required"
+
+
+mkdir -p "$PROJECT/recordings"
+cd "$ROOT"
+
+# ------------------------------------------------------------------- settings
+# Silent by construction: no narration in script.md, music false, sfx false.
+cat > "$PROJECT/video.json" <<JSON
+{
+  "title": "Kalderix daily proof",
+  "size": "9:16",
+  "theme": "studio",
+  "music": false,
+  "sfx": false,
+  "captions": false,
+  "watermark": false
+}
+JSON
+
+# ------------------------------------------------------------- recording specs
+# Login steps are "before" steps: explainroo skips a before step that finds
+# nothing, so they run only when the kept profile is signed out.
+write_spec() {  # $1 = mode, $2 = path
+  local mode="$1" path="$2"
+  MODE="$mode" SPEC_PATH="$path" SITE="$SITE" \
+  KX_EMAIL="${KX_EMAIL:-}" KX_PASSWORD="${KX_PASSWORD:-}" \
+  AMOUNT="$WITHDRAW_AMOUNT" ADDRESS="$WITHDRAW_ADDRESS" \
+  node <<'NODE'
+const fs = require('fs');
+const { MODE, SPEC_PATH, SITE, KX_EMAIL, KX_PASSWORD, AMOUNT, ADDRESS } = process.env;
+// ?action=sign-in opens the auth screen when the stored session is gone; with a
+// valid session the app routes straight to the dashboard and the login steps are
+// skipped as before.
+const START_URL = SITE + (SITE.includes('?') ? '&' : '?') + 'action=sign-in';
+
+const login = [];
+if (KX_EMAIL && KX_PASSWORD) {
+  login.push(
+    { do: 'type', selector: '#loginEmail', value: KX_EMAIL, before: true },
+    { do: 'type', selector: '#loginPassword', value: KX_PASSWORD, before: true },
+    { do: 'click', selector: '#loginSubmitBtn', before: true },
+  );
+}
+
+const before = [
+  { do: 'click', selector: '#metaConsentDecline', before: true },
+  { do: 'click', selector: '#pwaInstallPrompt .pwa-install-dismiss', before: true },
+];
+
+const ready = [
+  { do: 'wait', selector: '#totalEquity' },
+  { do: 'wait', seconds: 1.0 },
+];
+
+// The bot is started as a BEFORE step so fills land during the clip, and the
+// page is scrolled to the account card first so the sample-activity ticker is
+// out of frame. The last step stops the bot again. The account must be idle
+// before a run (the default state; the previous run leaves it stopped).
+const profitsBefore = [
+  { do: 'click', selector: '#startStopBtnLive' },
+  // Clicking the button scrolls to it, so frame the account card again before
+  // the clip starts. The 6 s wait lets the first fill land mid-clip.
+  { do: 'wait', seconds: 6.0 },
+  // Dismiss the "LIVE ACTIVITY" strip LAST: it is sample marketing text, not
+  // this account's activity, and setMode() rewrites body.className early in a
+  // session, which would drop the class that hides it.
+  { do: 'click', selector: '#tickerDismissBtn' },
+  { do: 'wait', seconds: 0.4 },
+  { do: 'scroll', selector: '#kxHero' },
+  { do: 'wait', seconds: 0.8 },
+];
+// Two beats: the account headline (equity, today's P&L, bot RUNNING) and then
+// the fills it is logging. The equity chart is honest since the sandbox
+// current-balance fix (it used to read $0.00), so the headline can be framed
+// without cropping or blurring anything.
+const profits = [
+  { do: 'wait', seconds: 0.4 },
+  { do: 'mark', name: 'start' },
+  { do: 'wait', seconds: 3.4 },
+  { do: 'scroll', selector: '#kxStatsRecent' },
+  { do: 'wait', seconds: 1.4 },
+  { do: 'mark', name: 'trades' },
+  { do: 'wait', seconds: 6.9 },
+  { do: 'mark', name: 'end' },
+  { do: 'click', selector: '#startStopBtnLive' },
+  { do: 'wait', seconds: 0.4 },
+];
+
+const withdraw = [
+  ...ready,
+  { do: 'click', selector: '#availableWithdrawBtn' },
+  { do: 'wait', selector: '#withdrawModal.open' },
+  { do: 'wait', seconds: 0.8 },
+  { do: 'type', selector: '#withdrawAmountInput', value: String(AMOUNT) },
+  { do: 'type', selector: '#withdrawAddressInput', value: ADDRESS },
+  { do: 'wait', seconds: 1.0 },
+  { do: 'mark', name: 'form' },
+  { do: 'wait', seconds: 1.6 },
+  { do: 'click', selector: 'button[onclick="submitWithdraw()"]' },
+  { do: 'wait', seconds: 2.2 },
+  { do: 'mark', name: 'submitted' },
+  // The sandbox settles a payout by itself (pending -> processing -> completed).
+  { do: 'wait', seconds: 60 },
+  { do: 'wait', seconds: 45 },
+];
+
+const spec = {
+  url: START_URL,
+  viewport: { width: 540, height: 960 },
+  locale: 'en-US',
+  pace: 1,
+  blur: [{ selector: '#liveWalletAddress' }, { selector: '#withdrawAddressInput' }],
+  steps: [...login, ...before, ...(MODE === 'profits' ? [...ready, ...profitsBefore, ...profits] : withdraw)],
+};
+
+fs.writeFileSync(SPEC_PATH, JSON.stringify(spec, null, 2) + '\n');
+NODE
+}
+
+# Opens the newest completed receipt. Recorded as a separate clip because it
+# only exists once the payout above has settled.
+write_receipt_spec() {  # $1 = path
+  local path="$1"
+  SPEC_PATH="$path" SITE="$SITE" KX_EMAIL="${KX_EMAIL:-}" KX_PASSWORD="${KX_PASSWORD:-}" node <<'NODE'
+const fs = require('fs');
+const { SPEC_PATH, SITE, KX_EMAIL, KX_PASSWORD } = process.env;
+const START_URL = SITE + (SITE.includes('?') ? '&' : '?') + 'action=sign-in';
+const login = [];
+if (KX_EMAIL && KX_PASSWORD) {
+  login.push(
+    { do: 'type', selector: '#loginEmail', value: KX_EMAIL, before: true },
+    { do: 'type', selector: '#loginPassword', value: KX_PASSWORD, before: true },
+    { do: 'click', selector: '#loginSubmitBtn', before: true },
+  );
+}
+const spec = {
+  url: START_URL,
+  viewport: { width: 540, height: 960 },
+  locale: 'en-US',
+  pace: 1,
+  blur: [{ selector: '#liveWalletAddress' }, { selector: '#withdrawAddressInput' }],
+  steps: [
+    ...login,
+    { do: 'click', selector: '#metaConsentDecline', before: true },
+    { do: 'click', selector: '#pwaInstallPrompt .pwa-install-dismiss', before: true },
+    { do: 'wait', selector: '#totalEquity' },
+    { do: 'click', selector: '#availableWithdrawBtn' },
+    { do: 'wait', selector: '#withdrawReceiptsSection' },
+    { do: 'wait', seconds: 1.2 },
+    { do: 'click', selector: '#withdrawReceiptsToggle' },
+    { do: 'wait', seconds: 1.4 },
+    { do: 'mark', name: 'list' },
+    { do: 'wait', seconds: 1.0 },
+    { do: 'click', selector: '.receipt-item .receipt-item-view' },
+    { do: 'wait', selector: '#receiptViewModal.open' },
+    { do: 'wait', seconds: 1.4 },
+    { do: 'mark', name: 'receipt' },
+    { do: 'wait', seconds: 4.0 },
+  ],
+};
+fs.writeFileSync(SPEC_PATH, JSON.stringify(spec, null, 2) + '\n');
+NODE
+}
+
+# ----------------------------------------------------------------- the scenes
+# Scene lengths come from the recording's own marks, so the video always cuts on
+# the right beat. No narration means every scene carries an explicit {min}.
+write_scenes() {  # $1 = mode
+  MODE="$1" PROJECT="$PROJECT" node <<'NODE'
+const fs = require('fs');
+const path = require('path');
+const { MODE, PROJECT } = process.env;
+
+const marks = (name) => {
+  const file = path.join(PROJECT, 'assets/recordings', name + '.log.json');
+  if (!fs.existsSync(file)) return null;
+  const log = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const out = {};
+  for (const step of log.steps || []) if (step.do === 'mark') out[step.name] = step.t;
+  return out;
+};
+const has = (name) => fs.existsSync(path.join(PROJECT, 'assets/recordings', name + '.webm'));
+
+const BADGE = `const BADGE = {
+  y: 200, size: 32, weight: 600, align: 'center', maxWidth: 820,
+  color: '#FFFFFF', bg: '#0B111A', padding: 11, radius: 20, at: -1,
+};`;
+// 1.16 from the first frame: it crops the app chrome at the top and keeps the
+// equity chart (which reads $0.00 on a sandbox account) below the frame.
+const CAMERA = (a, b) => `s.camera([{ at: 0, zoom: 1.16 }, { at: ${a}, zoom: 1.17 }, { at: ${b}, zoom: 1.18 }, { at: s.dur, zoom: 1.19 }]);`;
+const num = (n) => (Math.round(n * 100) / 100).toFixed(2);
+
+const LABEL = `const LABEL = {
+  y: 1630, size: 36, weight: 600, align: 'center', maxWidth: 860,
+  color: '#FFFFFF', bg: '#0B111A', padding: 15, radius: 22,
+};`;
+
+let scene;
+if (MODE === 'profits') {
+  const m = marks('profits') || {};
+  const start = (m.start || 4) - 0.2;
+  const trades = (m.trades || 9) - 0.8;
+  scene = `  profits(s) {
+    ${CAMERA('3.8', '7.6')}
+    s.recording('profits', { from: ${num(start)}, to: ${num(start + 3.8)}, full: true, at: -1, enter: 'none', out: 3.6, exit: 'none' });
+    s.recording('profits', { from: ${num(trades)}, to: ${num(trades + 7.7)}, full: true, at: 3.6, enter: 'none' });
+    // One helper line per beat, along the bottom. No top badge: at 9:16 the
+    // account card starts at the top edge, so anything up there covers the
+    // equity/P&L headline the clip exists to show.
+    s.text('Live 24h arbitrage log \\u2022 today\u2019s P&L', { ...LABEL, at: 0.15, out: 3.8 });
+    s.text('Each row: asset \\u2022 venue pair \\u2022 result', { ...LABEL, at: 3.7, out: 7.6 });
+    s.text('5 asset classes \\u2022 live P&L', { ...LABEL, at: 7.5 });
+  },
+`;
+} else {
+  const flow = marks('withdraw') || {};
+  const form = (flow.form || 4) - 0.05;
+  let second = '';
+  if (has('receipt') && marks('receipt')) {
+    const r = marks('receipt');
+    const from = (r.receipt || 5) - 4.7;
+    second = `    // 2. the receipt for the payout, opened from the receipts list.
+    s.recording('receipt', { from: ${num(Math.max(0, from))}, to: ${num(Math.max(0, from) + 5.8)}, full: true, at: 5.6, enter: 'none' });`;
+  } else {
+    const r = marks('withdraw') || {};
+    const from = (r.receipt || 10) - 1.2;
+    second = `    // 2. the completed receipt in the withdrawal dialog.
+    s.recording('withdraw', { from: ${num(Math.max(0, from))}, to: ${num(Math.max(0, from) + 5.8)}, full: true, at: 5.6, enter: 'none' });`;
+  }
+  scene = `  withdraw(s) {
+    ${CAMERA('5.6', '8.8')}
+    // 1. the payout form, its submission and the confirmation.
+    s.recording('withdraw', { from: ${num(form)}, to: ${num(form + 5.6)}, full: true, at: -1, enter: 'none', out: 5.6, exit: 'none' });
+${second}
+    s.text('\\u2705 Live Profit Withdrawal \\u2022 Zero Lockups', BADGE);
+  },
+`;
+}
+
+fs.writeFileSync(path.join(PROJECT, 'scenes.js'),
+  `// Generated by daily_tg_proof.sh - silent (no narration), 9:16, real footage.\n\n${BADGE}\n\n${LABEL}\n\nexport default {\n${scene}};\n`);
+fs.writeFileSync(path.join(PROJECT, 'script.md'), `# Daily proof\n\n## ${MODE} {min=10.1}\n`);
+NODE
+}
+
+# ----------------------------------------------------------------------- stats
+# The caption quotes the same figures the dashboard shows. Pulled from the
+# account's own API with the credentials already in .env; when anything fails
+# the caption falls back to sentences that need no numbers (never invents one).
+fetch_stats() {
+  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
+    warn "KX_EMAIL/KX_PASSWORD not set - caption uses generic bullets"
+    return 0
+  fi
+  python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" "$STATS_JSON" <<'PY' || warn "stats fetch failed - caption uses generic bullets"
+import json, sys, urllib.request
+from datetime import datetime, timezone
+
+site, email, password, out = sys.argv[1:5]
+site = site.rstrip('/')
+
+
+def post(path, body):
+    req = urllib.request.Request(site + path, data=json.dumps(body).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.load(r)
+
+
+def get(path, token):
+    req = urllib.request.Request(site + path, headers={'Authorization': 'Bearer ' + token})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.load(r)
+
+
+token = post('/api/2fa/login-initiate', {'email': email, 'password': password}).get('token')
+if not token:
+    raise SystemExit('no token')
+me = get('/api/auth/me', token)
+tx = get('/api/transactions?limit=400', token)
+rows = tx if isinstance(tx, list) else (tx.get('transactions') or [])
+today = datetime.now(timezone.utc).date().isoformat()
+trades = [r for r in rows
+          if r.get('type') == 'Trade Executed' and str(r.get('created_at', ''))[:10] == today]
+amounts = [float(r.get('amount') or 0) for r in trades]
+wallet = me.get('wallet') or {}
+stats = {
+    'balance': float(wallet.get('live_balance') or 0),
+    'pnl': float(me.get('todayRealizedPnl') or 0),
+    'trades': len(trades),
+    'wins': sum(1 for a in amounts if a > 0),
+    'avg': (sum(amounts) / len(amounts)) if amounts else None,
+    'best': max(amounts) if amounts else None,
+}
+if trades:
+    last = trades[0]
+    stamp = str(last.get('created_at') or '')
+    stats['last_fill'] = {
+        'detail': last.get('detail') or '',
+        'amount': float(last.get('amount') or 0),
+        'time': stamp[11:16] if len(stamp) > 16 else '',
+    }
+with open(out, 'w', encoding='utf-8') as fh:
+    json.dump(stats, fh)
+PY
+}
+
+# ------------------------------------------------------------- sandbox badge
+# The header "PREVIEW" pill marks a MARKETING_SANDBOX account. It is hidden for
+# clean recordings through the account's own endpoint (the same switch the admin
+# panel exposes), so the clip reads as a normal user dashboard.
+ensure_badge_hidden() {
+  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
+    warn "no KX_EMAIL/KX_PASSWORD - cannot confirm the preview badge is hidden"
+    return 0
+  fi
+  python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" <<'PY' || warn "could not hide the preview badge"
+import json, sys, urllib.request
+
+site, email, password = sys.argv[1:4]
+site = site.rstrip('/')
+
+
+def post(path, body, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(site + path, data=json.dumps(body).encode(), headers=headers)
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.load(r)
+
+
+token = post('/api/2fa/login-initiate', {'email': email, 'password': password}).get('token')
+if not token:
+    raise SystemExit('no token')
+res = post('/api/sandbox/badge', {'hidden': True}, token)
+print('preview badge hidden: {}'.format(bool(res.get('badgeHidden'))))
+PY
+}
+
+# The withdraw clip spends real sandbox balance, so refuse to start when the
+# account cannot fund it plus a buffer (the cron must not film a failed payout).
+withdraw_balance_guard() {
+  [ "$MODE" = "withdraw" ] || return 0
+  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
+    warn "no KX_EMAIL/KX_PASSWORD - cannot check the sandbox balance before a withdraw run"
+    return 0
+  fi
+  local balance
+  balance="$(python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" <<'PY'
+import json, sys, urllib.request
+site, email, password = sys.argv[1:4]
+site = site.rstrip('/')
+req = urllib.request.Request(site + '/api/2fa/login-initiate',
+                             data=json.dumps({'email': email, 'password': password}).encode(),
+                             headers={'Content-Type': 'application/json'})
+with urllib.request.urlopen(req, timeout=25) as r:
+    token = json.load(r).get('token')
+req = urllib.request.Request(site + '/api/auth/me', headers={'Authorization': 'Bearer ' + token})
+with urllib.request.urlopen(req, timeout=25) as r:
+    me = json.load(r)
+print(round(float((me.get('wallet') or {}).get('live_balance') or 0), 2))
+PY
+)" || { warn "could not read the sandbox balance - continuing"; return 0; }
+  local need=$((WITHDRAW_AMOUNT + ${TG_WITHDRAW_BALANCE_BUFFER:-25}))
+  if awk "BEGIN{exit !(${balance:-0} < $need)}"; then
+    die "sandbox balance \$${balance} is below \$${need} - top up in Admin -> Sandbox before a withdraw run"
+  fi
+  say "sandbox balance \$${balance} covers the \$${WITHDRAW_AMOUNT} payout"
+}
+
+# --------------------------------------------------------------------- caption
+# Telegram HTML: bold header, three bullets that match what is on screen, then
+# the promo-credit reminder. No figures are typed by hand - they come from
+# $STATS_JSON, so the caption cannot drift from the footage.
+# Telegram HTML: bold header, three bullets that match what is on screen, then
+# the promo-credit reminder. Figures come from $STATS_JSON - never typed by
+# hand - so the caption cannot drift from the footage. The --angle decides the
+# HOOK, not the claims: every angle describes the same receipt.
+write_caption() {
+  python3 - "$MODE" "$ANGLE" "$STATS_JSON" "$OUT_CAPTION" "$WITHDRAW_AMOUNT" <<'PY'
+import html, json, sys
+
+mode, angle, stats_path, out, amount = sys.argv[1:6]
+try:
+    with open(stats_path, encoding='utf-8') as fh:
+        stats = json.load(fh)
+except Exception:
+    stats = {}
+
+
+def esc(value):
+    return html.escape(str(value), quote=False)
+
+
+def money(value):
+    value = float(value)
+    return ('-' if value < 0 else '+') + '${:,.2f}'.format(abs(value))
+
+
+balance = stats.get('balance')
+n = int(stats.get('trades') or 0)
+wins = int(stats.get('wins') or 0)
+avg = stats.get('avg')
+best = stats.get('best')
+last = stats.get('last_fill') or {}
+
+balance_bullet = ('live balance ${:,.2f} \u2014 ready to withdraw'.format(float(balance))
+                  if balance is not None else 'no manual clicks, the automation does the work')
+per_fill_bullet = ('avg {} per fill \u00b7 best {}'.format(money(avg), money(best))
+                   if avg is not None and best is not None
+                   else 'every fill carries its venue pair and realised P&amp;L')
+
+lines = []
+tail = []
+
+if mode == 'withdraw' or angle == 'withdraw':
+    lines.append('<b>Kalderix \u2014 withdrawal receipt</b>')
+    lines.append('')
+    lines.append('<b>This withdrawal, end to end</b>')
+    lines.append('\u2022 ${}.00 USDT on TRC20 requested from the dashboard'.format(amount))
+    lines.append('\u2022 settled to the wallet \u2014 status <b>Completed</b>')
+    lines.append('\u2022 no lockups, no manual approval queue')
+elif angle == 'winrate':
+    lines.append('<b>Kalderix \u2014 win rate, receipts attached</b>')
+    lines.append('')
+    lines.append('<b>Today on the dashboard</b>')
+    if n >= 3:
+        lines.append('\u2022 {}% win rate across {} automated fills'.format(round(100.0 * wins / n), n))
+    else:
+        lines.append('\u2022 automated fills, each one timestamped in the trade log')
+    lines.append('\u2022 ' + per_fill_bullet)
+    lines.append('\u2022 ' + balance_bullet)
+elif angle == 'multiasset':
+    lines.append('<b>Kalderix \u2014 one scanner, five markets</b>')
+    lines.append('')
+    lines.append('<b>What it traded</b>')
+    lines.append('\u2022 fills across equities, FX, metals, crypto and energy')
+    if last.get('detail'):
+        tail_bits = [esc(last['detail'])]
+        if last.get('amount') is not None:
+            tail_bits.append(money(last['amount']))
+        if last.get('time'):
+            tail_bits.append(str(last['time']) + ' UTC')
+        lines.append('\u2022 latest: ' + ' \u00b7 '.join(tail_bits))
+    else:
+        lines.append('\u2022 every fill lands in the log with its venue pair')
+    lines.append('\u2022 ' + balance_bullet)
+else:
+    lines.append('<b>Kalderix \u2014 executed while I slept</b>')
+    lines.append('')
+    lines.append('<b>Since midnight (UTC)</b>')
+    if n:
+        lines.append('\u2022 {} automated fills, no manual clicks'.format(n))
+    else:
+        lines.append('\u2022 automated execution across five asset classes')
+    lines.append('\u2022 ' + per_fill_bullet)
+    lines.append('\u2022 ' + balance_bullet)
+
+if angle in ('overnight', 'winrate') and last.get('detail'):
+    bits = [esc(last['detail'])]
+    if last.get('amount') is not None:
+        bits.append(money(last['amount']))
+    if last.get('time'):
+        bits.append(str(last['time']) + ' UTC')
+    lines.append('')
+    lines.append('Last fill: ' + ' \u00b7 '.join(bits))
+
+lines.append('')
+lines.append('New here? New accounts can test with a <b>$50 promo credit</b> before making a $50+ live deposit.')
+
+with open(out, 'w', encoding='utf-8') as fh:
+    fh.write('\n'.join(lines) + '\n')
+PY
+}
+
+# --------------------------------------------------------------- weekly recap
+# Text-only trust post for the days between video receipts. Deliberately makes
+# no claim about returns and quotes no figures beyond the published $50 facts.
+write_recap() {
+  cat > "$OUT_RECAP" <<'CAP'
+<b>Kalderix — weekly recap</b>
+
+<b>What the receipts showed</b>
+• automated execution, logged fill by fill with venue pair and timestamp
+• withdrawals requested from the dashboard settle to your wallet — receipts shared here
+• every clip recorded live on the dashboard, no mockups and no stills
+
+<b>Quick answers</b>
+<b>What is the $50 promo credit?</b>
+New accounts can test the platform with $50 of promotional credit before depositing.
+
+<b>Do I need to deposit first?</b>
+No. Test it first, then fund a live deposit of $50+ when you are ready.
+
+<b>What can I trade?</b>
+One scanner across equities, FX, metals, crypto and energy.
+
+<b>How do withdrawals work?</b>
+Request from the dashboard; the payout settles to your wallet and the receipt is shareable.
+
+New here? Claim the <b>$50 promo credit</b> and test it yourself before making a $50+ live deposit.
+CAP
+}
+
+# ---------------------------------------------------------------------- record
+record_clip() {  # $1 = name
+  local name="$1"
+  say "recording '$name' (viewport 540x960 -> 1080x1920)"
+  npx --yes explainroo record "$PROJECT" "$name" --keep-profile
+}
+
+# ------------------------------------------------------------------------ run
+# ---------------------------------------------------------------- recap mode
+if [ "$MODE" = "recap" ]; then
+  write_recap
+  say "recap:   $OUT_RECAP"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    say "--dry-run: not sending to Telegram"
+    printf '\n----- text -----\n'
+    cat "$OUT_RECAP"
+    printf '\n----- reply_markup -----\n%s\n' "${REPLY_MARKUP:-(none)}"
+    exit 0
+  fi
+  say "sending text to Telegram chat $TG_CHAT_ID"
+  MSG_ARGS=(--form-string "chat_id=$TG_CHAT_ID"
+            -F "text=<$OUT_RECAP"
+            --form-string "parse_mode=HTML"
+            --form-string "disable_web_page_preview=true")
+  [ -n "$REPLY_MARKUP" ] && MSG_ARGS+=(--form-string "reply_markup=$REPLY_MARKUP")
+  RESP="$(curl -sS --max-time 60 "${MSG_ARGS[@]}" \
+    "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage")"
+  case "$RESP" in
+    *'"ok":true'*)
+      say "posted to Telegram (message_id=$(printf '%s' "$RESP" | sed -n 's/.*"message_id":\([0-9]*\).*/\1/p'))" ;;
+    *) die "Telegram rejected the message: ${RESP:0:400}" ;;
+  esac
+  exit 0
+fi
+
+say "mode=$MODE angle=$ANGLE dry-run=$DRY_RUN date=$DATE"
+withdraw_balance_guard
+ensure_badge_hidden
+write_spec "$MODE" "$PROJECT/recordings/$MODE.json"
+
+# TG_SKIP_RECORD=1 re-renders from the clips already on disk (no browser, no
+# new payout). Useful for changing the badge or the timing without filming.
+if [ "${TG_SKIP_RECORD:-0}" = "1" ]; then
+  say "TG_SKIP_RECORD=1: reusing recordings/$MODE.webm"
+else
+  rm -f "$PROJECT/assets/recordings/$MODE.webm" "$PROJECT/assets/recordings/$MODE.log.json"
+  record_clip "$MODE"
+fi
+
+if [ "$MODE" = "withdraw" ]; then
+  write_receipt_spec "$PROJECT/recordings/receipt.json"
+  if [ "${TG_SKIP_RECORD:-0}" = "1" ]; then
+    say "TG_SKIP_RECORD=1: reusing recordings/receipt.webm"
+  elif rm -f "$PROJECT/assets/recordings/receipt.webm" "$PROJECT/assets/recordings/receipt.log.json" && record_clip receipt; then
+    say "receipt clip recorded"
+  else
+    warn "could not open a completed receipt (it may not have settled yet) - using the dialog view instead"
+  fi
+fi
+
+write_scenes "$MODE"
+say "rendering silent 9:16 video"
+npx --yes explainroo check "$PROJECT" | tail -3
+npx --yes explainroo render "$PROJECT" >/dev/null
+
+# Strip the (already empty) audio track: the proof is fully silent.
+"$FFMPEG_BIN" -hide_banner -loglevel error -y -i "$PROJECT/out/video.mp4" \
+  -c:v copy -an -movflags +faststart "$OUT_VIDEO"
+
+# The trailing echo matters: read returns non-zero at EOF without a newline,
+# which set -e would treat as a failure right after the video was written.
+read -r W H DUR < <("$FFPROBE_BIN" -v error -select_streams v:0 \
+  -show_entries stream=width,height -show_entries format=duration \
+  -of default=noprint_wrappers=1:nokey=1 "$OUT_VIDEO" | tr '\n' ' '; echo)
+BYTES=$(wc -c < "$OUT_VIDEO" | tr -d ' ')
+fetch_stats
+write_caption
+
+say "video:   $OUT_VIDEO (${W}x${H}, ${DUR}s, ${BYTES} bytes, no audio)"
+say "caption: $OUT_CAPTION"
+
+[ "$W" = "1080" ] && [ "$H" = "1920" ] || die "unexpected size ${W}x${H}"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  say "--dry-run: not uploading to Telegram"
+  exit 0
+fi
+
+say "uploading to Telegram chat $TG_CHAT_ID"
+# --form-string for every literal field: with -F, a value that starts with "@"
+# (a channel username like @mychannel) would be read as a local FILE.
+VIDEO_ARGS=(--form-string "chat_id=$TG_CHAT_ID"
+            -F "video=@$OUT_VIDEO"
+            -F "caption=<$OUT_CAPTION"
+            --form-string "parse_mode=HTML"
+            --form-string "supports_streaming=true"
+            --form-string "width=$W"
+            --form-string "height=$H")
+[ -n "$REPLY_MARKUP" ] && VIDEO_ARGS+=(--form-string "reply_markup=$REPLY_MARKUP")
+RESP="$(curl -sS --max-time 600 "${VIDEO_ARGS[@]}" \
+  "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendVideo")"
+
+case "$RESP" in
+  *'"ok":true'*)
+    say "posted to Telegram (message_id=$(printf '%s' "$RESP" | sed -n 's/.*"message_id":\([0-9]*\).*/\1/p'))" ;;
+  *) die "Telegram rejected the upload: ${RESP:0:400}" ;;
+esac

@@ -1,0 +1,29 @@
+# Kalderix - daily Telegram proof posts.
+#
+# Times are Africa/Lagos (WAT, UTC+1, no DST), so TZ below decides what "09:00"
+# means. Install with:
+#
+#     crontab /path/to/arbitrix-app/daily_tg_proof.crontab
+#
+# ...and edit the two placeholders first:
+#   * the project path (default /opt/arbitrix-app)
+#   * nothing else - credentials, SIGNUP_URL and the rest live in .env
+#
+# Wednesday spends real sandbox balance ($100 payout). Keep the account above
+# $125 before that run (the script refuses to start below amount + 25 and says
+# so in tg-proof.log).
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+TZ=Africa/Lagos
+
+# Mon 09:00 - overnight execution
+0 9 * * 1 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle overnight >> tg-proof.log 2>&1
+
+# Wed 09:00 - withdrawal receipt
+0 9 * * 3 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode withdraw --angle withdraw >> tg-proof.log 2>&1
+
+# Fri 19:30 - win rate
+30 19 * * 5 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle winrate >> tg-proof.log 2>&1
+
+# Sun 11:00 - one scanner, five markets
+0 11 * * 0 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle multiasset >> tg-proof.log 2>&1

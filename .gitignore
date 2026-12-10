@@ -12,3 +12,12 @@ node_modules/
 sandbox-session*.json
 storage-state*.json
 *.storage-state.json
+
+# daily_tg_proof.sh outputs and its generated explainroo project (the recording
+# specs can carry the app login, so the whole project dir stays local).
+tg-proof-*.mp4
+tg-caption-*.txt
+tg-recap-*.txt
+videos/tg-proof/
+tg-proof.log
+.tg-stats-*.json
