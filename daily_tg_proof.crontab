@@ -1,29 +1,31 @@
-# Kalderix - daily Telegram proof posts.
+# Kalderix - daily Telegram proof posts (generic cron host).
 #
-# Times are Africa/Lagos (WAT, UTC+1, no DST), so TZ below decides what "09:00"
-# means. Install with:
+# Mirrors render.yaml, which is the preferred deployment (a Render Cron Job gets a
+# fresh container per run and needs nothing installed). Use this file only on a
+# host that already has node, ffmpeg and Chromium.
 #
-#     crontab /path/to/arbitrix-app/daily_tg_proof.crontab
+# Times are UTC - Render and most cron daemons run in UTC, and WAT is UTC+1:
+#   08:00 UTC = 09:00 WAT   18:30 UTC = 19:30 WAT   10:00 UTC = 11:00 WAT
 #
-# ...and edit the two placeholders first:
-#   * the project path (default /opt/arbitrix-app)
-#   * nothing else - credentials, SIGNUP_URL and the rest live in .env
+# Install:  crontab /path/to/arbitrix-app/daily_tg_proof.crontab
+# Edit the project path below first. Everything else (credentials, SIGNUP_URL,
+# top-up knobs) lives in .env.
 #
-# Wednesday spends real sandbox balance ($100 payout). Keep the account above
-# $125 before that run (the script refuses to start below amount + 25 and says
-# so in tg-proof.log).
+# Wednesday spends simulated balance: the run tops the sandbox account up to
+# $500 off-camera when it is below $150, so no manual top-up is needed. Keep
+# TG_SANDBOX_TOPUP_TO at or above TG_WITHDRAW_AMOUNT + 25.
 SHELL=/bin/bash
 PATH=/usr/local/bin:/usr/bin:/bin
-TZ=Africa/Lagos
+TZ=UTC
 
-# Mon 09:00 - overnight execution
-0 9 * * 1 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle overnight >> tg-proof.log 2>&1
+# Mon 08:00 UTC / 09:00 WAT - overnight execution
+0 8 * * 1 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle overnight >> tg-proof.log 2>&1
 
-# Wed 09:00 - withdrawal receipt
-0 9 * * 3 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode withdraw --angle withdraw >> tg-proof.log 2>&1
+# Wed 08:00 UTC / 09:00 WAT - withdrawal receipt
+0 8 * * 3 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode withdraw --angle withdraw >> tg-proof.log 2>&1
 
-# Fri 19:30 - win rate
-30 19 * * 5 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle winrate >> tg-proof.log 2>&1
+# Fri 18:30 UTC / 19:30 WAT - win rate
+30 18 * * 5 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle winrate >> tg-proof.log 2>&1
 
-# Sun 11:00 - one scanner, five markets
-0 11 * * 0 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle multiasset >> tg-proof.log 2>&1
+# Sun 10:00 UTC / 11:00 WAT - one scanner, five markets
+0 10 * * 0 cd /opt/arbitrix-app && ./daily_tg_proof.sh --mode profits --angle multiasset >> tg-proof.log 2>&1

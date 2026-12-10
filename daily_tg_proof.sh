@@ -25,17 +25,21 @@
 #
 # Environment (.env in the repo root, see .env.example):
 #   TG_BOT_TOKEN, TG_CHAT_ID          required to publish (not needed by --dry-run)
-#   KX_EMAIL, KX_PASSWORD             optional; lets a fresh browser profile sign
-#                                     in by itself. The recorder keeps its profile
-#                                     (--keep-profile) so later runs skip the login.
+#   SANDBOX_EMAIL, SANDBOX_PASSWORD   the sandbox account the clips are recorded
+#                                     from. Every run signs in programmatically
+#                                     with these, so a fresh container (Render
+#                                     Cron) needs no cached browser profile.
+#                                     (KX_EMAIL / KX_PASSWORD still work.)
 #   SIGNUP_URL                        the button's destination; defaults to the
 #                                     referral link below
+#   TG_SANDBOX_TOPUP_TO               balance a withdraw run tops up to ($500)
+#   TG_WITHDRAW_BALANCE_MIN           top up below this balance ($150)
 #   TG_WITHDRAW_AMOUNT                optional; amount sent in withdraw mode ($100)
 #   TG_PROJECT                        optional; explainroo project dir override
 #
-# The first run on a new machine signs in with KX_EMAIL/KX_PASSWORD. The sign-in
-# steps are recorded as "before" steps, which explainroo skips when the page is
-# already signed in - so the video never shows a login screen.
+# Every run signs in with SANDBOX_EMAIL/SANDBOX_PASSWORD as "before" steps, which
+# explainroo runs before recording starts - so the video never shows a login
+# screen and no browser profile has to survive between runs.
 
 set -euo pipefail
 
@@ -117,6 +121,16 @@ fi
 WITHDRAW_AMOUNT="${TG_WITHDRAW_AMOUNT:-100}"
 WITHDRAW_ADDRESS="${TG_WITHDRAW_ADDRESS:-TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE}"
 
+# Stateless login: the account the clips are recorded from. KX_* are the old
+# names and still work, but a fresh container only ever needs SANDBOX_*.
+SANDBOX_EMAIL="${SANDBOX_EMAIL:-${KX_EMAIL:-}}"
+SANDBOX_PASSWORD="${SANDBOX_PASSWORD:-${KX_PASSWORD:-}}"
+# A withdraw run spends simulated balance; below the floor it tops the account up
+# to the target OFF-CAMERA before recording, so a scheduled run never films a
+# failed payout and never needs an admin token.
+WITHDRAW_BALANCE_MIN="${TG_WITHDRAW_BALANCE_MIN:-150}"
+WITHDRAW_TOPUP_TO="${TG_SANDBOX_TOPUP_TO:-500}"
+
 # The CTA on every post: without it a post has no click-through, so an unusable
 # value is loud instead of silent.
 SIGNUP_URL="${SIGNUP_URL:-https://kalderix.co/signup?ref=KDX-9EAR8Y}"
@@ -164,21 +178,21 @@ JSON
 write_spec() {  # $1 = mode, $2 = path
   local mode="$1" path="$2"
   MODE="$mode" SPEC_PATH="$path" SITE="$SITE" \
-  KX_EMAIL="${KX_EMAIL:-}" KX_PASSWORD="${KX_PASSWORD:-}" \
+  SANDBOX_EMAIL="${SANDBOX_EMAIL:-}" SANDBOX_PASSWORD="${SANDBOX_PASSWORD:-}" \
   AMOUNT="$WITHDRAW_AMOUNT" ADDRESS="$WITHDRAW_ADDRESS" \
   node <<'NODE'
 const fs = require('fs');
-const { MODE, SPEC_PATH, SITE, KX_EMAIL, KX_PASSWORD, AMOUNT, ADDRESS } = process.env;
+const { MODE, SPEC_PATH, SITE, SANDBOX_EMAIL, SANDBOX_PASSWORD, AMOUNT, ADDRESS } = process.env;
 // ?action=sign-in opens the auth screen when the stored session is gone; with a
 // valid session the app routes straight to the dashboard and the login steps are
 // skipped as before.
 const START_URL = SITE + (SITE.includes('?') ? '&' : '?') + 'action=sign-in';
 
 const login = [];
-if (KX_EMAIL && KX_PASSWORD) {
+if (SANDBOX_EMAIL && SANDBOX_PASSWORD) {
   login.push(
-    { do: 'type', selector: '#loginEmail', value: KX_EMAIL, before: true },
-    { do: 'type', selector: '#loginPassword', value: KX_PASSWORD, before: true },
+    { do: 'type', selector: '#loginEmail', value: SANDBOX_EMAIL, before: true },
+    { do: 'type', selector: '#loginPassword', value: SANDBOX_PASSWORD, before: true },
     { do: 'click', selector: '#loginSubmitBtn', before: true },
   );
 }
@@ -262,15 +276,15 @@ NODE
 # only exists once the payout above has settled.
 write_receipt_spec() {  # $1 = path
   local path="$1"
-  SPEC_PATH="$path" SITE="$SITE" KX_EMAIL="${KX_EMAIL:-}" KX_PASSWORD="${KX_PASSWORD:-}" node <<'NODE'
+  SPEC_PATH="$path" SITE="$SITE" SANDBOX_EMAIL="${SANDBOX_EMAIL:-}" SANDBOX_PASSWORD="${SANDBOX_PASSWORD:-}" node <<'NODE'
 const fs = require('fs');
-const { SPEC_PATH, SITE, KX_EMAIL, KX_PASSWORD } = process.env;
+const { SPEC_PATH, SITE, SANDBOX_EMAIL, SANDBOX_PASSWORD } = process.env;
 const START_URL = SITE + (SITE.includes('?') ? '&' : '?') + 'action=sign-in';
 const login = [];
-if (KX_EMAIL && KX_PASSWORD) {
+if (SANDBOX_EMAIL && SANDBOX_PASSWORD) {
   login.push(
-    { do: 'type', selector: '#loginEmail', value: KX_EMAIL, before: true },
-    { do: 'type', selector: '#loginPassword', value: KX_PASSWORD, before: true },
+    { do: 'type', selector: '#loginEmail', value: SANDBOX_EMAIL, before: true },
+    { do: 'type', selector: '#loginPassword', value: SANDBOX_PASSWORD, before: true },
     { do: 'click', selector: '#loginSubmitBtn', before: true },
   );
 }
@@ -389,11 +403,11 @@ NODE
 # account's own API with the credentials already in .env; when anything fails
 # the caption falls back to sentences that need no numbers (never invents one).
 fetch_stats() {
-  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
-    warn "KX_EMAIL/KX_PASSWORD not set - caption uses generic bullets"
+  if [ -z "${SANDBOX_EMAIL:-}" ] || [ -z "${SANDBOX_PASSWORD:-}" ]; then
+    warn "SANDBOX_EMAIL/SANDBOX_PASSWORD not set - caption uses generic bullets"
     return 0
   fi
-  python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" "$STATS_JSON" <<'PY' || warn "stats fetch failed - caption uses generic bullets"
+  python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" "$STATS_JSON" <<'PY' || warn "stats fetch failed - caption uses generic bullets"
 import json, sys, urllib.request
 from datetime import datetime, timezone
 
@@ -451,11 +465,11 @@ PY
 # clean recordings through the account's own endpoint (the same switch the admin
 # panel exposes), so the clip reads as a normal user dashboard.
 ensure_badge_hidden() {
-  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
-    warn "no KX_EMAIL/KX_PASSWORD - cannot confirm the preview badge is hidden"
+  if [ -z "${SANDBOX_EMAIL:-}" ] || [ -z "${SANDBOX_PASSWORD:-}" ]; then
+    warn "no SANDBOX_EMAIL/SANDBOX_PASSWORD - cannot confirm the preview badge is hidden"
     return 0
   fi
-  python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" <<'PY' || warn "could not hide the preview badge"
+  python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" <<'PY' || warn "could not hide the preview badge"
 import json, sys, urllib.request
 
 site, email, password = sys.argv[1:4]
@@ -479,35 +493,66 @@ print('preview badge hidden: {}'.format(bool(res.get('badgeHidden'))))
 PY
 }
 
-# The withdraw clip spends real sandbox balance, so refuse to start when the
-# account cannot fund it plus a buffer (the cron must not film a failed payout).
-withdraw_balance_guard() {
+# A withdraw run spends simulated balance. Below the floor the account is topped
+# up to the target OFF-CAMERA first (the sandbox self-service endpoint, called
+# with the account's own token), then the balance is re-read and the run refuses
+# to start unless the payout plus a buffer is really available.
+withdraw_ensure_balance() {
   [ "$MODE" = "withdraw" ] || return 0
-  if [ -z "${KX_EMAIL:-}" ] || [ -z "${KX_PASSWORD:-}" ]; then
-    warn "no KX_EMAIL/KX_PASSWORD - cannot check the sandbox balance before a withdraw run"
+  if [ -z "${SANDBOX_EMAIL:-}" ] || [ -z "${SANDBOX_PASSWORD:-}" ]; then
+    warn "no SANDBOX_EMAIL/SANDBOX_PASSWORD - cannot check or top up the sandbox balance"
     return 0
   fi
-  local balance
-  balance="$(python3 - "$SITE" "$KX_EMAIL" "$KX_PASSWORD" <<'PY'
+  local out status
+  set +e
+  out="$(python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" \
+           "$WITHDRAW_AMOUNT" "$WITHDRAW_BALANCE_MIN" "$WITHDRAW_TOPUP_TO" \
+           "${TG_WITHDRAW_BALANCE_BUFFER:-25}" <<'PY'
 import json, sys, urllib.request
-site, email, password = sys.argv[1:4]
+
+site, email, password, amount, floor, topup_to, buffer = sys.argv[1:8]
 site = site.rstrip('/')
-req = urllib.request.Request(site + '/api/2fa/login-initiate',
-                             data=json.dumps({'email': email, 'password': password}).encode(),
-                             headers={'Content-Type': 'application/json'})
-with urllib.request.urlopen(req, timeout=25) as r:
-    token = json.load(r).get('token')
-req = urllib.request.Request(site + '/api/auth/me', headers={'Authorization': 'Bearer ' + token})
-with urllib.request.urlopen(req, timeout=25) as r:
-    me = json.load(r)
-print(round(float((me.get('wallet') or {}).get('live_balance') or 0), 2))
+amount, floor = float(amount), float(floor)
+topup_to, buffer = float(topup_to), float(buffer)
+
+
+def call(path, body=None, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(site + path, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+token = call('/api/2fa/login-initiate', {'email': email, 'password': password}).get('token')
+if not token:
+    raise SystemExit('no token')
+me = call('/api/auth/me', token=token)
+before = float((me.get('wallet') or {}).get('live_balance') or 0)
+after = before
+if before < floor:
+    after = float(call('/api/sandbox/balance', {'amount': topup_to}, token).get('balance') or 0)
+    print('TOPUP {:.2f} {:.2f}'.format(before, after))
+else:
+    print('OK {:.2f} {:.2f}'.format(before, after))
+raise SystemExit(0 if after >= amount + buffer else 3)
 PY
-)" || { warn "could not read the sandbox balance - continuing"; return 0; }
-  local need=$((WITHDRAW_AMOUNT + ${TG_WITHDRAW_BALANCE_BUFFER:-25}))
-  if awk "BEGIN{exit !(${balance:-0} < $need)}"; then
-    die "sandbox balance \$${balance} is below \$${need} - top up in Admin -> Sandbox before a withdraw run"
+)"
+  status=$?
+  set -e
+  if [ "$status" -eq 3 ]; then
+    die "sandbox balance is still below \$$WITHDRAW_AMOUNT + buffer after the top-up"
   fi
-  say "sandbox balance \$${balance} covers the \$${WITHDRAW_AMOUNT} payout"
+  if [ "$status" -ne 0 ]; then
+    warn "could not check the sandbox balance - continuing"
+    return 0
+  fi
+  case "$out" in
+    TOPUP*) say "sandbox balance topped up off-camera: \$$(echo "$out" | cut -d' ' -f2) -> \$$(echo "$out" | cut -d' ' -f3) (target \$$WITHDRAW_TOPUP_TO)" ;;
+    *)      say "sandbox balance \$$(echo "$out" | cut -d' ' -f2) covers the \$$WITHDRAW_AMOUNT payout" ;;
+  esac
 }
 
 # --------------------------------------------------------------------- caption
@@ -648,7 +693,14 @@ CAP
 record_clip() {  # $1 = name
   local name="$1"
   say "recording '$name' (viewport 540x960 -> 1080x1920)"
-  npx --yes explainroo record "$PROJECT" "$name" --keep-profile
+  # Stateless by default: a throwaway browser profile plus the login before-steps
+  # means a fresh container records exactly like a warm one. TG_KEEP_PROFILE=1 is
+  # a local convenience only.
+  if [ "${TG_KEEP_PROFILE:-0}" = "1" ]; then
+    npx --yes explainroo record "$PROJECT" "$name" --keep-profile
+  else
+    npx --yes explainroo record "$PROJECT" "$name"
+  fi
 }
 
 # ------------------------------------------------------------------------ run
@@ -680,7 +732,7 @@ if [ "$MODE" = "recap" ]; then
 fi
 
 say "mode=$MODE angle=$ANGLE dry-run=$DRY_RUN date=$DATE"
-withdraw_balance_guard
+withdraw_ensure_balance
 ensure_badge_hidden
 write_spec "$MODE" "$PROJECT/recordings/$MODE.json"
 
