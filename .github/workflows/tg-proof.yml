@@ -1,0 +1,172 @@
+name: Telegram proof posts
+
+# 4 posts a week, recorded from the marketing-sandbox account and published to
+# the Telegram channel. Runs on a GitHub-hosted runner, so it costs nothing and
+# nothing has to stay warm between runs: every job signs in with
+# SANDBOX_EMAIL/SANDBOX_PASSWORD, records, renders, posts and exits.
+#
+# Schedules are UTC (GitHub Actions only speaks UTC). WAT is UTC+1:
+#   08:00 UTC = 09:00 WAT   18:30 UTC = 19:30 WAT   10:00 UTC = 11:00 WAT
+#
+# Manual runs: Actions -> "Telegram proof posts" -> Run workflow (mode + angle).
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   TG_BOT_TOKEN, TG_CHAT_ID, SANDBOX_EMAIL, SANDBOX_PASSWORD
+# Optional:
+#   SIGNUP_URL  (default https://kalderix.co/signup?ref=KDX-9EAR8Y)
+#   APP_URL     (default https://arbitrix.pro/)
+#
+# Note: GitHub disables a scheduled workflow after 60 days without repository
+# activity, and scheduled runs can start a few minutes late under load.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'    # Mon 09:00 WAT - overnight execution
+    - cron: '0 8 * * 3'    # Wed 09:00 WAT - withdrawal receipt
+    - cron: '30 18 * * 5'  # Fri 19:30 WAT - win rate
+    - cron: '0 10 * * 0'   # Sun 11:00 WAT - one scanner, five markets
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'What to post'
+        type: choice
+        required: true
+        default: profits
+        options:
+          - profits
+          - withdraw
+          - recap
+      angle:
+        description: 'Caption angle (withdraw mode always uses "withdraw")'
+        type: choice
+        required: true
+        default: overnight
+        options:
+          - overnight
+          - winrate
+          - multiasset
+          - withdraw
+      dry_run:
+        description: 'Dry run: record and render, but do not send to Telegram'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never let two runs post at once (a manual trigger during a scheduled run).
+concurrency:
+  group: tg-proof
+  cancel-in-progress: false
+
+env:
+  TZ: Africa/Lagos
+  TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+  TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+  SIGNUP_URL: ${{ secrets.SIGNUP_URL }}
+  SANDBOX_EMAIL: ${{ secrets.SANDBOX_EMAIL }}
+  SANDBOX_PASSWORD: ${{ secrets.SANDBOX_PASSWORD }}
+  KX_SITE: ${{ secrets.APP_URL }}
+  TG_SANDBOX_TOPUP_TO: '500'
+  TG_WITHDRAW_BALANCE_MIN: '150'
+
+jobs:
+  post:
+    name: Record and post
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.49.1-chromium
+
+      - name: Cache the npx package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-npx-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: npm-npx-${{ runner.os }}-
+
+      - name: Install ffmpeg and Chromium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji
+          npx --yes playwright@1.49.1 install --with-deps chromium
+          # The recorder launches `chromium` from PATH when it can find one.
+          if ! command -v chromium >/dev/null 2>&1; then
+            chrome=$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
+            if [ -n "$chrome" ]; then sudo ln -sf "$chrome" /usr/local/bin/chromium; fi
+          fi
+          ffmpeg -version | head -1
+          (chromium --version || google-chrome --version) 2>/dev/null | head -1
+
+      - name: Resolve mode and angle
+        id: run
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_ANGLE: ${{ inputs.angle }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          MODE="$INPUT_MODE"
+          ANGLE="$INPUT_ANGLE"
+          if [ -z "$MODE" ]; then
+            case "$SCHEDULE" in
+              '0 8 * * 1')   MODE=profits;  ANGLE=overnight ;;
+              '0 8 * * 3')   MODE=withdraw; ANGLE=withdraw ;;
+              '30 18 * * 5') MODE=profits;  ANGLE=winrate ;;
+              '0 10 * * 0')  MODE=profits;  ANGLE=multiasset ;;
+              *)             MODE=profits;  ANGLE=overnight ;;
+            esac
+          fi
+          # The script refuses a mismatched pair, so normalise it here.
+          if [ "$MODE" = 'withdraw' ]; then ANGLE=withdraw; fi
+          if [ "$MODE" = 'recap' ] && [ "$ANGLE" = 'withdraw' ]; then ANGLE=overnight; fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "angle=$ANGLE" >> "$GITHUB_OUTPUT"
+          echo "Resolved mode=$MODE angle=$ANGLE (schedule='$SCHEDULE')"
+
+      - name: Check the required secrets exist
+        run: |
+          missing=''
+          for name in TG_BOT_TOKEN TG_CHAT_ID SANDBOX_EMAIL SANDBOX_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing - add them in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "All required secrets are set."
+
+      - name: Record, render and post
+        run: |
+          chmod +x ./daily_tg_proof.sh
+          ARGS="--mode ${{ steps.run.outputs.mode }} --angle ${{ steps.run.outputs.angle }}"
+          if [ "${{ inputs.dry_run }}" = 'true' ]; then ARGS="$ARGS --dry-run"; fi
+          echo "Running: ./daily_tg_proof.sh $ARGS"
+          ./daily_tg_proof.sh $ARGS
+
+      - name: Show the caption
+        if: always()
+        run: cat tg-caption-*.txt 2>/dev/null || true
+
+      - name: Upload the clip and caption
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg-proof-${{ github.run_number }}
+          path: |
+            tg-proof-*.mp4
+            tg-caption-*.txt
+            tg-recap-*.txt
+          if-no-files-found: ignore
+          retention-days: 7
