@@ -456,3 +456,15 @@ test('22. a failed read retries a bounded number of times and a success resets i
   assert.strictEqual(app.equityServer.current, 55);
   assert.strictEqual(timers.length, 0, 'a good read schedules no retry');
 });
+
+test('sandbox equity reads the wallet balance the sandbox service actually returns', () => {
+  // Regression: the handler read `wallet.balance`, which getSandboxWallet never
+  // sets (it returns the production-shaped row), so `current` was always 0 and
+  // every sandbox chart reported CHANGE -100%.
+  const server = readLf(path.join(__dirname, '..', 'server.js'));
+  const start = server.indexOf('async function handleSandboxEquityPerformance');
+  assert.ok(start > -1, 'sandbox equity handler is missing');
+  const body = server.slice(start, server.indexOf('\n}', start));
+  assert.match(body, /wallet\.live_balance/,
+    'the sandbox equity handler must read live_balance (getSandboxWallet has no .balance)');
+});

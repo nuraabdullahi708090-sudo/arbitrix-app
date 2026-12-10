@@ -2496,7 +2496,10 @@ async function withSandboxWithdrawalCompletion(userId, rows) {
 async function handleSandboxEquityPerformance(req, res) {
   const period = resolveEquityPeriod(req.query.period);
   const wallet = await getSandboxWallet(req.user.id);
-  const current = Number(wallet && wallet.balance) || 0;
+  // getSandboxWallet returns the production-shaped row (live_balance); reading
+  // `balance` here yielded undefined, so `current` was always 0 and the chart
+  // reported CHANGE -100% on every sandbox account.
+  const current = Number(wallet && (wallet.live_balance != null ? wallet.live_balance : wallet.balance)) || 0;
   const rows = await readEquityRows('sandbox_trades', req.user.id, equityPeriodStartIso(period));
   res.set('Cache-Control', 'no-store');
   res.json(Object.assign({ period, simulated: true },
