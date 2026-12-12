@@ -15,6 +15,7 @@ name: Telegram proof posts
 # Optional:
 #   SIGNUP_URL  (default https://kalderix.co/signup?ref=KDX-9EAR8Y)
 #   APP_URL     (default https://arbitrix.pro/)
+#   ADMIN_CHAT_ID  where failure alerts go (preferred; falls back to TG_CHAT_ID)
 #
 # Note: GitHub disables a scheduled workflow after 60 days without repository
 # activity, and scheduled runs can start a few minutes late under load.
@@ -170,3 +171,60 @@ jobs:
             tg-recap-*.txt
           if-no-files-found: ignore
           retention-days: 7
+
+      # A failed run must never be silent. Alerts go to ADMIN_CHAT_ID (a private
+      # chat) when it is set, otherwise to TG_CHAT_ID. This step never fails the
+      # job, never prints the token and echoes only the Bot API's ok/description.
+      # NOTE: it cannot fire when no run is created at all (a dropped cron), so
+      # an external check on the channel is still the only cover for a no-show.
+      - name: Alert on failure
+        if: failure()
+        env:
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+          MODE_OUT: ${{ steps.run.outputs.mode }}
+          ANGLE_OUT: ${{ steps.run.outputs.angle }}
+        run: |
+          set +x
+          ALERT_CHAT_ID="${ADMIN_CHAT_ID:-${TG_CHAT_ID:-}}"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -z "${TG_BOT_TOKEN:-}" ] || [ -z "$ALERT_CHAT_ID" ]; then
+            echo "::warning::Failure alert not sent: TG_BOT_TOKEN and/or ADMIN_CHAT_ID and TG_CHAT_ID are unset."
+            {
+              echo "### Telegram proof post FAILED"
+              echo ""
+              echo "The failure alert could not be sent because a required secret is missing."
+              echo ""
+              echo "Run: ${RUN_URL}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          TEXT="$(printf 'ALERT: Telegram proof post FAILED\nevent: %s\nmode/angle: %s / %s\n%s' \
+            "$GITHUB_EVENT_NAME" "${MODE_OUT:-n/a}" "${ANGLE_OUT:-n/a}" "$RUN_URL")"
+
+          RESP="$(curl -sS --max-time 20 --retry 2 --retry-delay 3 \
+            -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${ALERT_CHAT_ID}" \
+            --data-urlencode "text=${TEXT}" \
+            --data-urlencode "disable_web_page_preview=true" || true)"
+
+          if printf '%s' "$RESP" | grep -q '"ok":true'; then
+            echo "Failure alert sent."
+            {
+              echo "### Telegram proof post FAILED"
+              echo ""
+              echo "A failure alert was sent to the configured admin chat."
+              echo ""
+              echo "Run: ${RUN_URL}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            DESC="$(printf '%s' "$RESP" | sed -n 's/.*"description":"\([^"]*\)".*/\1/p')"
+            echo "::warning::Failure alert not delivered: ${DESC:-no response from the Bot API}"
+            {
+              echo "### Telegram proof post FAILED"
+              echo ""
+              echo "The failure alert was not delivered: ${DESC:-no response from the Bot API}"
+              echo ""
+              echo "Run: ${RUN_URL}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
