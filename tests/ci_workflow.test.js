@@ -40,10 +40,22 @@ function withFixture(name, mutate) {
   return dir;
 }
 
-test('the workflow directory holds exactly one workflow, and it is the CI file', () => {
+test('every workflow in the directory has been reviewed by the validator', () => {
   const files = fs.readdirSync(WORKFLOWS_DIR).filter((f) => /\.ya?ml$/.test(f)).sort();
-  assert.deepStrictEqual(files, ['ci.yml'],
-    'one workflow only: a second file could add a deploy path nobody reviews');
+  assert.deepStrictEqual(files, ['ci.yml', 'tg-proof.yml'],
+    'a new workflow file must be reviewed and registered in scripts/validate-workflows.js');
+  const validator = readLf(VALIDATOR);
+  files.forEach((file) => {
+    assert.match(validator, new RegExp(`'${file.replace(/\./g, '\\.')}':\\s*'(test|publish)'`),
+      `${file} is registered with a kind, so an unreviewed file cannot pass`);
+  });
+});
+
+test('the validator rejects a workflow nobody has reviewed', () => {
+  const dir = withFixture('deploy.yml', (src) => src);
+  const { code, out } = runValidator(dir);
+  assert.notStrictEqual(code, 0);
+  assert.match(out, /unreviewed workflow/);
 });
 
 test('triggers: PRs to main, pushes to main and the working branch, manual dispatch', () => {
@@ -128,7 +140,7 @@ test('every JavaScript file is parsed, including files the tests never import', 
 test('the real workflow passes the repository validator', () => {
   const { code, out } = runValidator();
   assert.strictEqual(code, 0, out);
-  assert.match(out, /workflow validation passed: ci\.yml/);
+  assert.match(out, /workflow validation passed: ci\.yml, tg-proof\.yml/);
 });
 
 test('the validator rejects a deploy action', () => {

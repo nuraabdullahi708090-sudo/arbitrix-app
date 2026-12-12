@@ -18,6 +18,14 @@
  *   6. NO deployment: no deploy action and no deploy/edit command, checked
  *      against an explicit deny-list.
  *
+ * TWO KINDS OF WORKFLOW: `ci.yml` is the test pipeline above. `tg-proof.yml` is
+ * a publishing job (scheduled + manual) that necessarily holds credentials, so
+ * the test-only rules - no `secrets.*`, PR/push triggers, `npm ci`/`npm test`,
+ * cancellation - cannot apply to it. Every UNIVERSAL rule still does: least
+ * privilege, no write scope, no `pull_request_target`, bounded jobs on hosted
+ * runners, and no deployment of any kind. A file that is not listed in
+ * WORKFLOWS fails validation, so a new workflow cannot slip in unreviewed.
+ *
  * Real YAML well-formedness is proven by GitHub parsing the file when the
  * workflow runs; this script additionally rejects tabs and inconsistent line
  * endings, which are the two encoding mistakes YAML parsers reject with a
@@ -39,6 +47,16 @@ const path = require('node:path');
 const DEFAULT_WORKFLOWS_DIR = path.join(__dirname, '..', '.github', 'workflows');
 const WORKFLOWS_DIR = process.argv[2] ? path.resolve(process.argv[2]) : DEFAULT_WORKFLOWS_DIR;
 const BRANCHES = ['main', 'relaunch/rebrand-payment-commercial'];
+
+/**
+ * The reviewed workflows. Anything not listed here fails validation.
+ *   test    - the test pipeline: no credentials, no deployment, runs the suite.
+ *   publish - a scheduled/manual job that talks to an external service.
+ */
+const WORKFLOWS = {
+  'ci.yml': 'test',
+  'tg-proof.yml': 'publish'
+};
 
 /** Actions that deploy, publish or otherwise change infrastructure. */
 const FORBIDDEN_ACTIONS = [
@@ -106,6 +124,15 @@ function checkWorkflow(file) {
   const onDisk = fs.readFileSync(file, 'utf8');
   const name = path.basename(file);
 
+  const kind = WORKFLOWS[name];
+  if (!kind) {
+    fail(`${name}: unreviewed workflow - add it to WORKFLOWS in scripts/validate-workflows.js after review`);
+  }
+  // A publishing workflow needs credentials, so the test-only rules below do not
+  // apply to it. The universal rules (least privilege, bounded jobs, no deploy)
+  // still run for every file.
+  const isTest = kind === 'test';
+
   // Consistent endings only (see the header): mixed CRLF/LF or a lone CR is a
   // real malformation; a uniformly-CRLF file is just a Windows checkout.
   const crlfCount = (onDisk.match(/\r\n/g) || []).length;
@@ -127,9 +154,11 @@ function checkWorkflow(file) {
   // ---- 1. triggers -----------------------------------------------------------
   if (!/^name:\s*\S/m.test(raw)) fail(`${name}: missing a top-level name`);
   if (!/^on:/m.test(raw)) fail(`${name}: missing an "on:" trigger block`);
-  if (!/^  pull_request:\s*$/m.test(raw)) fail(`${name}: does not run on pull_request`);
-  if (!/^  push:\s*$/m.test(raw)) fail(`${name}: does not run on push`);
-  if (!/^  workflow_dispatch:\s*$/m.test(raw)) fail(`${name}: does not support manual dispatch`);
+  if (isTest) {
+    if (!/^  pull_request:\s*$/m.test(raw)) fail(`${name}: does not run on pull_request`);
+    if (!/^  push:\s*$/m.test(raw)) fail(`${name}: does not run on push`);
+    if (!/^  workflow_dispatch:\s*$/m.test(raw)) fail(`${name}: does not support manual dispatch`);
+  }
 
   // Check each trigger's own branch list: a pull_request filter of [main] is
   // correct, while the push filter must also cover the working branch.
@@ -144,13 +173,15 @@ function checkWorkflow(file) {
   };
   const prBranches = branchLists('pull_request');
   const pushBranches = branchLists('push');
-  if (!prBranches.includes('main')) fail(`${name}: pull_request must target main (found: ${prBranches.join(',') || 'none'})`);
-  BRANCHES.forEach((branch) => {
-    if (!pushBranches.includes(branch)) {
-      fail(`${name}: push must cover ${branch} (found: ${pushBranches.join(',') || 'none'})`);
-    }
-  });
-  if (/^\s+branches-ignore:/m.test(raw)) fail(`${name}: use an explicit branch allow-list, not branches-ignore`);
+  if (isTest) {
+    if (!prBranches.includes('main')) fail(`${name}: pull_request must target main (found: ${prBranches.join(',') || 'none'})`);
+    BRANCHES.forEach((branch) => {
+      if (!pushBranches.includes(branch)) {
+        fail(`${name}: push must cover ${branch} (found: ${pushBranches.join(',') || 'none'})`);
+      }
+    });
+    if (/^\s+branches-ignore:/m.test(raw)) fail(`${name}: use an explicit branch allow-list, not branches-ignore`);
+  }
 
   // ---- 2. least privilege ----------------------------------------------------
   if (!/^permissions:\s*$/m.test(raw) || !/^  contents:\s*read\s*$/m.test(raw)) {
@@ -164,11 +195,13 @@ function checkWorkflow(file) {
   if (permissionLines.some((line) => /:\s*(write|write-all)\s*$/.test(line.trim()))) {
     fail(`${name}: asks for a write permission`);
   }
-  if (/\bsecrets\./.test(raw)) fail(`${name}: references secrets.* (a test job must need none)`);
+  if (isTest && /\bsecrets\./.test(raw)) fail(`${name}: references secrets.* (a test job must need none)`);
   if (/pull_request_target/.test(raw)) fail(`${name}: pull_request_target is forbidden (it exposes write scope to fork code)`);
 
   // ---- 3. bounded jobs on hosted runners -------------------------------------
-  if (!/^concurrency:\s*$/m.test(raw) || !/cancel-in-progress:\s*true/.test(raw)) {
+  // A publishing job must NOT cancel itself mid-flight (that would abort a post
+  // halfway), so cancellation is a test-only expectation.
+  if (isTest && (!/^concurrency:\s*$/m.test(raw) || !/cancel-in-progress:\s*true/.test(raw))) {
     fail(`${name}: concurrency with cancel-in-progress: true is required`);
   }
   const jobsBlock = raw.split(/^jobs:\s*$/m)[1] || '';
@@ -181,7 +214,7 @@ function checkWorkflow(file) {
     const body = nextJob === -1 ? rest : rest.slice(0, nextJob + 2);
     if (!/runs-on:\s*ubuntu-latest/.test(body)) fail(`${name}:${job}: must run on ubuntu-latest`);
     if (!/timeout-minutes:\s*\d+/.test(body)) fail(`${name}:${job}: needs timeout-minutes`);
-    if (!/permissions:/.test(body) || !/contents:\s*read/.test(body)) {
+    if (isTest && (!/permissions:/.test(body) || !/contents:\s*read/.test(body))) {
       fail(`${name}:${job}: needs job-level "permissions: contents: read"`);
     }
     if (!/uses:\s*actions\/checkout@/.test(body)) fail(`${name}:${job}: must check out the repository`);
@@ -189,11 +222,13 @@ function checkWorkflow(file) {
   });
 
   // ---- 4/5. dependencies and the suite --------------------------------------
-  if (!/\bnpm ci\b/.test(raw)) fail(`${name}: must install with npm ci`);
-  if (/\bnpm install\b|\bnpm i\b/.test(raw)) fail(`${name}: must not use npm install (the lockfile is enforced)`);
-  if (!/\bnpm test\b/.test(raw)) fail(`${name}: must run npm test`);
-  if (!/cache:\s*npm/.test(raw)) fail(`${name}: setup-node should cache npm downloads`);
-  if (!/node-version:\s*'?24'?/.test(raw)) fail(`${name}: must pin the Node major the project runs (24)`);
+  if (isTest) {
+    if (!/\bnpm ci\b/.test(raw)) fail(`${name}: must install with npm ci`);
+    if (/\bnpm install\b|\bnpm i\b/.test(raw)) fail(`${name}: must not use npm install (the lockfile is enforced)`);
+    if (!/\bnpm test\b/.test(raw)) fail(`${name}: must run npm test`);
+    if (!/cache:\s*npm/.test(raw)) fail(`${name}: setup-node should cache npm downloads`);
+    if (!/node-version:\s*'?24'?/.test(raw)) fail(`${name}: must pin the Node major the project runs (24)`);
+  }
 
   // ---- 6. no deployment ----------------------------------------------------
   const usesValues = [...raw.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
