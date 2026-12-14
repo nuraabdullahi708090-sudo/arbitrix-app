@@ -169,6 +169,8 @@ function baseEnv(state, overrides = {}) {
     ZERNIO_RETRY_DELAY_SECONDS: '0',
     ZERNIO_MAX_ATTEMPTS: '1',
   });
+  delete env.GITHUB_RUN_ID;
+  delete env.GITHUB_RUN_ATTEMPT;
   for (const key of Object.keys(overrides)) {
     if (overrides[key] === undefined) delete env[key];
     else env[key] = overrides[key];
@@ -821,6 +823,165 @@ test('idempotency key is stable per proof and changes for a different date', asy
       assert.strictEqual(keys.length, 3);
       assert.strictEqual(keys[0], keys[1], 'retry of the same proof reuses the key');
       assert.notStrictEqual(keys[0], keys[2], 'a different proof date gets a new key');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('same GITHUB_RUN_ID produces the same key, ignores GITHUB_RUN_ATTEMPT, and keeps payload promotions', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const first = await runHelper(state, fixture, {
+        env: { GITHUB_RUN_ID: '9001', GITHUB_RUN_ATTEMPT: '1' },
+      });
+      assert.strictEqual(first.code, 0, first.logs);
+      const second = await runHelper(state, fixture, {
+        env: { GITHUB_RUN_ID: '9001', GITHUB_RUN_ATTEMPT: '2' },
+      });
+      assert.strictEqual(second.code, 0, second.logs);
+
+      const posts = state.requests.filter((r) => r.path === '/api/v1/posts');
+      assert.strictEqual(posts.length, 2);
+      const keys = posts.map((r) => r.headers['idempotency-key']);
+      assert.strictEqual(keys[0], keys[1], 'same run ID keeps the same key across attempts');
+      assert.match(keys[0], /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'key remains a UUID v5');
+
+      const body = parsePostBody(posts[0]);
+      const facebook = body.platforms.find((p) => p.platform === 'facebook');
+      const youtube = body.platforms.find((p) => p.platform === 'youtube');
+      assert.strictEqual(facebook.customContent, body.content + '\n\n#Reels #arbitrage\n\n' + FACEBOOK_TELEGRAM_CTA);
+      assert.strictEqual(youtube.platformSpecificData.firstComment, YOUTUBE_FIRST_COMMENT);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('different GITHUB_RUN_IDs produce different keys on the same date, mode and angle', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const first = await runHelper(state, fixture, {
+        env: { GITHUB_RUN_ID: '9001' },
+      });
+      assert.strictEqual(first.code, 0, first.logs);
+      const second = await runHelper(state, fixture, {
+        env: { GITHUB_RUN_ID: '9002' },
+      });
+      assert.strictEqual(second.code, 0, second.logs);
+
+      const keys = state.requests
+        .filter((r) => r.path === '/api/v1/posts')
+        .map((r) => r.headers['idempotency-key']);
+      assert.strictEqual(keys.length, 2);
+      assert.notStrictEqual(keys[0], keys[1], 'a new workflow run gets a new key');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('without GITHUB_RUN_ID the same video file produces the same key', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const first = await runHelper(state, fixture, { env: { GITHUB_RUN_ID: undefined } });
+      assert.strictEqual(first.code, 0, first.logs);
+      const second = await runHelper(state, fixture, { env: { GITHUB_RUN_ID: undefined } });
+      assert.strictEqual(second.code, 0, second.logs);
+      const keys = state.requests
+        .filter((r) => r.path === '/api/v1/posts')
+        .map((r) => r.headers['idempotency-key']);
+      assert.strictEqual(keys.length, 2);
+      assert.strictEqual(keys[0], keys[1], 'same local video reuses the key');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('without GITHUB_RUN_ID different video content produces different keys', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const firstFixture = makeFixture(Buffer.from('different-video-content-a'));
+    const secondFixture = makeFixture(Buffer.from('different-video-content-b'));
+    try {
+      const first = await runHelper(state, firstFixture, { env: { GITHUB_RUN_ID: undefined } });
+      assert.strictEqual(first.code, 0, first.logs);
+      const second = await runHelper(state, secondFixture, { env: { GITHUB_RUN_ID: undefined } });
+      assert.strictEqual(second.code, 0, second.logs);
+      const keys = state.requests
+        .filter((r) => r.path === '/api/v1/posts')
+        .map((r) => r.headers['idempotency-key']);
+      assert.strictEqual(keys.length, 2);
+      assert.notStrictEqual(keys[0], keys[1], 'different local video content gets a new key');
+    } finally {
+      fs.rmSync(firstFixture.dir, { recursive: true, force: true });
+      fs.rmSync(secondFixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('duplicate_content 409 protection remains non-duplicating and non-retrying', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  let postCalls = 0;
+  await withMock({
+    post: (req, res) => {
+      postCalls += 1;
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        error: 'This exact content is already posted on this account within 24 hours',
+        code: 'duplicate_content',
+        platform: 'facebook',
+        details: { existingPostId: 'post-existing-123' },
+      }));
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, {
+        env: { ZERNIO_MAX_ATTEMPTS: '3', GITHUB_RUN_ID: '9001' },
+      });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.strictEqual(postCalls, 1, 'duplicate_content is not retried');
+      assert.strictEqual(state.requests.filter((r) => r.path === '/api/v1/posts').length, 1);
+      assert.match(res.stdout, /post not created \(HTTP 409 duplicate\/idempotency conflict: .*code=duplicate_content/);
+      assert.match(res.stdout, /existingPostId=post-existing-123/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('idempotent replay is logged distinctly from a newly created post', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({
+    post: (req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        message: 'Post already exists',
+        post: {
+          _id: 'post-replayed-123',
+          status: 'published',
+          platforms: [
+            { platform: 'facebook', status: 'published' },
+            { platform: 'youtube', status: 'published' },
+          ],
+        },
+      }));
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, { env: { GITHUB_RUN_ID: '9001' } });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.match(res.stdout, /post already exists \(idempotent replay; no new post created\) post_id=post-replayed-123/);
+      assert.ok(!/published post_id=post-replayed-123/.test(res.stdout), 'replay is not logged as a new publish');
     } finally {
       fs.rmSync(fixture.dir, { recursive: true, force: true });
     }

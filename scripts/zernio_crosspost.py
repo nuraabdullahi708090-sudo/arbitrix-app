@@ -18,6 +18,7 @@ This helper never raises a failure into the caller: Telegram has already
 published, so any Zernio error is logged and the process exits 0.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -517,9 +518,29 @@ def build_post_payload(platforms, configs, public_url, stats, mode, angle, withd
     return payload
 
 
-def idempotency_key_for(date, mode, angle):
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def idempotency_key_for(date, mode, angle, run_id=None, video_sha256=None):
     logical_date = (date or "").strip() or datetime.now(timezone.utc).date().isoformat()
-    seed = f"kalderix-tg-proof:{logical_date}:{mode}:{angle}"
+    if run_id is None:
+        run_id = os.environ.get("GITHUB_RUN_ID") or ""
+    run_id = str(run_id).strip()
+    # Deliberately ignore the workflow attempt number: a rerun of the same
+    # workflow run must keep the same key so it replays instead of duplicating.
+    if run_id:
+        identity = f"run:{run_id}"
+    else:
+        digest = str(video_sha256 or "").strip().lower()
+        if not digest:
+            raise ValueError("idempotency key requires GITHUB_RUN_ID or video SHA-256")
+        identity = f"video:{digest}"
+    seed = f"kalderix-tg-proof:{logical_date}:{mode}:{angle}:{identity}"
     return str(uuid.uuid5(uuid.NAMESPACE_URL, seed))
 
 
@@ -556,9 +577,9 @@ def log_post_outcome(status, body, api_key):
     detail = ", ".join(summary) if summary else "no platform details"
     message = redact(data.get("message") or "", (api_key,))
     if status == 200:
-        log(f"post already exists (idempotent replay) post_id={post_id or 'unknown'} status={post_status or 'unknown'}; {detail}")
+        log(f"post already exists (idempotent replay; no new post created) post_id={post_id or 'unknown'} status={post_status or 'unknown'}; {detail}")
     elif status == 201:
-        log(f"published post_id={post_id or 'unknown'} status={post_status or 'published'}; {detail}" + (f"; {message}" if message else ""))
+        log(f"published post_id={post_id or 'unknown'} status={post_status or 'published'} (new post created); {detail}" + (f"; {message}" if message else ""))
     elif status == 202:
         log(f"post saved but publish incomplete post_id={post_id or 'unknown'} status={post_status or 'unknown'}; {detail}")
     elif status == 207:
@@ -659,7 +680,11 @@ def crosspost(args):
         platforms, configs, public_url, stats, args.mode, args.angle, args.withdraw_amount
     )
     post_headers = dict(headers)
-    post_headers["Idempotency-Key"] = idempotency_key_for(args.date, args.mode, args.angle)
+    run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
+    video_sha256 = "" if run_id else sha256_file(video_path)
+    post_headers["Idempotency-Key"] = idempotency_key_for(
+        args.date, args.mode, args.angle, run_id=run_id, video_sha256=video_sha256
+    )
     status, _, body, error = request_with_retries(
         "POST",
         api_url(base_url, "posts"),
