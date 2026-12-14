@@ -32,9 +32,11 @@
 #                                     (KX_EMAIL / KX_PASSWORD still work.)
 #   SIGNUP_URL                        the button's destination; defaults to the
 #                                     referral link below
-#   TG_SANDBOX_TOPUP_TO               balance a withdraw run tops up to ($500)
-#   TG_WITHDRAW_BALANCE_MIN           top up below this balance ($150)
-#   TG_WITHDRAW_AMOUNT                optional; amount sent in withdraw mode ($100)
+#   TG_SANDBOX_TOPUP_TO               balance a withdraw run tops up to ($3000)
+#   TG_WITHDRAW_BALANCE_MIN           top up below this balance ($1500)
+#   TG_WITHDRAW_AMOUNT                optional; amount sent in withdraw mode ($300)
+#   TG_PROFITS_TARGET_PNL             optional; Today's P&L seeded for profits runs ($68)
+#   TG_PROFITS_SEED                   set 0 to skip the off-camera profits seed
 #   TG_PROJECT                        optional; explainroo project dir override
 #
 # Every run signs in with SANDBOX_EMAIL/SANDBOX_PASSWORD as "before" steps, which
@@ -118,7 +120,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   [ -n "${TG_CHAT_ID:-}" ]   || die "TG_CHAT_ID is not set (put it in .env or pass --dry-run)"
 fi
 
-WITHDRAW_AMOUNT="${TG_WITHDRAW_AMOUNT:-100}"
+WITHDRAW_AMOUNT="${TG_WITHDRAW_AMOUNT:-300}"
 WITHDRAW_ADDRESS="${TG_WITHDRAW_ADDRESS:-TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE}"
 
 # Stateless login: the account the clips are recorded from. KX_* are the old
@@ -128,8 +130,9 @@ SANDBOX_PASSWORD="${SANDBOX_PASSWORD:-${KX_PASSWORD:-}}"
 # A withdraw run spends simulated balance; below the floor it tops the account up
 # to the target OFF-CAMERA before recording, so a scheduled run never films a
 # failed payout and never needs an admin token.
-WITHDRAW_BALANCE_MIN="${TG_WITHDRAW_BALANCE_MIN:-150}"
-WITHDRAW_TOPUP_TO="${TG_SANDBOX_TOPUP_TO:-500}"
+WITHDRAW_BALANCE_MIN="${TG_WITHDRAW_BALANCE_MIN:-1500}"
+WITHDRAW_TOPUP_TO="${TG_SANDBOX_TOPUP_TO:-3000}"
+SHOWCASE_BALANCE_MIN="${TG_SHOWCASE_BALANCE_MIN:-2500}"
 
 # The CTA on every post: without it a post has no click-through, so an unusable
 # value is loud instead of silent.
@@ -213,8 +216,9 @@ const ready = [
 // before a run (the default state; the previous run leaves it stopped).
 const profitsBefore = [
   { do: 'click', selector: '#startStopBtnLive' },
-  // Clicking the button scrolls to it, so frame the account card again before
-  // the clip starts. The 6 s wait lets the first fill land mid-clip.
+  // Clicking the button scrolls to it, so frame the account card + equity
+  // chart again before the clip starts. The 6 s wait lets the first fill land
+  // mid-clip (the sandbox P&L is seeded off-camera before recording).
   { do: 'wait', seconds: 6.0 },
   // Dismiss the "LIVE ACTIVITY" strip LAST: it is sample marketing text, not
   // this account's activity, and setMode() rewrites body.className early in a
@@ -340,8 +344,8 @@ const BADGE = `const BADGE = {
   y: 200, size: 32, weight: 600, align: 'center', maxWidth: 820,
   color: '#FFFFFF', bg: '#0B111A', padding: 11, radius: 20, at: -1,
 };`;
-// 1.16 from the first frame: it crops the app chrome at the top and keeps the
-// equity chart (which reads $0.00 on a sandbox account) below the frame.
+// 1.16 from the first frame crops the app chrome at the top while keeping the
+// account headline and the server-derived equity chart in frame.
 const CAMERA = (a, b) => `s.camera([{ at: 0, zoom: 1.16 }, { at: ${a}, zoom: 1.17 }, { at: ${b}, zoom: 1.18 }, { at: s.dur, zoom: 1.19 }]);`;
 const num = (n) => (Math.round(n * 100) / 100).toFixed(2);
 
@@ -362,7 +366,7 @@ if (MODE === 'profits') {
     // One helper line per beat, along the bottom. No top badge: at 9:16 the
     // account card starts at the top edge, so anything up there covers the
     // equity/P&L headline the clip exists to show.
-    s.text('Live 24h arbitrage log \\u2022 today\u2019s P&L', { ...LABEL, at: 0.15, out: 3.8 });
+    s.text('Today\u2019s P&L + live equity curve', { ...LABEL, at: 0.15, out: 3.8 });
     s.text('Each row: asset \\u2022 venue pair \\u2022 result', { ...LABEL, at: 3.7, out: 7.6 });
     s.text('5 asset classes \\u2022 live P&L', { ...LABEL, at: 7.5 });
   },
@@ -439,9 +443,14 @@ trades = [r for r in rows
           if r.get('type') == 'Trade Executed' and str(r.get('created_at', ''))[:10] == today]
 amounts = [float(r.get('amount') or 0) for r in trades]
 wallet = me.get('wallet') or {}
+balance = float(wallet.get('live_balance') or 0)
+pnl = float(me.get('todayRealizedPnl') or 0)
+starting = balance - pnl
 stats = {
-    'balance': float(wallet.get('live_balance') or 0),
-    'pnl': float(me.get('todayRealizedPnl') or 0),
+    'balance': balance,
+    'pnl': pnl,
+    'pnl_pct': round((pnl / starting) * 100.0, 2) if starting > 0 else 0.0,
+    'starting': round(starting, 2),
     'trades': len(trades),
     'wins': sum(1 for a in amounts if a > 0),
     'avg': (sum(amounts) / len(amounts)) if amounts else None,
@@ -493,6 +502,173 @@ print('preview badge hidden: {}'.format(bool(res.get('badgeHidden'))))
 PY
 }
 
+# A profits run needs a realistic showcase session: the account is brought to
+# roughly the top-up target and a deterministic batch of simulated arbitrage
+# fills is recorded OFF-CAMERA so Today's P&L lands in +$55..+$140 (about
+# 2%-4.5% of a ~$3,000 balance) and the equity chart shows a clean upward curve.
+# Only the sandbox account's own token is used (/api/trade on a MARKETING_SANDBOX
+# account writes sandbox_* rows); a production account is never touched.
+profits_seed_pnl() {
+  [ "$MODE" = "profits" ] || return 0
+  [ "${TG_SKIP_RECORD:-0}" = "1" ] && return 0
+  if [ "${TG_PROFITS_SEED:-1}" = "0" ]; then
+    say "profits seed disabled (TG_PROFITS_SEED=0)"
+    return 0
+  fi
+  if [ -z "${SANDBOX_EMAIL:-}" ] || [ -z "${SANDBOX_PASSWORD:-}" ]; then
+    warn "no SANDBOX_EMAIL/SANDBOX_PASSWORD - cannot seed the showcase P&L"
+    return 0
+  fi
+  local out status
+  set +e
+  out="$(python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" \
+           "${TG_PROFITS_TARGET_PNL:-68}" "$WITHDRAW_TOPUP_TO" <<'PY'
+import json, os, sys, time, urllib.request
+
+site, email, password, target_raw, goal_raw = sys.argv[1:6]
+site = site.rstrip('/')
+target = min(max(float(target_raw), 55.0), 140.0)
+goal = float(goal_raw)
+
+
+def call(path, body=None, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(site + path, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+token = call('/api/2fa/login-initiate', {'email': email, 'password': password}).get('token')
+if not token:
+    raise SystemExit('no token')
+me = call('/api/auth/me', token=token)
+if me.get('environment') != 'MARKETING_SANDBOX':
+    print('SKIP not a MARKETING_SANDBOX account')
+    raise SystemExit(0)
+wallet = me.get('wallet') or {}
+balance = float(wallet.get('live_balance') or 0)
+pnl = float(me.get('todayRealizedPnl') or 0)
+try:
+    eq = call('/api/equity/performance?period=30m', token=token)
+    window_trades = int(eq.get('trades') or 0)
+except Exception:
+    window_trades = 0
+
+# A partial earlier session inside the 30m chart window would leave old
+# balance_after points that no longer match the reset starting balance. Clear
+# the simulated history for a clean upward curve (off-camera; ledger only).
+if pnl < 55.0 and window_trades > 0:
+    try:
+        rr = call('/api/sandbox/reset', {}, token=token)
+        if rr.get('success'):
+            balance = 0.0
+            pnl = 0.0
+            window_trades = 0
+            print('reset stale sandbox history for a clean 30m chart', file=sys.stderr)
+        else:
+            print('sandbox reset skipped: {}'.format(rr.get('error')), file=sys.stderr)
+    except Exception as e:
+        print('sandbox reset failed: {}'.format(e), file=sys.stderr)
+
+seed_net = 0.0
+if pnl < 55.0:
+    seed_net = target - pnl
+elif pnl <= 140.0:
+    if window_trades >= 3:
+        print('OK balance={:.2f} pnl={:+.2f} window_trades={} (already in range)'.format(balance, pnl, window_trades))
+        raise SystemExit(0)
+    room = 135.0 - pnl
+    if room >= 10.0:
+        seed_net = min(room, max(target - pnl, 10.0))
+    else:
+        print('OK balance={:.2f} pnl={:+.2f} (already in range)'.format(balance, pnl))
+        raise SystemExit(0)
+else:
+    print('WARN pnl={:+.2f} is above +$140; not seeding'.format(pnl))
+    raise SystemExit(0)
+
+seed_net = round(seed_net, 2)
+if seed_net <= 0:
+    raise SystemExit(0)
+
+# Deterministic profile: 10 wins + 2 small early losses across the five asset
+# classes, scaled so the batch sums to seed_net. The losses sit early, leaving
+# a clean upward 30m equity curve ending at the top-up target.
+template = [
+    ('XAU/USD', 'Spot\u2192Futures', 11.40),
+    ('EUR/USD', 'OANDA\u2192FXCM', 8.75),
+    ('AAPL', 'NYSE\u2192NASDAQ', -3.10),
+    ('BTC/USDT', 'Binance\u2192Bybit', 14.20),
+    ('SPX500', 'CME\u2192ICE', 10.60),
+    ('ETH/USDT', 'Binance\u2192Coinbase', 9.35),
+    ('WTI/USD', 'NYMEX\u2192ICE', -4.05),
+    ('GBP/USD', 'OANDA\u2192FXCM', 7.90),
+    ('NVDA', 'NYSE\u2192NASDAQ', 13.45),
+    ('XAG/USD', 'Spot\u2192Futures', 6.50),
+    ('SOL/USDT', 'Kraken\u2192OKX', 11.15),
+    ('XAU/USD', 'Spot\u2192Futures', 9.85),
+]
+base_sum = sum(t[2] for t in template)
+scale = seed_net / base_sum
+amounts = [round(t[2] * scale, 2) for t in template]
+diff = round(seed_net - sum(amounts), 2)
+if diff:
+    idx = max(range(len(amounts)), key=lambda i: amounts[i] if amounts[i] > 0 else -1e9)
+    amounts[idx] = round(amounts[idx] + diff, 2)
+for amt in amounts:
+    if abs(amt) < 0.4:
+        raise SystemExit('scaled trade too small: {}'.format(amt))
+
+start_balance = round(goal - seed_net, 2)
+if start_balance < 0:
+    raise SystemExit('target balance leaves a negative start')
+res = call('/api/sandbox/balance', {'amount': start_balance}, token=token)
+if not res.get('success'):
+    raise SystemExit('balance set failed: {}'.format(res.get('error')))
+
+for i, ((asset, detail, _), amt) in enumerate(zip(template, amounts)):
+    key = 'tgproof_{}_{}_{}'.format(int(time.time() * 1000), i, os.urandom(4).hex())
+    res = call('/api/trade', {
+        'amount': amt,
+        'asset': asset,
+        'detail': detail,
+        'idempotencyKey': key,
+    }, token=token)
+    if not res.get('success'):
+        raise SystemExit('trade {} failed: {}'.format(i + 1, res.get('error')))
+    time.sleep(0.18)
+
+me2 = call('/api/auth/me', token=token)
+wallet2 = me2.get('wallet') or {}
+final_balance = float(wallet2.get('live_balance') or 0)
+final_pnl = float(me2.get('todayRealizedPnl') or 0)
+try:
+    eq2 = call('/api/equity/performance?period=30m', token=token)
+    curve = '{} pts, change {:+.2f} ({:+.2f}%)'.format(
+        int(eq2.get('trades') or 0), float(eq2.get('change') or 0), float(eq2.get('changePct') or 0))
+except Exception:
+    curve = 'unavailable'
+pct = (final_pnl / (final_balance - final_pnl) * 100.0) if (final_balance - final_pnl) > 0 else 0.0
+print('SEEDED balance {:.2f} -> {:.2f} | pnl {:+.2f} ({:+.2f}%) | 30m curve: {}'.format(
+    start_balance, final_balance, final_pnl, pct, curve))
+PY
+)"
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ]; then
+    die "could not seed the showcase profits batch (exit $status)"
+  fi
+  case "$out" in
+    SEEDED*) say "profits seed: $out" ;;
+    OK*)     say "profits seed: $out" ;;
+    SKIP*)   say "profits seed: $out" ;;
+    *)       warn "profits seed: ${out:-no output}" ;;
+  esac
+}
+
 # A withdraw run spends simulated balance. Below the floor the account is topped
 # up to the target OFF-CAMERA first (the sandbox self-service endpoint, called
 # with the account's own token), then the balance is re-read and the run refuses
@@ -507,13 +683,14 @@ withdraw_ensure_balance() {
   set +e
   out="$(python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" \
            "$WITHDRAW_AMOUNT" "$WITHDRAW_BALANCE_MIN" "$WITHDRAW_TOPUP_TO" \
-           "${TG_WITHDRAW_BALANCE_BUFFER:-25}" <<'PY'
+           "${TG_WITHDRAW_BALANCE_BUFFER:-25}" "$SHOWCASE_BALANCE_MIN" <<'PY'
 import json, sys, urllib.request
 
-site, email, password, amount, floor, topup_to, buffer = sys.argv[1:8]
+site, email, password, amount, floor, topup_to, buffer, showcase_floor = sys.argv[1:9]
 site = site.rstrip('/')
 amount, floor = float(amount), float(floor)
 topup_to, buffer = float(topup_to), float(buffer)
+showcase_floor = float(showcase_floor)
 
 
 def call(path, body=None, token=None):
@@ -532,7 +709,7 @@ if not token:
 me = call('/api/auth/me', token=token)
 before = float((me.get('wallet') or {}).get('live_balance') or 0)
 after = before
-if before < floor:
+if before < floor or (before - amount) < showcase_floor:
     after = float(call('/api/sandbox/balance', {'amount': topup_to}, token).get('balance') or 0)
     print('TOPUP {:.2f} {:.2f}'.format(before, after))
 else:
@@ -585,6 +762,8 @@ def money(value):
 
 
 balance = stats.get('balance')
+pnl = stats.get('pnl')
+pnl_pct = stats.get('pnl_pct')
 n = int(stats.get('trades') or 0)
 wins = int(stats.get('wins') or 0)
 avg = stats.get('avg')
@@ -596,6 +775,12 @@ balance_bullet = ('live balance ${:,.2f} \u2014 ready to withdraw'.format(float(
 per_fill_bullet = ('avg {} per fill \u00b7 best {}'.format(money(avg), money(best))
                    if avg is not None and best is not None
                    else 'every fill carries its venue pair and realised P&amp;L')
+if pnl is not None:
+    pct = float(pnl_pct or 0)
+    pnl_bullet = 'net P&amp;L {} ({}{:.2f}%) across {} automated executions'.format(
+        money(pnl), '+' if pct >= 0 else '', pct, n)
+else:
+    pnl_bullet = 'automated executions, each one timestamped in the trade log'
 
 lines = []
 tail = []
@@ -612,15 +797,17 @@ elif angle == 'winrate':
     lines.append('')
     lines.append('<b>Today on the dashboard</b>')
     if n >= 3:
-        lines.append('\u2022 {}% win rate across {} automated fills'.format(round(100.0 * wins / n), n))
+        lines.append('\u2022 {}% win rate on executed trades'.format(round(100.0 * wins / n)))
     else:
         lines.append('\u2022 automated fills, each one timestamped in the trade log')
+    lines.append('\u2022 ' + pnl_bullet)
     lines.append('\u2022 ' + per_fill_bullet)
     lines.append('\u2022 ' + balance_bullet)
 elif angle == 'multiasset':
     lines.append('<b>Kalderix \u2014 one scanner, five markets</b>')
     lines.append('')
     lines.append('<b>What it traded</b>')
+    lines.append('\u2022 ' + pnl_bullet)
     lines.append('\u2022 fills across equities, FX, metals, crypto and energy')
     if last.get('detail'):
         tail_bits = [esc(last['detail'])]
@@ -635,11 +822,8 @@ elif angle == 'multiasset':
 else:
     lines.append('<b>Kalderix \u2014 executed while I slept</b>')
     lines.append('')
-    lines.append('<b>Since midnight (UTC)</b>')
-    if n:
-        lines.append('\u2022 {} automated fills, no manual clicks'.format(n))
-    else:
-        lines.append('\u2022 automated execution across five asset classes')
+    lines.append('<b>Today on the dashboard</b>')
+    lines.append('\u2022 ' + pnl_bullet)
     lines.append('\u2022 ' + per_fill_bullet)
     lines.append('\u2022 ' + balance_bullet)
 
@@ -653,7 +837,7 @@ if angle in ('overnight', 'winrate') and last.get('detail'):
     lines.append('Last fill: ' + ' \u00b7 '.join(bits))
 
 lines.append('')
-lines.append('New here? New accounts can test with a <b>$50 promo credit</b> before making a $50+ live deposit.')
+lines.append('New here? Test the exact same engine free with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.')
 
 with open(out, 'w', encoding='utf-8') as fh:
     fh.write('\n'.join(lines) + '\n')
@@ -733,6 +917,7 @@ fi
 
 say "mode=$MODE angle=$ANGLE dry-run=$DRY_RUN date=$DATE"
 withdraw_ensure_balance
+profits_seed_pnl
 ensure_badge_hidden
 write_spec "$MODE" "$PROJECT/recordings/$MODE.json"
 

@@ -12,8 +12,9 @@
 # top-up knobs) lives in .env.
 #
 # Wednesday spends simulated balance: the run tops the sandbox account up to
-# $500 off-camera when it is below $150, so no manual top-up is needed. Keep
-# TG_SANDBOX_TOPUP_TO at or above TG_WITHDRAW_AMOUNT + 25.
+# $3000 off-camera when it is below $1500 (or the payout would take it below
+# $2500), so no manual top-up is needed. Keep TG_SANDBOX_TOPUP_TO at or above
+# TG_WITHDRAW_AMOUNT + 25.
 SHELL=/bin/bash
 PATH=/usr/local/bin:/usr/bin:/bin
 TZ=UTC
