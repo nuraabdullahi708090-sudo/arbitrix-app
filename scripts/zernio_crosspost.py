@@ -49,6 +49,15 @@ VIDEO_CONTENT_TYPE = "video/mp4"
 TIKTOK_CAPTION_LIMIT = 2200
 YOUTUBE_TITLE_LIMIT = 100
 YOUTUBE_DESCRIPTION_LIMIT = 5000
+FACEBOOK_REEL_TELEGRAM_CTA = (
+    "Join our Telegram channel for trading updates and proof: "
+    "https://t.me/KalderixUser"
+)
+YOUTUBE_FIRST_COMMENT = (
+    "Follow our trading journey and see more updates and proof on Telegram: "
+    "https://t.me/KalderixUser\n\n\n"
+    "Register with Kalderix: https://kalderix.co/signup?ref=KDX-9EAR8Y"
+)
 
 
 def log(message):
@@ -450,7 +459,7 @@ def platform_captions(platform, base, stats, mode, withdraw_amount):
         caption = base + "\n\n#arbitrage #trading #kalderix"
         return caption[:TIKTOK_CAPTION_LIMIT]
     if platform == "facebook":
-        return base + "\n\n#Reels #arbitrage"
+        return base + "\n\n#Reels #arbitrage\n\n" + FACEBOOK_REEL_TELEGRAM_CTA
     if platform == "youtube":
         if mode == "withdraw":
             try:
@@ -492,6 +501,7 @@ def build_post_payload(platforms, configs, public_url, stats, mode, angle, withd
                 "title": title,
                 "visibility": configs["youtube"],
                 "madeForKids": False,
+                "firstComment": YOUTUBE_FIRST_COMMENT,
             }
         targets.append(target)
     payload = {
@@ -667,6 +677,10 @@ def crosspost(args):
         return 0
     if status in (200, 201, 202, 207):
         log_post_outcome(status, body, api_key)
+        if any(platform == "youtube" for platform, _ in platforms):
+            # YouTube's API does not support pinning comments (Zernio's pin
+            # endpoint is TikTok-only), so pinning must be done in YouTube Studio.
+            log("youtube first comment enabled after upload; pinning is not supported by the YouTube API (pin manually in YouTube Studio if desired)")
         return 0
     log(f"post creation failed (HTTP {status}: {safe_error(body, api_key)})")
     return 0

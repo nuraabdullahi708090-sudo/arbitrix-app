@@ -35,6 +35,8 @@ const VIDEO_BYTES = Buffer.from('fake-mp4-video-bytes-for-zernio-upload');
 const ACCOUNT_TIKTOK = '111111111111111111111111';
 const ACCOUNT_FACEBOOK = '222222222222222222222222';
 const ACCOUNT_YOUTUBE = '333333333333333333333333';
+const FACEBOOK_TELEGRAM_CTA = 'Join our Telegram channel for trading updates and proof: https://t.me/KalderixUser';
+const YOUTUBE_FIRST_COMMENT = 'Follow our trading journey and see more updates and proof on Telegram: https://t.me/KalderixUser\n\n\nRegister with Kalderix: https://kalderix.co/signup?ref=KDX-9EAR8Y';
 
 function startMock(overrides = {}) {
   return new Promise((resolve) => {
@@ -288,12 +290,17 @@ test('successful post creation uses documented body, platform captions and idemp
         assert.ok(!/<[^>]+>/.test(target.customContent), `${target.platform} caption is plain text`);
         assert.ok(!target.customContent.includes('&amp;'));
       }
+      assert.strictEqual(byPlatform.facebook.customContent, body.content + '\n\n#Reels #arbitrage\n\n' + FACEBOOK_TELEGRAM_CTA);
       assert.deepStrictEqual(byPlatform.facebook.platformSpecificData, { contentType: 'reel' });
+      assert.strictEqual(byPlatform.youtube.customContent, body.content + '\n\n#Shorts #arbitrage');
       assert.strictEqual(byPlatform.youtube.platformSpecificData.visibility, 'public');
       assert.strictEqual(byPlatform.youtube.platformSpecificData.madeForKids, false);
+      assert.strictEqual(byPlatform.youtube.platformSpecificData.firstComment, YOUTUBE_FIRST_COMMENT);
       assert.ok(byPlatform.youtube.platformSpecificData.title.length <= 100);
       assert.match(byPlatform.youtube.platformSpecificData.title, /Kalderix proof/);
       assert.ok(byPlatform.youtube.customContent.length <= 5000);
+      assert.strictEqual(byPlatform.tiktok.customContent, body.content + '\n\n#arbitrage #trading #kalderix');
+      assert.ok(!body.content.includes('t.me/KalderixUser'), 'post-level base caption stays unchanged');
       assert.deepStrictEqual(body.tiktokSettings, {
         privacy_level: 'PUBLIC_TO_EVERYONE',
         allow_comment: true,
@@ -934,6 +941,115 @@ ZERNIO_API_KEY=${JSON.stringify(API_KEY)}
       });
       assert.strictEqual(skipRes.code, 0, skipRes.logs);
       assert.strictEqual(state.requests.length, before, 'recap never calls Zernio');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Facebook Reel Telegram CTA is appended in profits and withdraw modes without altering existing captions', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const profits = await runHelper(state, fixture, { date: '2026-12-14' });
+      assert.strictEqual(profits.code, 0, profits.logs);
+      const withdraw = await runHelper(state, fixture, { mode: 'withdraw', date: '2026-12-15' });
+      assert.strictEqual(withdraw.code, 0, withdraw.logs);
+
+      const posts = state.requests.filter((r) => r.path === '/api/v1/posts');
+      assert.strictEqual(posts.length, 2);
+      const profitBody = parsePostBody(posts[0]);
+      const withdrawBody = parsePostBody(posts[1]);
+
+      const profitFacebook = profitBody.platforms.find((p) => p.platform === 'facebook');
+      assert.strictEqual(
+        profitFacebook.customContent,
+        profitBody.content + '\n\n#Reels #arbitrage\n\n' + FACEBOOK_TELEGRAM_CTA
+      );
+      assert.match(profitFacebook.customContent, /Today's P&L: \+\$68\.00/);
+      assert.match(profitFacebook.customContent, /Test the exact same engine free with the \$50 promo credit/);
+      assert.ok(profitFacebook.customContent.endsWith(FACEBOOK_TELEGRAM_CTA));
+      assert.ok(!profitBody.content.includes('t.me/KalderixUser'));
+
+      const withdrawFacebook = withdrawBody.platforms.find((p) => p.platform === 'facebook');
+      assert.strictEqual(
+        withdrawFacebook.customContent,
+        withdrawBody.content + '\n\n#Reels #arbitrage\n\n' + FACEBOOK_TELEGRAM_CTA
+      );
+      assert.match(withdrawFacebook.customContent, /Kalderix \| withdrawal receipt/);
+      assert.match(withdrawFacebook.customContent, /\$300\.00 USDT on TRC20/);
+
+      const profitTikTok = profitBody.platforms.find((p) => p.platform === 'tiktok');
+      assert.ok(!profitTikTok.customContent.includes(FACEBOOK_TELEGRAM_CTA));
+      const profitYouTube = profitBody.platforms.find((p) => p.platform === 'youtube');
+      assert.strictEqual(profitYouTube.platformSpecificData.firstComment, YOUTUBE_FIRST_COMMENT);
+      assert.ok(!profitYouTube.customContent.includes('t.me/KalderixUser'));
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('YouTube gets the exact first comment after upload, visibility stays unchanged, and pin limitation is logged', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, {
+        env: { ZERNIO_YOUTUBE_VISIBILITY: 'private' },
+      });
+      assert.strictEqual(res.code, 0, res.logs);
+      const postReq = state.requests.find((r) => r.path === '/api/v1/posts');
+      const body = parsePostBody(postReq);
+      const youtube = body.platforms.find((p) => p.platform === 'youtube');
+
+      assert.strictEqual(youtube.platformSpecificData.firstComment, YOUTUBE_FIRST_COMMENT);
+      assert.ok(YOUTUBE_FIRST_COMMENT.startsWith('Follow our trading journey and see more updates and proof on Telegram: https://t.me/KalderixUser'));
+      assert.ok(YOUTUBE_FIRST_COMMENT.includes('Register with Kalderix: https://kalderix.co/signup?ref=KDX-9EAR8Y'));
+      assert.strictEqual(youtube.platformSpecificData.visibility, 'private');
+      assert.strictEqual(youtube.platformSpecificData.madeForKids, false);
+      assert.strictEqual(youtube.customContent, body.content + '\n\n#Shorts #arbitrage');
+      assert.ok(youtube.platformSpecificData.title.length <= 100);
+
+      assert.match(res.stdout, /youtube first comment enabled after upload; pinning is not supported by the YouTube API/);
+      assert.strictEqual(state.requests.some((r) => /\/pin$/.test(r.path)), false, 'no unsupported YouTube pin call');
+      assert.strictEqual(state.requests.some((r) => r.path.includes('/inbox/comments')), false);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('promotion applies only to future post creation with no edit, republish, duplicate or existing-post requests', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.deepStrictEqual(
+        state.requests.map((r) => `${r.method} ${r.path}`),
+        [
+          'GET /api/v1/accounts/health',
+          'POST /api/v1/media/presign',
+          'PUT /storage/upload',
+          'POST /api/v1/posts',
+        ]
+      );
+      assert.strictEqual(state.requests.filter((r) => r.path === '/api/v1/posts').length, 1);
+      for (const forbidden of [
+        '/update-metadata',
+        '/inbox/comments',
+        '/edit',
+        '/retry',
+        '/unpublish',
+        '/pin',
+        '/posts/',
+      ]) {
+        assert.ok(!HELPER_SRC.includes(forbidden), `helper must not call ${forbidden}`);
+      }
+      assert.ok(!HELPER_SRC.includes('6b202d983cd02b2a2f65fcf2'), 'no existing post ID is referenced');
     } finally {
       fs.rmSync(fixture.dir, { recursive: true, force: true });
     }
