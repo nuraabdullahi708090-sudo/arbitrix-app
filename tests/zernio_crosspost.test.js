@@ -1,0 +1,637 @@
+'use strict';
+/**
+ * Zernio cross-posting for proof videos.
+ *
+ * The real helper script (scripts/zernio_crosspost.py) runs against a local
+ * mock Zernio API implementing the documented presign -> PUT -> POST flow.
+ * Telegram isolation is proven by executing the real shell upload tail with a
+ * fake curl: a failed sendVideo must never reach the helper/API.
+ */
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const { readLf } = require('./helpers/text');
+
+const ROOT = path.join(__dirname, '..');
+const HELPER = path.join(ROOT, 'scripts', 'zernio_crosspost.py');
+const SHELL = path.join(ROOT, 'daily_tg_proof.sh');
+const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'tg-proof.yml');
+const ENV_EXAMPLE = path.join(ROOT, '.env.example');
+const SHELL_SRC = readLf(SHELL);
+const WORKFLOW_SRC = readLf(WORKFLOW);
+const ENV_EXAMPLE_SRC = readLf(ENV_EXAMPLE);
+
+const PYTHON_OK = !spawnSync('python3', ['--version'], { encoding: 'utf8' }).error;
+const BASH_OK = !spawnSync('bash', ['--version'], { encoding: 'utf8' }).error;
+
+const API_KEY = 'test-zernio-api-secret-123';
+const PRESIGN_SIG = 'presign-secret-signature-456';
+const VIDEO_BYTES = Buffer.from('fake-mp4-video-bytes-for-zernio-upload');
+
+function startMock(overrides = {}) {
+  return new Promise((resolve) => {
+    const state = { requests: [], origin: '', base: '' };
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        const url = new URL(req.url, state.origin);
+        state.requests.push({
+          method: req.method,
+          path: url.pathname,
+          rawUrl: req.url,
+          headers: req.headers,
+          body,
+        });
+
+        if (req.method === 'POST' && url.pathname === '/api/v1/media/presign') {
+          if (overrides.presign) return overrides.presign(req, res, body, state);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            uploadUrl: `${state.origin}/storage/upload?X-Amz-Signature=${PRESIGN_SIG}`,
+            publicUrl: 'https://media.zernio.com/temp/proof-test.mp4',
+            key: 'temp/proof-test.mp4',
+            expiresIn: 3600,
+          }));
+          return;
+        }
+
+        if (req.method === 'PUT' && url.pathname === '/storage/upload') {
+          if (overrides.upload) return overrides.upload(req, res, body, state);
+          res.writeHead(200, { ETag: '"mock-etag"' });
+          res.end();
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/v1/posts') {
+          if (overrides.post) return overrides.post(req, res, body, state);
+          res.writeHead(201, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            message: 'Post published successfully',
+            post: {
+              _id: 'post-123',
+              status: 'published',
+              platforms: [
+                { platform: 'tiktok', status: 'published' },
+                { platform: 'facebook', status: 'published' },
+                { platform: 'youtube', status: 'published' },
+              ],
+            },
+          }));
+          return;
+        }
+
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'not found' }));
+      });
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      state.origin = `http://127.0.0.1:${port}`;
+      state.base = `${state.origin}/api/v1`;
+      resolve({ server, state });
+    });
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => server.close(resolve));
+}
+
+function spawnAsync(command, args, options) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, options);
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('close', (code) => resolve({ code, stdout, stderr, logs: stdout + stderr }));
+  });
+}
+
+function makeFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zernio-crosspost-'));
+  const video = path.join(dir, 'tg-proof-2026-12-14.mp4');
+  const stats = path.join(dir, '.tg-stats-2026-12-14.json');
+  fs.writeFileSync(video, VIDEO_BYTES);
+  fs.writeFileSync(stats, JSON.stringify({
+    balance: 3000,
+    pnl: 68,
+    pnl_pct: 2.32,
+    trades: 12,
+    wins: 10,
+    avg: 5.67,
+    best: 14.2,
+    starting: 2932,
+  }));
+  return { dir, video, stats };
+}
+
+function baseEnv(state, overrides = {}) {
+  const env = Object.assign({}, process.env, {
+    ZERNIO_API_KEY: API_KEY,
+    ZERNIO_PLATFORMS: 'tiktok,facebook,youtube',
+    ZERNIO_TIKTOK_ACCOUNT_ID: 'acct-tiktok',
+    ZERNIO_FACEBOOK_ACCOUNT_ID: 'acct-facebook',
+    ZERNIO_YOUTUBE_ACCOUNT_ID: 'acct-youtube',
+    ZERNIO_API_BASE: state.base,
+    ZERNIO_RETRY_DELAY_SECONDS: '0',
+    ZERNIO_MAX_ATTEMPTS: '1',
+  });
+  for (const key of Object.keys(overrides)) {
+    if (overrides[key] === undefined) delete env[key];
+    else env[key] = overrides[key];
+  }
+  return env;
+}
+
+async function runHelper(state, fixture, options = {}) {
+  const args = [
+    HELPER,
+    '--video', fixture.video,
+    '--mode', options.mode || 'profits',
+    '--angle', options.angle || 'overnight',
+    '--date', options.date || '2026-12-14',
+    '--stats', fixture.stats,
+    '--withdraw-amount', options.withdrawAmount || '300',
+  ];
+  if (options.dryRun) args.push('--dry-run');
+  const result = await spawnAsync('python3', args, {
+    cwd: ROOT,
+    env: baseEnv(state, options.env || {}),
+  });
+  return result;
+}
+
+async function withMock(overrides, fn) {
+  const { server, state } = await startMock(overrides);
+  try {
+    return await fn(state);
+  } finally {
+    await closeServer(server);
+  }
+}
+
+function parsePostBody(request) {
+  return JSON.parse(request.body.toString('utf8'));
+}
+
+test('successful presign sends filename, contentType and byte size with Bearer auth', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      const presign = state.requests.find((r) => r.path === '/api/v1/media/presign');
+      assert.ok(presign, 'presign request captured');
+      assert.strictEqual(presign.method, 'POST');
+      assert.strictEqual(presign.headers.authorization, `Bearer ${API_KEY}`);
+      assert.strictEqual(presign.headers['content-type'], 'application/json');
+      assert.deepStrictEqual(JSON.parse(presign.body.toString('utf8')), {
+        filename: 'tg-proof-2026-12-14.mp4',
+        contentType: 'video/mp4',
+        size: VIDEO_BYTES.length,
+      });
+      assert.match(res.stdout, /Zernio: presigned media/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('successful PUT uploads exact MP4 bytes to uploadUrl without Authorization', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      const upload = state.requests.find((r) => r.path === '/storage/upload');
+      assert.ok(upload, 'upload PUT captured');
+      assert.strictEqual(upload.method, 'PUT');
+      assert.strictEqual(upload.headers['content-type'], 'video/mp4');
+      assert.strictEqual(upload.headers.authorization, undefined, 'no auth on storage upload');
+      assert.ok(upload.rawUrl.includes(`X-Amz-Signature=${PRESIGN_SIG}`));
+      assert.deepStrictEqual(upload.body, VIDEO_BYTES);
+      assert.match(res.stdout, /Zernio: uploaded video/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('successful post creation uses documented body, platform captions and idempotency', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      const postReq = state.requests.find((r) => r.path === '/api/v1/posts');
+      assert.ok(postReq, 'post request captured');
+      assert.strictEqual(postReq.method, 'POST');
+      assert.strictEqual(postReq.headers.authorization, `Bearer ${API_KEY}`);
+      assert.match(postReq.headers['idempotency-key'], /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      const body = parsePostBody(postReq);
+      assert.strictEqual(body.publishNow, true);
+      assert.deepStrictEqual(body.mediaItems, [
+        { url: 'https://media.zernio.com/temp/proof-test.mp4', type: 'video' },
+      ]);
+      assert.ok(typeof body.content === 'string' && body.content.length > 0);
+      assert.ok(!/<[^>]+>/.test(body.content), 'plain-text base caption has no HTML tags');
+      assert.ok(!body.content.includes('&amp;'), 'plain-text base caption has no HTML entities');
+      assert.match(body.content, /\$68\.00/);
+      assert.match(body.content, /\+2\.32%/);
+      assert.match(body.content, /12 automated executions/);
+      assert.match(body.content, /\$50 promo credit/);
+      assert.match(body.content, /\$50\+ USDT \(TRC20\)/);
+
+      const platforms = body.platforms;
+      assert.strictEqual(platforms.length, 3);
+      const byPlatform = Object.fromEntries(platforms.map((p) => [p.platform, p]));
+      assert.deepStrictEqual(Object.keys(byPlatform).sort(), ['facebook', 'tiktok', 'youtube']);
+      assert.strictEqual(byPlatform.tiktok.accountId, 'acct-tiktok');
+      assert.strictEqual(byPlatform.facebook.accountId, 'acct-facebook');
+      assert.strictEqual(byPlatform.youtube.accountId, 'acct-youtube');
+      for (const target of platforms) {
+        assert.ok(target.customContent, `${target.platform} has customContent`);
+        assert.ok(!/<[^>]+>/.test(target.customContent), `${target.platform} caption is plain text`);
+        assert.ok(!target.customContent.includes('&amp;'));
+      }
+      assert.deepStrictEqual(byPlatform.facebook.platformSpecificData, { contentType: 'reel' });
+      assert.strictEqual(byPlatform.youtube.platformSpecificData.visibility, 'public');
+      assert.strictEqual(byPlatform.youtube.platformSpecificData.madeForKids, false);
+      assert.ok(byPlatform.youtube.platformSpecificData.title.length <= 100);
+      assert.match(byPlatform.youtube.platformSpecificData.title, /Kalderix proof/);
+      assert.ok(byPlatform.youtube.customContent.length <= 5000);
+      assert.deepStrictEqual(body.tiktokSettings, {
+        privacy_level: 'PUBLIC_TO_EVERYONE',
+        allow_comment: true,
+        allow_duet: true,
+        allow_stitch: true,
+        content_preview_confirmed: true,
+        express_consent_given: true,
+      });
+      assert.match(res.stdout, /published post_id=post-123/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('recap mode skips Zernio with no HTTP requests', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, { mode: 'recap' });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.strictEqual(state.requests.length, 0);
+      assert.match(res.stdout, /skipped \(recap/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('dry run skips Zernio with no HTTP requests', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, { dryRun: true });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.strictEqual(state.requests.length, 0);
+      assert.match(res.stdout, /skipped \(dry run\)/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('missing API key skips Zernio gracefully with no HTTP requests', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, { env: { ZERNIO_API_KEY: undefined } });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.strictEqual(state.requests.length, 0);
+      assert.match(res.stdout, /skipped \(ZERNIO_API_KEY is not set\)/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('missing account ID skips only that platform with a warning', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, {
+        env: {
+          ZERNIO_PLATFORMS: undefined,
+          ZERNIO_FACEBOOK_ACCOUNT_ID: undefined,
+        },
+      });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.match(res.stdout, /skipping facebook \(missing ZERNIO_FACEBOOK_ACCOUNT_ID\)/);
+      const postReq = state.requests.find((r) => r.path === '/api/v1/posts');
+      const body = parsePostBody(postReq);
+      assert.deepStrictEqual(body.platforms.map((p) => p.platform).sort(), ['tiktok', 'youtube']);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('individual platform failures return 207 but stay non-fatal', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  const partial = {
+    message: 'Post published to 1 of 2 platforms',
+    post: {
+      _id: 'post-partial',
+      status: 'partial',
+      platforms: [
+        { platform: 'tiktok', status: 'published' },
+        { platform: 'facebook', status: 'failed', errorMessage: 'Meta rejected the reel' },
+      ],
+    },
+    platformResults: [
+      { platform: 'tiktok', status: 'published', error: null },
+      { platform: 'facebook', status: 'failed', error: 'Meta rejected the reel' },
+    ],
+  };
+  await withMock({
+    post: (req, res) => {
+      res.writeHead(207, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(partial));
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.match(res.stdout, /partially published post_id=post-partial status=partial/);
+      assert.match(res.stdout, /tiktok=published/);
+      assert.match(res.stdout, /facebook=failed/);
+      assert.match(res.stdout, /Meta rejected the reel/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('transient post failure retries with the same Idempotency-Key', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  let calls = 0;
+  await withMock({
+    post: (req, res) => {
+      calls += 1;
+      if (calls === 1) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'temporary upstream error', code: 'bad_gateway' }));
+        return;
+      }
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        message: 'Post published successfully',
+        post: { _id: 'post-retry', status: 'published', platforms: [] },
+      }));
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture, {
+        env: { ZERNIO_MAX_ATTEMPTS: '2' },
+      });
+      assert.strictEqual(res.code, 0, res.logs);
+      const posts = state.requests.filter((r) => r.path === '/api/v1/posts');
+      assert.strictEqual(posts.length, 2);
+      assert.strictEqual(posts[0].headers['idempotency-key'], posts[1].headers['idempotency-key']);
+      assert.match(res.stdout, /retrying in 0s \(attempt 2\/2\)/);
+      assert.match(res.stdout, /published post_id=post-retry/);
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Zernio HTTP failures are non-fatal and API/presign secrets never appear in logs', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({
+    post: (req, res) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        error: `server error for ${API_KEY}`,
+        code: 'internal_error',
+      }));
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.match(res.logs, /post creation failed \(HTTP 500/);
+      assert.ok(!res.logs.includes(API_KEY), 'API key must never be logged');
+      assert.ok(!res.logs.includes(PRESIGN_SIG), 'presigned upload signature must never be logged');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('upload failure stops before post creation and logs no secrets', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({
+    upload: (req, res) => {
+      res.writeHead(403);
+      res.end('access denied');
+    },
+  }, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const res = await runHelper(state, fixture);
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.strictEqual(state.requests.some((r) => r.path === '/api/v1/posts'), false);
+      assert.match(res.stdout, /upload failed \(HTTP 403\)/);
+      assert.ok(!res.logs.includes(API_KEY));
+      assert.ok(!res.logs.includes(PRESIGN_SIG));
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('idempotency key is stable per proof and changes for a different date', async (t) => {
+  if (!PYTHON_OK) return t.skip('python3 is not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      await runHelper(state, fixture);
+      await runHelper(state, fixture);
+      await runHelper(state, fixture, { date: '2026-12-15' });
+      const keys = state.requests
+        .filter((r) => r.path === '/api/v1/posts')
+        .map((r) => r.headers['idempotency-key']);
+      assert.strictEqual(keys.length, 3);
+      assert.strictEqual(keys[0], keys[1], 'retry of the same proof reuses the key');
+      assert.notStrictEqual(keys[0], keys[2], 'a different proof date gets a new key');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Telegram failure prevents Zernio publishing (real shell upload tail)', async (t) => {
+  if (!BASH_OK || !PYTHON_OK) return t.skip('bash/python3 not available');
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const tailStart = SHELL_SRC.indexOf('say "uploading to Telegram chat');
+      assert.ok(tailStart > 0, 'Telegram video tail exists');
+      const tail = SHELL_SRC.slice(tailStart);
+      const fn = SHELL_SRC.match(/crosspost_zernio\(\) \{[\s\S]*?\n\}/);
+      assert.ok(fn, 'crosspost_zernio function exists');
+      const script = `
+say() { printf '==> %s\\n' "$*"; }
+warn() { printf '!! %s\\n' "$*" >&2; }
+die() { printf 'ERR %s\\n' "$*" >&2; exit 1; }
+curl() { printf '%s' "$FAKE_TG_RESPONSE"; }
+${fn[0]}
+ROOT=${JSON.stringify(ROOT)}
+MODE=profits
+ANGLE=overnight
+DATE=2026-12-14
+DRY_RUN=0
+W=1080
+H=1920
+TG_CHAT_ID=test-chat
+TG_BOT_TOKEN=test-token
+OUT_VIDEO=${JSON.stringify(fixture.video)}
+OUT_CAPTION=/dev/null
+STATS_JSON=${JSON.stringify(fixture.stats)}
+WITHDRAW_AMOUNT=300
+REPLY_MARKUP=
+${tail}
+`;
+      const res = await spawnAsync('bash', ['-c', script], {
+        cwd: ROOT,
+        env: baseEnv(state, {
+          FAKE_TG_RESPONSE: JSON.stringify({ ok: false, description: 'Bad Request' }),
+        }),
+      });
+      assert.notStrictEqual(res.code, 0, 'Telegram failure still fails the run');
+      assert.match(res.stderr, /Telegram rejected the upload/);
+      assert.strictEqual(state.requests.length, 0, 'Zernio must not be called when Telegram fails');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Telegram success runs Zernio afterwards; recap/dry-run remain isolated', async (t) => {
+  if (!BASH_OK || !PYTHON_OK) return t.skip('bash/python3 not available');
+  const partialSource = SHELL_SRC.slice(SHELL_SRC.indexOf('say "uploading to Telegram chat'));
+  const fn = SHELL_SRC.match(/crosspost_zernio\(\) \{[\s\S]*?\n\}/);
+  assert.ok(fn);
+  const tailStart = SHELL_SRC.indexOf('say "uploading to Telegram chat');
+  assert.ok(tailStart > 0);
+
+  await withMock({}, async (state) => {
+    const fixture = makeFixture();
+    try {
+      const tail = partialSource;
+      const script = `
+say() { printf '==> %s\\n' "$*"; }
+warn() { printf '!! %s\\n' "$*" >&2; }
+die() { printf 'ERR %s\\n' "$*" >&2; exit 1; }
+curl() { printf '%s' "$FAKE_TG_RESPONSE"; }
+${fn[0]}
+ROOT=${JSON.stringify(ROOT)}
+MODE=profits
+ANGLE=overnight
+DATE=2026-12-14
+DRY_RUN=0
+W=1080
+H=1920
+TG_CHAT_ID=test-chat
+TG_BOT_TOKEN=test-token
+OUT_VIDEO=${JSON.stringify(fixture.video)}
+OUT_CAPTION=/dev/null
+STATS_JSON=${JSON.stringify(fixture.stats)}
+WITHDRAW_AMOUNT=300
+REPLY_MARKUP=
+${tail}
+`;
+      const res = await spawnAsync('bash', ['-c', script], {
+        cwd: ROOT,
+        env: baseEnv(state, {
+          FAKE_TG_RESPONSE: JSON.stringify({ ok: true, result: { message_id: 99 } }),
+        }),
+      });
+      assert.strictEqual(res.code, 0, res.logs);
+      assert.match(res.stdout, /posted to Telegram \(message_id=99\)/);
+      assert.strictEqual(state.requests.filter((r) => r.path === '/api/v1/posts').length, 1);
+      assert.match(res.stdout, /Zernio: published post_id=post-123/);
+
+      const before = state.requests.length;
+      const skipScript = `
+say() { printf '==> %s\\n' "$*"; }
+warn() { printf '!! %s\\n' "$*" >&2; }
+die() { exit 1; }
+${fn[0]}
+ROOT=${JSON.stringify(ROOT)}
+MODE=recap
+ANGLE=usdt_guide
+DATE=2026-12-14
+DRY_RUN=0
+OUT_VIDEO=${JSON.stringify(fixture.video)}
+STATS_JSON=${JSON.stringify(fixture.stats)}
+WITHDRAW_AMOUNT=300
+ZERNIO_API_KEY=${JSON.stringify(API_KEY)}
+`;
+      const skipRes = await spawnAsync('bash', ['-c', `${skipScript}\ncrosspost_zernio`], {
+        cwd: ROOT,
+        env: baseEnv(state),
+      });
+      assert.strictEqual(skipRes.code, 0, skipRes.logs);
+      assert.strictEqual(state.requests.length, before, 'recap never calls Zernio');
+    } finally {
+      fs.rmSync(fixture.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('workflow and env docs expose Zernio configuration without breaking Telegram', () => {
+  assert.match(WORKFLOW_SRC, /^  ZERNIO_API_KEY: \$\{\{ secrets\.ZERNIO_API_KEY \}\}$/m);
+  assert.match(WORKFLOW_SRC, /^  ZERNIO_PLATFORMS: \$\{\{ vars\.ZERNIO_PLATFORMS \|\| secrets\.ZERNIO_PLATFORMS \}\}$/m);
+  assert.match(WORKFLOW_SRC, /^  ZERNIO_TIKTOK_ACCOUNT_ID: /m);
+  assert.match(WORKFLOW_SRC, /^  ZERNIO_FACEBOOK_ACCOUNT_ID: /m);
+  assert.match(WORKFLOW_SRC, /^  ZERNIO_YOUTUBE_ACCOUNT_ID: /m);
+  assert.match(WORKFLOW_SRC, /ZERNIO_API_KEY  secret from https:\/\/docs\.zernio\.com\/guides\/media-uploads/);
+  assert.match(ENV_EXAMPLE_SRC, /^ZERNIO_API_KEY=$/m);
+  assert.match(ENV_EXAMPLE_SRC, /^ZERNIO_PLATFORMS=tiktok,facebook,youtube$/m);
+  assert.match(ENV_EXAMPLE_SRC, /^ZERNIO_TIKTOK_ACCOUNT_ID=$/m);
+  assert.match(ENV_EXAMPLE_SRC, /^ZERNIO_FACEBOOK_ACCOUNT_ID=$/m);
+  assert.match(ENV_EXAMPLE_SRC, /^ZERNIO_YOUTUBE_ACCOUNT_ID=$/m);
+
+  // The call must be inside the Telegram sendVideo ok branch, after the
+  // response check, never before it or in the rejection branch.
+  const sendVideo = SHELL_SRC.indexOf('/sendVideo');
+  const caseStart = SHELL_SRC.indexOf('case "$RESP" in', sendVideo);
+  const okBranch = SHELL_SRC.indexOf('*\'"ok":true\'*)', caseStart);
+  const zernioCall = SHELL_SRC.indexOf('crosspost_zernio', okBranch);
+  const rejectBranch = SHELL_SRC.indexOf('*) die "Telegram rejected the upload', caseStart);
+  assert.ok(caseStart > 0 && okBranch > caseStart && zernioCall > okBranch && rejectBranch > zernioCall);
+  assert.ok(!SHELL_SRC.slice(rejectBranch).includes('crosspost_zernio'));
+  assert.match(SHELL_SRC, /\[ "\$MODE" = "profits" \] \|\| \[ "\$MODE" = "withdraw" \]/);
+  assert.match(SHELL_SRC, /\[ "\$DRY_RUN" -eq 0 \]/);
+});

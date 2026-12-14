@@ -44,6 +44,11 @@
 #   TG_PROFITS_TARGET_PNL             optional; Today's P&L seeded for profits runs ($68)
 #   TG_PROFITS_SEED                   set 0 to skip the off-camera profits seed
 #   TG_PROJECT                        optional; explainroo project dir override
+#   ZERNIO_API_KEY                    optional; cross-post video posts through Zernio
+#   ZERNIO_PLATFORMS                  default tiktok,facebook,youtube
+#   ZERNIO_TIKTOK_ACCOUNT_ID          connected Zernio account ids; a missing
+#   ZERNIO_FACEBOOK_ACCOUNT_ID        platform id skips that platform with warning
+#   ZERNIO_YOUTUBE_ACCOUNT_ID
 #
 # Every run signs in with SANDBOX_EMAIL/SANDBOX_PASSWORD as "before" steps, which
 # explainroo runs before recording starts - so the video never shows a login
@@ -1003,6 +1008,36 @@ CAP
   esac
 }
 
+# ------------------------------------------------------------------ zernio
+# Best-effort cross-post of a completed video post. Called ONLY after Telegram
+# sendVideo succeeds; every failure is logged and swallowed so a Zernio problem
+# can never turn a successful Telegram run into a failed job.
+crosspost_zernio() {
+  [ "$MODE" = "profits" ] || [ "$MODE" = "withdraw" ] || return 0
+  [ "$DRY_RUN" -eq 0 ] || return 0
+  if [ -z "${ZERNIO_API_KEY:-}" ]; then
+    say "Zernio: skipped (ZERNIO_API_KEY not set)"
+    return 0
+  fi
+  if [ ! -s "$OUT_VIDEO" ]; then
+    warn "Zernio: skipped (video file missing: $OUT_VIDEO)"
+    return 0
+  fi
+  say "Zernio: cross-posting video to configured platforms"
+  if python3 "$ROOT/scripts/zernio_crosspost.py" \
+      --video "$OUT_VIDEO" \
+      --mode "$MODE" \
+      --angle "$ANGLE" \
+      --date "$DATE" \
+      --stats "$STATS_JSON" \
+      --withdraw-amount "$WITHDRAW_AMOUNT"; then
+    :
+  else
+    warn "Zernio: cross-post failed (non-fatal; Telegram post already published)"
+  fi
+  return 0
+}
+
 # ---------------------------------------------------------------------- record
 record_clip() {  # $1 = name
   local name="$1"
@@ -1115,6 +1150,7 @@ RESP="$(curl -sS --max-time 600 "${VIDEO_ARGS[@]}" \
 
 case "$RESP" in
   *'"ok":true'*)
-    say "posted to Telegram (message_id=$(printf '%s' "$RESP" | sed -n 's/.*"message_id":\([0-9]*\).*/\1/p'))" ;;
+    say "posted to Telegram (message_id=$(printf '%s' "$RESP" | sed -n 's/.*"message_id":\([0-9]*\).*/\1/p'))"
+    crosspost_zernio ;;
   *) die "Telegram rejected the upload: ${RESP:0:400}" ;;
 esac
