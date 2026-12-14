@@ -591,7 +591,7 @@ profits_seed_pnl() {
   set +e
   out="$(python3 - "$SITE" "$SANDBOX_EMAIL" "$SANDBOX_PASSWORD" \
            "${TG_PROFITS_TARGET_PNL:-68}" "$WITHDRAW_TOPUP_TO" <<'PY'
-import json, os, sys, time, urllib.request
+import json, math, os, sys, time, urllib.request
 
 site, email, password, target_raw, goal_raw = sys.argv[1:6]
 site = site.rstrip('/')
@@ -641,27 +641,6 @@ if pnl < 55.0 and window_trades > 0:
     except Exception as e:
         print('sandbox reset failed: {}'.format(e), file=sys.stderr)
 
-seed_net = 0.0
-if pnl < 55.0:
-    seed_net = target - pnl
-elif pnl <= 140.0:
-    if window_trades >= 3:
-        print('OK balance={:.2f} pnl={:+.2f} window_trades={} (already in range)'.format(balance, pnl, window_trades))
-        raise SystemExit(0)
-    room = 135.0 - pnl
-    if room >= 10.0:
-        seed_net = min(room, max(target - pnl, 10.0))
-    else:
-        print('OK balance={:.2f} pnl={:+.2f} (already in range)'.format(balance, pnl))
-        raise SystemExit(0)
-else:
-    print('WARN pnl={:+.2f} is above +$140; not seeding'.format(pnl))
-    raise SystemExit(0)
-
-seed_net = round(seed_net, 2)
-if seed_net <= 0:
-    raise SystemExit(0)
-
 # Deterministic profile: 10 wins + 2 small early losses across the five asset
 # classes, scaled so the batch sums to seed_net. The losses sit early, leaving
 # a clean upward 30m equity curve ending at the top-up target.
@@ -680,6 +659,29 @@ template = [
     ('XAU/USD', 'Spot\u2192Futures', 9.85),
 ]
 base_sum = sum(t[2] for t in template)
+min_leg = min(abs(t[2]) for t in template)
+min_seed_net = math.ceil((0.4 * base_sum / min_leg) * 100) / 100
+
+seed_net = 0.0
+if pnl < 55.0:
+    seed_net = max(target - pnl, min_seed_net)
+elif pnl <= 140.0:
+    if window_trades >= 3:
+        print('OK balance={:.2f} pnl={:+.2f} window_trades={} (already in range)'.format(balance, pnl, window_trades))
+        raise SystemExit(0)
+    room = 135.0 - pnl
+    if room < min_seed_net:
+        print('OK balance={:.2f} pnl={:+.2f} (already in range; available room ${:.2f} is below minimum viable seed ${:.2f}; not seeding)'.format(balance, pnl, max(room, 0.0), min_seed_net))
+        raise SystemExit(0)
+    seed_net = min(room, max(target - pnl, min_seed_net))
+else:
+    print('WARN pnl={:+.2f} is above +$140; not seeding'.format(pnl))
+    raise SystemExit(0)
+
+seed_net = round(seed_net, 2)
+if seed_net <= 0:
+    raise SystemExit(0)
+
 scale = seed_net / base_sum
 amounts = [round(t[2] * scale, 2) for t in template]
 diff = round(seed_net - sum(amounts), 2)
