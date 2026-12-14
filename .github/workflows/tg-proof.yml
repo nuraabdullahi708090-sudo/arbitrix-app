@@ -17,6 +17,7 @@ name: Telegram proof posts
 #   TG_BOT_TOKEN, TG_CHAT_ID, SANDBOX_EMAIL, SANDBOX_PASSWORD
 # Optional:
 #   SIGNUP_URL  (default https://kalderix.co/signup?ref=KDX-9EAR8Y)
+#   SUPPORT_TG_URL  (optional second inline button, e.g. https://t.me/YourUsername)
 #   APP_URL     (default https://arbitrix.pro/)
 #   ADMIN_CHAT_ID  where failure alerts go (preferred; falls back to TG_CHAT_ID)
 #
@@ -74,6 +75,7 @@ env:
   TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
   TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
   SIGNUP_URL: ${{ secrets.SIGNUP_URL }}
+  SUPPORT_TG_URL: ${{ secrets.SUPPORT_TG_URL }}
   SANDBOX_EMAIL: ${{ secrets.SANDBOX_EMAIL }}
   SANDBOX_PASSWORD: ${{ secrets.SANDBOX_PASSWORD }}
   KX_SITE: ${{ secrets.APP_URL }}

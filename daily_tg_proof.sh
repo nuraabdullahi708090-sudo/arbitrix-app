@@ -35,6 +35,9 @@
 #                                     (KX_EMAIL / KX_PASSWORD still work.)
 #   SIGNUP_URL                        the button's destination; defaults to the
 #                                     referral link below
+#   SUPPORT_TG_URL                    optional; second inline button for direct
+#                                     DMs (https://t.me/YourUsername). Empty keeps
+#                                     the single Claim $50 Promo Credit button.
 #   TG_SANDBOX_TOPUP_TO               balance a withdraw run tops up to ($3000)
 #   TG_WITHDRAW_BALANCE_MIN           top up below this balance ($1500)
 #   TG_WITHDRAW_AMOUNT                optional; amount sent in withdraw mode ($300)
@@ -88,14 +91,19 @@ recap_auto_angle() {
   fi
 }
 
-# The inline button under every post. JSON is built with python so the payload
+# The inline buttons under every post. JSON is built with python so the payload
 # is escaped correctly - Telegram answers 400 for malformed reply_markup.
+# Row 1 is always the signup CTA; row 2 is the optional support DM button.
 build_markup() {
   [ -n "${SIGNUP_URL:-}" ] || return 0
-  python3 - "$SIGNUP_URL" <<'PY'
+  python3 - "$SIGNUP_URL" "${SUPPORT_TG_URL:-}" <<'PY'
 import json, sys
-print(json.dumps({"inline_keyboard": [[{"text": "\u26a1 Claim $50 Promo Credit",
-                                        "url": sys.argv[1]}]]}, ensure_ascii=False))
+signup = sys.argv[1]
+support = sys.argv[2] if len(sys.argv) > 2 else ""
+rows = [[{"text": "\u26a1 Claim $50 Promo Credit", "url": signup}]]
+if support:
+    rows.append([{"text": "\U0001F4AC Questions / Deposit Help? DM Me", "url": support}])
+print(json.dumps({"inline_keyboard": rows}, ensure_ascii=False))
 PY
 }
 
@@ -186,6 +194,13 @@ case "$SIGNUP_URL" in
   https://*) ;;
   *) warn "SIGNUP_URL is not an https URL ('$SIGNUP_URL') - posting WITHOUT the CTA button"
      SIGNUP_URL="" ;;
+esac
+SUPPORT_TG_URL="${SUPPORT_TG_URL:-}"
+case "$SUPPORT_TG_URL" in
+  '') ;;
+  https://*) ;;
+  *) warn "SUPPORT_TG_URL is not an https URL ('$SUPPORT_TG_URL') - omitting the DM button"
+     SUPPORT_TG_URL="" ;;
 esac
 REPLY_MARKUP="$(build_markup)"
 STATS_JSON="$ROOT/.tg-stats-$DATE.json"
