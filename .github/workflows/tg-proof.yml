@@ -24,8 +24,16 @@ name: Telegram proof posts
 #   ZERNIO_API_KEY  secret from https://docs.zernio.com/guides/media-uploads
 #   ZERNIO_TIKTOK_ACCOUNT_ID, ZERNIO_FACEBOOK_ACCOUNT_ID,
 #   ZERNIO_YOUTUBE_ACCOUNT_ID  variables/secrets for connected accounts; a
-#                              missing id skips that platform with a warning
+#                              missing/invalid id skips that platform
 #   ZERNIO_PLATFORMS  optional variable, default tiktok,facebook,youtube
+#   ZERNIO_TIKTOK_CONSENT_CONFIRMED  must be true (after creator preview +
+#                                    express consent) to enable TikTok
+#   ZERNIO_TIKTOK_PRIVACY_LEVEL      required for TikTok: PUBLIC_TO_EVERYONE,
+#                                    MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR
+#                                    or SELF_ONLY
+#   ZERNIO_YOUTUBE_VISIBILITY        private (default), unlisted or public
+#   ZERNIO_TIKTOK_ALLOW_COMMENT/ALLOW_DUET/ALLOW_STITCH  default false
+#   ZERNIO_FACEBOOK_DRAFT            false (default) publishes Reel; true drafts
 #
 # Note: GitHub disables a scheduled workflow after 60 days without repository
 # activity, and scheduled runs can start a few minutes late under load.
@@ -89,10 +97,17 @@ env:
   TG_WITHDRAW_BALANCE_MIN: '1500'
   TG_WITHDRAW_AMOUNT: '300'
   ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
-  ZERNIO_PLATFORMS: ${{ vars.ZERNIO_PLATFORMS || secrets.ZERNIO_PLATFORMS }}
+  ZERNIO_PLATFORMS: ${{ vars.ZERNIO_PLATFORMS || secrets.ZERNIO_PLATFORMS || 'tiktok,facebook,youtube' }}
   ZERNIO_TIKTOK_ACCOUNT_ID: ${{ secrets.ZERNIO_TIKTOK_ACCOUNT_ID || vars.ZERNIO_TIKTOK_ACCOUNT_ID }}
   ZERNIO_FACEBOOK_ACCOUNT_ID: ${{ secrets.ZERNIO_FACEBOOK_ACCOUNT_ID || vars.ZERNIO_FACEBOOK_ACCOUNT_ID }}
   ZERNIO_YOUTUBE_ACCOUNT_ID: ${{ secrets.ZERNIO_YOUTUBE_ACCOUNT_ID || vars.ZERNIO_YOUTUBE_ACCOUNT_ID }}
+  ZERNIO_TIKTOK_CONSENT_CONFIRMED: ${{ vars.ZERNIO_TIKTOK_CONSENT_CONFIRMED || secrets.ZERNIO_TIKTOK_CONSENT_CONFIRMED }}
+  ZERNIO_TIKTOK_PRIVACY_LEVEL: ${{ vars.ZERNIO_TIKTOK_PRIVACY_LEVEL || secrets.ZERNIO_TIKTOK_PRIVACY_LEVEL }}
+  ZERNIO_TIKTOK_ALLOW_COMMENT: ${{ vars.ZERNIO_TIKTOK_ALLOW_COMMENT || secrets.ZERNIO_TIKTOK_ALLOW_COMMENT }}
+  ZERNIO_TIKTOK_ALLOW_DUET: ${{ vars.ZERNIO_TIKTOK_ALLOW_DUET || secrets.ZERNIO_TIKTOK_ALLOW_DUET }}
+  ZERNIO_TIKTOK_ALLOW_STITCH: ${{ vars.ZERNIO_TIKTOK_ALLOW_STITCH || secrets.ZERNIO_TIKTOK_ALLOW_STITCH }}
+  ZERNIO_YOUTUBE_VISIBILITY: ${{ vars.ZERNIO_YOUTUBE_VISIBILITY || secrets.ZERNIO_YOUTUBE_VISIBILITY }}
+  ZERNIO_FACEBOOK_DRAFT: ${{ vars.ZERNIO_FACEBOOK_DRAFT || secrets.ZERNIO_FACEBOOK_DRAFT }}
 
 jobs:
   post:

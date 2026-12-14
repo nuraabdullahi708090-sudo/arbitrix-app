@@ -4,11 +4,15 @@
 Documented API contract (https://docs.zernio.com/guides/media-uploads):
   1. POST {ZERNIO_API_BASE}/media/presign
      JSON: { filename, contentType: "video/mp4", size }
-  2. PUT <uploadUrl>
+  2. PUT <uploadUrl> (streamed from disk)
      Content-Type: video/mp4, no Authorization header
   3. POST {ZERNIO_API_BASE}/posts
      JSON: { content, mediaItems, platforms, publishNow: true }
      Header: Idempotency-Key (UUID for retry safety)
+
+Connected accounts are validated through GET /accounts/health before any
+upload or post. Optional per-platform visibility/consent settings are read
+from the environment; public publishing is never assumed for TikTok/YouTube.
 
 This helper never raises a failure into the caller: Telegram has already
 published, so any Zernio error is logged and the process exits 0.
@@ -22,7 +26,9 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 DEFAULT_API_BASE = "https://zernio.com/api/v1"
 DEFAULT_PLATFORMS = ("tiktok", "facebook", "youtube")
@@ -31,6 +37,14 @@ PLATFORM_ENV = {
     "facebook": "ZERNIO_FACEBOOK_ACCOUNT_ID",
     "youtube": "ZERNIO_YOUTUBE_ACCOUNT_ID",
 }
+ACCOUNT_ID_RE = re.compile(r"^[0-9a-fA-F]{24}$")
+TIKTOK_PRIVACY_LEVELS = (
+    "PUBLIC_TO_EVERYONE",
+    "MUTUAL_FOLLOW_FRIENDS",
+    "FOLLOWER_OF_CREATOR",
+    "SELF_ONLY",
+)
+YOUTUBE_VISIBILITIES = ("private", "unlisted", "public")
 VIDEO_CONTENT_TYPE = "video/mp4"
 TIKTOK_CAPTION_LIMIT = 2200
 YOUTUBE_TITLE_LIMIT = 100
@@ -46,6 +60,8 @@ def redact(value, secrets=()):
     for secret in secrets:
         if secret:
             text = text.replace(str(secret), "***")
+    text = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer ***", text)
+    text = re.sub(r"\bsk_[A-Za-z0-9_-]+\b", "sk_***", text)
     text = re.sub(r"[\r\n\t]+", " ", text).strip()
     return text[:300]
 
@@ -66,16 +82,16 @@ def safe_error(body, api_key):
         return "no JSON error details"
     secrets = (api_key,)
     parts = []
-    for key in ("code", "type", "param"):
+    for key in ("code", "type", "param", "platform"):
         if data.get(key):
             parts.append(f"{key}={redact(data[key], secrets)}")
     if data.get("error"):
         parts.append(f"error={redact(data['error'], secrets)}")
-    details = data.get("details")
-    if isinstance(details, dict):
-        for key in ("existingPostId", "retryAfterSeconds", "platform", "accountId"):
-            if details.get(key):
-                parts.append(f"{key}={redact(details[key], secrets)}")
+    details = data.get("details") if isinstance(data.get("details"), dict) else {}
+    for source in (data, details):
+        for key in ("existingPostId", "retryAfterSeconds", "accountId"):
+            if source.get(key) and not any(p.startswith(f"{key}=") for p in parts):
+                parts.append(f"{key}={redact(source[key], secrets)}")
     return ", ".join(parts) if parts else "no error details"
 
 
@@ -99,6 +115,52 @@ def retry_delay(headers):
     except Exception:
         delay = 2.0
     return max(0.0, min(delay, 30.0))
+
+
+def env_bool(name, default=False):
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    log(f"ignoring invalid boolean {name}; using {str(default).lower()}")
+    return default
+
+
+def urlparse_host(url):
+    try:
+        return urlparse(url)
+    except Exception:
+        return None
+
+
+def is_https_url(value):
+    parsed = urlparse_host(value)
+    return bool(parsed and parsed.scheme == "https" and parsed.netloc)
+
+
+def is_local_http_url(value):
+    parsed = urlparse_host(value)
+    return bool(parsed and parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"))
+
+
+def valid_api_base(base):
+    parsed = urlparse_host(base)
+    if not parsed:
+        return False
+    if parsed.scheme == "https" and parsed.netloc:
+        return True
+    return bool(parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"))
+
+
+def valid_upload_url(url, base_url):
+    if is_https_url(url):
+        return True
+    if is_local_http_url(url) and is_local_http_url(base_url):
+        return True
+    return False
 
 
 def http_request(method, url, headers=None, data=None, timeout=60):
@@ -142,6 +204,31 @@ def request_with_retries(method, url, headers, data, timeout, label, retry_on_id
     return result
 
 
+def upload_file_with_retries(upload_url, video_path, size, headers, timeout=300):
+    """PUT the MP4 by streaming from disk, reopening the file per retry."""
+    attempts = max_attempts()
+    result = (None, {}, b"", "NotAttempted")
+    for attempt in range(1, attempts + 1):
+        try:
+            with video_path.open("rb") as handle:
+                status, response_headers, body, error = http_request(
+                    "PUT", upload_url, headers, handle, timeout
+                )
+        except OSError as exc:
+            status, response_headers, body, error = None, {}, b"", type(exc).__name__
+        result = (status, response_headers, body, error)
+        if status is not None and 200 <= status < 300:
+            return result
+        retryable = error is not None or status in (408, 425, 429, 500, 502, 503, 504)
+        if not retryable or attempt >= attempts:
+            return result
+        delay = retry_delay(response_headers)
+        log(f"upload: HTTP {status or error}; retrying in {delay:g}s (attempt {attempt + 1}/{attempts})")
+        if delay > 0:
+            time.sleep(delay)
+    return result
+
+
 def api_url(base, endpoint):
     return base.rstrip("/") + "/" + endpoint.lstrip("/")
 
@@ -155,10 +242,44 @@ def api_headers(api_key):
     }
 
 
+def resolve_tiktok_settings():
+    # TikTok requires preview confirmation + express consent before upload.
+    # Both flags are only sent after the operator explicitly confirms consent.
+    confirmed = (os.environ.get("ZERNIO_TIKTOK_CONSENT_CONFIRMED") or "").strip().lower()
+    if confirmed != "true":
+        return None, (
+            "ZERNIO_TIKTOK_CONSENT_CONFIRMED must be true after the creator has "
+            "reviewed the content and expressly consented to the upload"
+        )
+    privacy = (os.environ.get("ZERNIO_TIKTOK_PRIVACY_LEVEL") or "").strip().upper()
+    if privacy not in TIKTOK_PRIVACY_LEVELS:
+        return None, (
+            "ZERNIO_TIKTOK_PRIVACY_LEVEL must be one of "
+            + ", ".join(TIKTOK_PRIVACY_LEVELS)
+        )
+    return {
+        "privacy_level": privacy,
+        "allow_comment": env_bool("ZERNIO_TIKTOK_ALLOW_COMMENT", False),
+        "allow_duet": env_bool("ZERNIO_TIKTOK_ALLOW_DUET", False),
+        "allow_stitch": env_bool("ZERNIO_TIKTOK_ALLOW_STITCH", False),
+        "content_preview_confirmed": True,
+        "express_consent_given": True,
+    }, None
+
+
+def resolve_youtube_visibility():
+    visibility = (os.environ.get("ZERNIO_YOUTUBE_VISIBILITY") or "private").strip().lower()
+    if visibility not in YOUTUBE_VISIBILITIES:
+        return None, "ZERNIO_YOUTUBE_VISIBILITY must be one of private, unlisted, public"
+    return visibility, None
+
+
 def configured_platforms():
     raw = (os.environ.get("ZERNIO_PLATFORMS") or "").strip() or ",".join(DEFAULT_PLATFORMS)
     seen = set()
+    used_account_ids = set()
     selected = []
+    configs = {}
     for part in raw.split(","):
         platform = part.strip().lower()
         if not platform:
@@ -174,8 +295,92 @@ def configured_platforms():
         if not account_id:
             log(f"skipping {platform} (missing {env_name})")
             continue
+        if not ACCOUNT_ID_RE.match(account_id):
+            log(f"skipping {platform} (invalid {env_name}: expected 24-character hex Zernio account ID)")
+            continue
+        account_key = account_id.lower()
+        if account_key in used_account_ids:
+            log(f"skipping {platform} (account ID already configured for another platform)")
+            continue
+        if platform == "tiktok":
+            settings, reason = resolve_tiktok_settings()
+            if reason:
+                log(f"skipping tiktok ({reason})")
+                continue
+            configs["tiktok"] = settings
+        elif platform == "youtube":
+            visibility, reason = resolve_youtube_visibility()
+            if reason:
+                log(f"skipping youtube ({reason})")
+                continue
+            configs["youtube"] = visibility
+        elif platform == "facebook":
+            configs["facebook"] = {"draft": env_bool("ZERNIO_FACEBOOK_DRAFT", False)}
+        used_account_ids.add(account_key)
         selected.append((platform, account_id))
-    return selected
+    return selected, configs
+
+
+def validate_connected_accounts(base_url, api_key, platforms):
+    status, _, body, error = request_with_retries(
+        "GET",
+        api_url(base_url, "accounts/health"),
+        api_headers(api_key),
+        None,
+        60,
+        "account validation",
+    )
+    if status is None:
+        log(f"account validation failed (network {error}); skipping cross-post")
+        return []
+    if status != 200:
+        log(f"account validation failed (HTTP {status}: {safe_error(body, api_key)}); skipping cross-post")
+        return []
+    data = parse_json(body)
+    accounts = data.get("accounts")
+    if not isinstance(accounts, list):
+        log("account validation returned a malformed response; skipping cross-post")
+        return []
+    by_id = {}
+    for item in accounts:
+        if isinstance(item, dict) and item.get("accountId"):
+            by_id[str(item.get("accountId")).strip().lower()] = item
+    validated = []
+    for platform, account_id in platforms:
+        item = by_id.get(account_id.lower())
+        if not item:
+            log(f"skipping {platform} (account ID is not connected in Zernio)")
+            continue
+        actual_platform = item.get("platform")
+        if actual_platform and actual_platform != platform:
+            log(f"skipping {platform} (account ID belongs to {redact(actual_platform, (api_key,))})")
+            continue
+        if item.get("needsReconnect") is True or item.get("needsReconnection") is True:
+            log(f"skipping {platform} (account needs reconnection)")
+            continue
+        if item.get("canPost") is False or item.get("status") == "error":
+            issues = item.get("issues") if isinstance(item.get("issues"), list) else []
+            detail = "; ".join(redact(issue, (api_key,)) for issue in issues[:2])
+            suffix = f": {detail}" if detail else ""
+            log(f"skipping {platform} (account cannot post{suffix})")
+            continue
+        validated.append((platform, account_id))
+    return validated
+
+
+def describe_platforms(platforms, configs):
+    labels = []
+    for platform, _ in platforms:
+        if platform == "tiktok":
+            labels.append(f"tiktok({configs['tiktok']['privacy_level']})")
+        elif platform == "youtube":
+            labels.append(f"youtube({configs['youtube']})")
+        elif platform == "facebook":
+            draft = configs.get("facebook", {}).get("draft")
+            labels.append("facebook(reel,draft)" if draft else "facebook(reel)")
+        else:
+            labels.append(platform)
+    return ", ".join(labels)
 
 
 def load_stats(path):
@@ -265,7 +470,7 @@ def platform_captions(platform, base, stats, mode, withdraw_amount):
     return base
 
 
-def build_post_payload(platforms, public_url, stats, mode, angle, withdraw_amount):
+def build_post_payload(platforms, configs, public_url, stats, mode, angle, withdraw_amount):
     base = plain_base_caption(stats, mode, angle, withdraw_amount)
     targets = []
     include_tiktok = False
@@ -276,13 +481,16 @@ def build_post_payload(platforms, public_url, stats, mode, angle, withdraw_amoun
             target["customContent"] = platform_captions(platform, base, stats, mode, withdraw_amount)
         elif platform == "facebook":
             target["customContent"] = platform_captions(platform, base, stats, mode, withdraw_amount)
-            target["platformSpecificData"] = {"contentType": "reel"}
+            specific = {"contentType": "reel"}
+            if configs.get("facebook", {}).get("draft"):
+                specific["facebookSettings"] = {"draft": True}
+            target["platformSpecificData"] = specific
         elif platform == "youtube":
             title, description = platform_captions(platform, base, stats, mode, withdraw_amount)
             target["customContent"] = description
             target["platformSpecificData"] = {
                 "title": title,
-                "visibility": "public",
+                "visibility": configs["youtube"],
                 "madeForKids": False,
             }
         targets.append(target)
@@ -293,20 +501,15 @@ def build_post_payload(platforms, public_url, stats, mode, angle, withdraw_amoun
         "publishNow": True,
     }
     if include_tiktok:
-        # Documented required TikTok settings (snake_case or camelCase accepted).
-        payload["tiktokSettings"] = {
-            "privacy_level": "PUBLIC_TO_EVERYONE",
-            "allow_comment": True,
-            "allow_duet": True,
-            "allow_stitch": True,
-            "content_preview_confirmed": True,
-            "express_consent_given": True,
-        }
+        # The two consent flags are true only because the operator explicitly
+        # confirmed ZERNIO_TIKTOK_CONSENT_CONFIRMED above.
+        payload["tiktokSettings"] = dict(configs["tiktok"])
     return payload
 
 
 def idempotency_key_for(date, mode, angle):
-    seed = f"kalderix-tg-proof:{date}:{mode}:{angle}"
+    logical_date = (date or "").strip() or datetime.now(timezone.utc).date().isoformat()
+    seed = f"kalderix-tg-proof:{logical_date}:{mode}:{angle}"
     return str(uuid.uuid5(uuid.NAMESPACE_URL, seed))
 
 
@@ -314,6 +517,7 @@ def log_post_outcome(status, body, api_key):
     data = parse_json(body)
     post = data.get("post") if isinstance(data.get("post"), dict) else {}
     post_id = post.get("_id") or post.get("id") or ""
+    post_status = post.get("status") or ""
     platform_results = data.get("platformResults")
     if not isinstance(platform_results, list):
         platform_results = []
@@ -324,6 +528,7 @@ def log_post_outcome(status, body, api_key):
                 "platform": item.get("platform"),
                 "status": item.get("status"),
                 "error": item.get("errorMessage") or item.get("error"),
+                "errorCategory": item.get("errorCategory"),
             }
             for item in platforms
             if isinstance(item, dict)
@@ -333,22 +538,32 @@ def log_post_outcome(status, body, api_key):
         if not isinstance(item, dict):
             continue
         label = f"{item.get('platform') or '?'}={item.get('status') or '?'}"
+        if item.get("errorCategory"):
+            label += f"[{redact(item.get('errorCategory'), (api_key,))}]"
         if item.get("error"):
             label += f" ({redact(item.get('error'), (api_key,))})"
         summary.append(label)
     detail = ", ".join(summary) if summary else "no platform details"
     message = redact(data.get("message") or "", (api_key,))
     if status == 200:
-        log(f"post already exists (idempotent replay) post_id={post_id or 'unknown'}; {detail}")
+        log(f"post already exists (idempotent replay) post_id={post_id or 'unknown'} status={post_status or 'unknown'}; {detail}")
     elif status == 201:
-        log(f"published post_id={post_id or 'unknown'}; {detail}" + (f"; {message}" if message else ""))
+        log(f"published post_id={post_id or 'unknown'} status={post_status or 'published'}; {detail}" + (f"; {message}" if message else ""))
+    elif status == 202:
+        log(f"post saved but publish incomplete post_id={post_id or 'unknown'} status={post_status or 'unknown'}; {detail}")
     elif status == 207:
-        post_status = post.get("status") or "incomplete"
-        log(f"partially published post_id={post_id or 'unknown'} status={post_status}; {detail}")
+        if post_status == "scheduled":
+            log(f"publish deferred post_id={post_id or 'unknown'} status=scheduled (Zernio will retry automatically); {detail}")
+        elif post_status == "failed":
+            log(f"publish failed post_id={post_id or 'unknown'} status=failed; {detail}")
+        else:
+            log(f"partially published post_id={post_id or 'unknown'} status={post_status or 'partial'}; {detail}")
     else:
         log(f"POST /posts returned HTTP {status}; {detail}")
-    for warning in data.get("warnings") or []:
-        log(f"warning: {redact(warning, (api_key,))}")
+    warnings = data.get("warnings")
+    if isinstance(warnings, list):
+        for warning in warnings:
+            log(f"warning: {redact(warning, (api_key,))}")
 
 
 def crosspost(args):
@@ -366,13 +581,22 @@ def crosspost(args):
     if not video_path.is_file() or video_path.stat().st_size <= 0:
         log(f"skipped (video file missing or empty: {video_path.name})")
         return 0
-    platforms = configured_platforms()
-    if not platforms:
-        log("skipped (no configured platforms with account IDs)")
+    base_url = (os.environ.get("ZERNIO_API_BASE") or DEFAULT_API_BASE).strip()
+    if not valid_api_base(base_url):
+        log("skipped (ZERNIO_API_BASE must be an https URL or a localhost http URL)")
         return 0
+    platforms, configs = configured_platforms()
+    if not platforms:
+        log("skipped (no configured platforms with valid configuration and account IDs)")
+        return 0
+    platforms = validate_connected_accounts(base_url, api_key, platforms)
+    if not platforms:
+        log("skipped (no configured platforms passed account validation)")
+        return 0
+    log("cross-posting to " + describe_platforms(platforms, configs))
+
     stats = load_stats(args.stats)
     size = video_path.stat().st_size
-    base_url = (os.environ.get("ZERNIO_API_BASE") or DEFAULT_API_BASE).strip()
     headers = api_headers(api_key)
 
     presign_payload = {
@@ -397,23 +621,21 @@ def crosspost(args):
     presigned = parse_json(body)
     upload_url = presigned.get("uploadUrl")
     public_url = presigned.get("publicUrl")
-    if not isinstance(upload_url, str) or not upload_url or not isinstance(public_url, str) or not public_url:
+    if not isinstance(upload_url, str) or not isinstance(public_url, str):
         log("presign response missing uploadUrl/publicUrl; skipping cross-post")
+        return 0
+    if not valid_upload_url(upload_url, base_url) or not is_https_url(public_url):
+        log("presign response has an invalid uploadUrl/publicUrl; skipping cross-post")
         return 0
     log(f"presigned media ({size} bytes)")
 
-    try:
-        video_bytes = video_path.read_bytes()
-    except Exception as exc:
-        log(f"could not read video ({type(exc).__name__}); skipping cross-post")
-        return 0
     upload_headers = {
         "Content-Type": VIDEO_CONTENT_TYPE,
         "Content-Length": str(size),
         "User-Agent": "kalderix-tg-proof/1.0",
     }
-    status, _, _, error = request_with_retries(
-        "PUT", upload_url, upload_headers, video_bytes, 300, "upload"
+    status, _, _, error = upload_file_with_retries(
+        upload_url, video_path, size, upload_headers, 300
     )
     if status is None or not (200 <= status < 300):
         if error:
@@ -424,7 +646,7 @@ def crosspost(args):
     log("uploaded video")
 
     payload = build_post_payload(
-        platforms, public_url, stats, args.mode, args.angle, args.withdraw_amount
+        platforms, configs, public_url, stats, args.mode, args.angle, args.withdraw_amount
     )
     post_headers = dict(headers)
     post_headers["Idempotency-Key"] = idempotency_key_for(args.date, args.mode, args.angle)
@@ -443,7 +665,7 @@ def crosspost(args):
     if status == 409:
         log(f"post not created (HTTP 409 duplicate/idempotency conflict: {safe_error(body, api_key)})")
         return 0
-    if status in (200, 201, 207):
+    if status in (200, 201, 202, 207):
         log_post_outcome(status, body, api_key)
         return 0
     log(f"post creation failed (HTTP {status}: {safe_error(body, api_key)})")

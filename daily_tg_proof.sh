@@ -49,6 +49,9 @@
 #   ZERNIO_TIKTOK_ACCOUNT_ID          connected Zernio account ids; a missing
 #   ZERNIO_FACEBOOK_ACCOUNT_ID        platform id skips that platform with warning
 #   ZERNIO_YOUTUBE_ACCOUNT_ID
+#   ZERNIO_TIKTOK_CONSENT_CONFIRMED   must be true to enable TikTok publishing
+#   ZERNIO_TIKTOK_PRIVACY_LEVEL       required for TikTok (documented enum)
+#   ZERNIO_YOUTUBE_VISIBILITY         private (default), unlisted or public
 #
 # Every run signs in with SANDBOX_EMAIL/SANDBOX_PASSWORD as "before" steps, which
 # explainroo runs before recording starts - so the video never shows a login
