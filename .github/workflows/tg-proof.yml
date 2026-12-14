@@ -1,12 +1,15 @@
 name: Telegram proof posts
 
-# 4 posts a week, recorded from the marketing-sandbox account and published to
-# the Telegram channel. Runs on a GitHub-hosted runner, so it costs nothing and
-# nothing has to stay warm between runs: every job signs in with
-# SANDBOX_EMAIL/SANDBOX_PASSWORD, records, renders, posts and exits.
+# 6 posts a week published to the Telegram channel: 4 recorded video posts from
+# the marketing-sandbox account plus 2 global conversion text guides. Runs on a
+# GitHub-hosted runner, so it costs nothing and nothing has to stay warm between
+# runs: every job signs in with SANDBOX_EMAIL/SANDBOX_PASSWORD, records (video),
+# renders, posts and exits. Recap text guides skip recording and auto-rotate
+# across four angles on the ISO week/day.
 #
 # Schedules are UTC (GitHub Actions only speaks UTC). WAT is UTC+1:
-#   08:00 UTC = 09:00 WAT   18:30 UTC = 19:30 WAT   10:00 UTC = 11:00 WAT
+#   08:00 UTC = 09:00 WAT   11:00 UTC = 12:00 WAT
+#   18:00 UTC = 19:00 WAT   18:30 UTC = 19:30 WAT   10:00 UTC = 11:00 WAT (Sun)
 #
 # Manual runs: Actions -> "Telegram proof posts" -> Run workflow (mode + angle).
 #
@@ -22,10 +25,12 @@ name: Telegram proof posts
 
 on:
   schedule:
-    - cron: '0 8 * * 1'    # Mon 09:00 WAT - overnight execution
-    - cron: '0 8 * * 3'    # Wed 09:00 WAT - withdrawal receipt
-    - cron: '30 18 * * 5'  # Fri 19:30 WAT - win rate
-    - cron: '0 10 * * 0'   # Sun 11:00 WAT - one scanner, five markets
+    - cron: '0 8 * * 1'    # Mon 09:00 WAT - overnight execution (profits video)
+    - cron: '0 18 * * 2'   # Tue 19:00 WAT - global text guide (usdt_guide / starter_blueprint)
+    - cron: '0 8 * * 3'    # Wed 09:00 WAT - withdrawal receipt (video)
+    - cron: '30 18 * * 5'  # Fri 19:30 WAT - win rate (profits video)
+    - cron: '0 11 * * 6'   # Sat 12:00 WAT - global text guide (faq / arbitrage_edu)
+    - cron: '0 10 * * 0'   # Sun 11:00 WAT - one scanner, five markets (profits video)
   workflow_dispatch:
     inputs:
       mode:
@@ -38,7 +43,7 @@ on:
           - withdraw
           - recap
       angle:
-        description: 'Caption angle (withdraw mode always uses "withdraw")'
+        description: 'Caption angle (profits: overnight/winrate/multiasset; withdraw: withdraw; recap: 4 guides or auto-rotate)'
         type: choice
         required: true
         default: overnight
@@ -47,6 +52,10 @@ on:
           - winrate
           - multiasset
           - withdraw
+          - usdt_guide
+          - faq
+          - starter_blueprint
+          - arbitrage_edu
       dry_run:
         description: 'Dry run: record and render, but do not send to Telegram'
         type: boolean
@@ -124,15 +133,31 @@ jobs:
           if [ -z "$MODE" ]; then
             case "$SCHEDULE" in
               '0 8 * * 1')   MODE=profits;  ANGLE=overnight ;;
+              '0 18 * * 2')  MODE=recap;    ANGLE='' ;; # auto: usdt_guide / starter_blueprint by ISO week
               '0 8 * * 3')   MODE=withdraw; ANGLE=withdraw ;;
               '30 18 * * 5') MODE=profits;  ANGLE=winrate ;;
+              '0 11 * * 6')  MODE=recap;    ANGLE='' ;; # auto: faq / arbitrage_edu by ISO week
               '0 10 * * 0')  MODE=profits;  ANGLE=multiasset ;;
               *)             MODE=profits;  ANGLE=overnight ;;
             esac
           fi
-          # The script refuses a mismatched pair, so normalise it here.
-          if [ "$MODE" = 'withdraw' ]; then ANGLE=withdraw; fi
-          if [ "$MODE" = 'recap' ] && [ "$ANGLE" = 'withdraw' ]; then ANGLE=overnight; fi
+          # Normalise manual/scheduled pairs so the script only receives valid
+          # angles. A recap run with no recap angle auto-rotates in the script.
+          case "$MODE" in
+            withdraw) ANGLE=withdraw ;;
+            profits)
+              case "$ANGLE" in
+                overnight|winrate|multiasset) ;;
+                *) ANGLE=overnight ;;
+              esac
+              ;;
+            recap)
+              case "$ANGLE" in
+                usdt_guide|faq|starter_blueprint|arbitrage_edu) ;;
+                *) ANGLE='' ;;
+              esac
+              ;;
+          esac
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "angle=$ANGLE" >> "$GITHUB_OUTPUT"
           echo "Resolved mode=$MODE angle=$ANGLE (schedule='$SCHEDULE')"
@@ -152,14 +177,15 @@ jobs:
       - name: Record, render and post
         run: |
           chmod +x ./daily_tg_proof.sh
-          ARGS="--mode ${{ steps.run.outputs.mode }} --angle ${{ steps.run.outputs.angle }}"
+          ARGS="--mode ${{ steps.run.outputs.mode }}"
+          if [ -n "${{ steps.run.outputs.angle }}" ]; then ARGS="$ARGS --angle ${{ steps.run.outputs.angle }}"; fi
           if [ "${{ inputs.dry_run }}" = 'true' ]; then ARGS="$ARGS --dry-run"; fi
           echo "Running: ./daily_tg_proof.sh $ARGS"
           ./daily_tg_proof.sh $ARGS
 
       - name: Show the caption
         if: always()
-        run: cat tg-caption-*.txt 2>/dev/null || true
+        run: cat tg-caption-*.txt tg-recap-*.txt 2>/dev/null || true
 
       - name: Upload the clip and caption
         if: always()

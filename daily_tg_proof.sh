@@ -6,8 +6,10 @@
 #   ./daily_tg_proof.sh --mode withdraw [--dry-run]
 #   ./daily_tg_proof.sh --mode recap    [--dry-run]   (text only, no recording)
 #
-#   --angle overnight|winrate|multiasset|withdraw   (caption angle; defaults to
-#   overnight for --mode profits and withdraw for --mode withdraw)
+#   --angle overnight|winrate|multiasset|withdraw   (profits/withdraw angles)
+#   --angle usdt_guide|faq|starter_blueprint|arbitrage_edu   (recap guides; when
+#   omitted, --mode recap auto-rotates on the ISO week/day: Tuesday alternates
+#   usdt_guide / starter_blueprint, Saturday alternates faq / arbitrage_edu)
 #
 # What it does
 #   1. records a real, logged-in session with explainroo at 1080x1920 (9:16),
@@ -16,8 +18,9 @@
 #   4. posts them to Telegram with an inline "Claim $50 Promo Credit" button,
 #      unless --dry-run is given.
 #
-#   --mode recap skips 1-3 and posts a text-only weekly summary + FAQ through
-#   sendMessage (same inline button), so video receipts and text trust posts can
+#   --mode recap skips 1-3 and posts a global conversion text guide (one of four
+#   angles) through sendMessage (parse_mode=HTML, disable_web_page_preview=true,
+#   same inline Claim $50 Promo Credit button), so video receipts and text guides
 #   alternate.
 #
 # Requirements: node/npx, ffmpeg + ffprobe, a Chromium for Playwright, and a
@@ -60,6 +63,31 @@ say()  { printf '%s\n' "==> $*"; }
 warn() { printf '%s\n' "!!  $*" >&2; }
 die()  { printf '%s\n' "ERR $*" >&2; exit 1; }
 
+# Auto-rotation for --mode recap when no --angle is passed. The two scheduled
+# recap slots alternate weekly on the ISO week number:
+#   Tuesday  -> usdt_guide (odd ISO week) / starter_blueprint (even ISO week)
+#   Saturday -> faq (odd ISO week) / arbitrage_edu (even ISO week)
+# Other days use a deterministic ISO week + weekday rotation across all four.
+recap_auto_angle() {
+  local week dow
+  week="$(date +%V)"
+  dow="$(date +%u)"
+  week=$((10#$week))
+  dow=$((10#$dow))
+  if [ "$dow" -eq 2 ]; then
+    if [ $((week % 2)) -eq 1 ]; then printf 'usdt_guide\n'; else printf 'starter_blueprint\n'; fi
+  elif [ "$dow" -eq 6 ]; then
+    if [ $((week % 2)) -eq 1 ]; then printf 'faq\n'; else printf 'arbitrage_edu\n'; fi
+  else
+    case $(((week + dow) % 4)) in
+      0) printf 'usdt_guide\n' ;;
+      1) printf 'faq\n' ;;
+      2) printf 'starter_blueprint\n' ;;
+      3) printf 'arbitrage_edu\n' ;;
+    esac
+  fi
+}
+
 # The inline button under every post. JSON is built with python so the payload
 # is escaped correctly - Telegram answers 400 for malformed reply_markup.
 build_markup() {
@@ -72,7 +100,7 @@ PY
 }
 
 usage() {
-  sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-1}"
 }
 
@@ -91,21 +119,38 @@ done
 [ "$MODE" = "profits" ] || [ "$MODE" = "withdraw" ] || [ "$MODE" = "recap" ] \
   || die "--mode must be 'profits', 'withdraw' or 'recap' (got '${MODE:-}')"
 
-# The caption angle. Each one is a different hook on the SAME receipt, so the
-# account is never claimed to do more than the footage shows.
-if [ -z "$ANGLE" ]; then
-  if [ "$MODE" = "withdraw" ]; then ANGLE="withdraw"; else ANGLE="overnight"; fi
-fi
-case "$ANGLE" in
-  overnight|winrate|multiasset|withdraw) ;;
-  *) die "--angle must be overnight, winrate, multiasset or withdraw (got '${ANGLE}')" ;;
+# The caption angle. Each profits angle is a different hook on the SAME receipt,
+# while recap uses four global conversion text guides.
+case "$MODE" in
+  withdraw)
+    if [ -z "$ANGLE" ]; then ANGLE="withdraw"; fi
+    if [ "$ANGLE" != "withdraw" ]; then
+      die "--mode withdraw always posts the receipt (drop --angle $ANGLE)"
+    fi
+    ;;
+  profits)
+    if [ -z "$ANGLE" ]; then ANGLE="overnight"; fi
+    case "$ANGLE" in
+      overnight|winrate|multiasset) ;;
+      withdraw) die "--angle withdraw belongs to --mode withdraw" ;;
+      usdt_guide|faq|starter_blueprint|arbitrage_edu)
+        die "--angle $ANGLE belongs to --mode recap" ;;
+      *) die "--angle must be overnight, winrate or multiasset for --mode profits (got '$ANGLE')" ;;
+    esac
+    ;;
+  recap)
+    if [ -z "$ANGLE" ]; then
+      ANGLE="$(recap_auto_angle)"
+      say "auto-rotated recap angle: $ANGLE (ISO week $(date +%V), day $(date +%u))"
+    fi
+    case "$ANGLE" in
+      usdt_guide|faq|starter_blueprint|arbitrage_edu) ;;
+      overnight|winrate|multiasset|withdraw)
+        die "--angle $ANGLE belongs to --mode profits/withdraw; recap uses usdt_guide, faq, starter_blueprint or arbitrage_edu" ;;
+      *) die "--angle must be usdt_guide, faq, starter_blueprint or arbitrage_edu for --mode recap (got '$ANGLE')" ;;
+    esac
+    ;;
 esac
-if [ "$MODE" = "withdraw" ] && [ "$ANGLE" != "withdraw" ]; then
-  die "--mode withdraw always posts the receipt (drop --angle $ANGLE)"
-fi
-if [ "$MODE" = "profits" ] && [ "$ANGLE" = "withdraw" ]; then
-  die "--angle withdraw belongs to --mode withdraw"
-fi
 
 # ---------------------------------------------------------------- environment
 if [ -f "$ROOT/.env" ]; then
@@ -844,33 +889,103 @@ with open(out, 'w', encoding='utf-8') as fh:
 PY
 }
 
-# --------------------------------------------------------------- weekly recap
-# Text-only trust post for the days between video receipts. Deliberately makes
-# no claim about returns and quotes no figures beyond the published $50 facts.
+# --------------------------------------------------------------- recap guides
+# Global conversion text posts for the two text-only slots (Tuesday and
+# Saturday). No country-specific references and no WhatsApp links: every guide
+# works for a worldwide audience. All four angles keep the published facts:
+# $50 promo credit, $50+ USDT (TRC20) minimum, 14 days free then $7/month,
+# $30 promo profit cap before a Live deposit, 15-30 min zero-lockup payouts.
 write_recap() {
-  cat > "$OUT_RECAP" <<'CAP'
-<b>Kalderix — weekly recap</b>
+  local angle="$1"
+  case "$angle" in
+    usdt_guide)
+      cat > "$OUT_RECAP" <<'CAP'
+<b>Kalderix — global 2-minute USDT (TRC20) funding guide</b>
 
-<b>What the receipts showed</b>
-• automated execution, logged fill by fill with venue pair and timestamp
-• withdrawals requested from the dashboard settle to your wallet — receipts shared here
-• every clip recorded live on the dashboard, no mockups and no stills
+<b>Step 1 — Get USDT on TRC20</b>
+• Use any exchange or self-custody wallet that supports USDT on TRON (TRC20).
+• Send only USDT over the TRON (TRC20) network — another network can delay or lose funds.
 
-<b>Quick answers</b>
-<b>What is the $50 promo credit?</b>
-New accounts can test the platform with $50 of promotional credit before depositing.
+<b>Step 2 — Deposit $50+ USDT (TRC20)</b>
+• Open Kalderix → Deposit → USDT (TRC20).
+• The platform minimum deposit is $50. Copy the exact address and amount shown.
 
-<b>Do I need to deposit first?</b>
-No. Test it first, then fund a live deposit of $50+ when you are ready.
+<b>Step 3 — Start with clarity</b>
+• New accounts can test the engine with a <b>$50 promo credit</b> before making a $50+ live deposit.
+• Live plan: 14 days free, then $7/month — cancel anytime from your dashboard.
 
-<b>What can I trade?</b>
-One scanner across equities, FX, metals, crypto and energy.
-
-<b>How do withdrawals work?</b>
-Request from the dashboard; the payout settles to your wallet and the receipt is shareable.
-
-New here? Claim the <b>$50 promo credit</b> and test it yourself before making a $50+ live deposit.
+New here? Test the exact same engine free with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.
 CAP
+      ;;
+    faq)
+      cat > "$OUT_RECAP" <<'CAP'
+<b>Kalderix — the skeptic's 4-question FAQ</b>
+
+<b>1. How does the $50 promo credit work?</b>
+New accounts can test the engine with $50 of promotional trading credit. It is not cash — withdrawals unlock after a qualifying deposit and a completed trade.
+
+<b>2. Is there a limit before I deposit?</b>
+Yes. Realised profit from the promo credit is capped at <b>$30</b> until you make a qualifying Live deposit and complete your first trade.
+
+<b>3. Are withdrawals locked?</b>
+No lockups. Withdrawals are processed in about <b>15–30 minutes</b> once approved; request from the dashboard and track the receipt.
+
+<b>4. What does it cost?</b>
+A flat <b>$7/month</b> after your 14-day free period. One simple subscription — cancel anytime from the dashboard.
+
+New here? Test the exact same engine free with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.
+CAP
+      ;;
+    starter_blueprint)
+      cat > "$OUT_RECAP" <<'CAP'
+<b>Kalderix — a realistic $50–$100 starter roadmap</b>
+
+<b>Phase 1 — Test with the $50 promo credit</b>
+• Start with the $50 promotional credit and learn the dashboard: fills, venue pairs and realised P&amp;L.
+• Promo profit is capped at <b>$30</b> before a Live deposit — this is a test, not a payday.
+
+<b>Phase 2 — Deposit $50–$100 USDT (TRC20)</b>
+• Fund Live with $50 (platform minimum) or $100 — only capital you are comfortable risking.
+• Send USDT on TRON (TRC20) from any exchange or wallet, then complete your first trade.
+
+<b>Phase 3 — Test an early payout</b>
+• Once eligible, request a payout from the dashboard and confirm it lands in your wallet — typically within 15–30 minutes, with no lockup.
+• Keep sizing small, review the trade log, and scale only after you have seen the full cycle.
+
+<b>Plan:</b> 14 days free, then a flat $7/month — cancel anytime from the dashboard.
+
+New here? Test the exact same engine free with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.
+CAP
+      ;;
+    arbitrage_edu)
+      cat > "$OUT_RECAP" <<'CAP'
+<b>Kalderix — why multi-asset price-gap arbitrage beats guessing direction</b>
+
+<b>What is price-gap arbitrage?</b>
+The same asset can trade at slightly different prices on different venues. Arbitrage aims to capture that gap instead of predicting whether the market moves up or down.
+
+<b>One scanner, five asset classes</b>
+• Crypto — BTC/USDT, ETH/USDT and more
+• Forex — major currency pairs
+• Precious metals — gold, silver, platinum, palladium
+• Indices — S&amp;P 500, Nasdaq 100, DAX 40
+• Energy &amp; commodities — WTI, Brent, natural gas, agriculture
+
+<b>Why multi-asset matters</b>
+• More markets mean more venue pairs to scan, without relying on one asset class or one session.
+• The engine focuses on price gaps and automated execution — not headlines, tips or guessing direction.
+
+<b>How it works</b>
+• Every fill is logged with asset, venue pair and realised P&amp;L in your dashboard.
+• Test the exact same engine with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.
+
+New here? Test the exact same engine free with the <b>$50 promo credit</b> before depositing <b>$50+ USDT (TRC20)</b>.
+CAP
+      ;;
+    *)
+      die "unknown recap angle: ${angle:-<empty>}"
+      ;;
+  esac
 }
 
 # ---------------------------------------------------------------------- record
@@ -890,8 +1005,8 @@ record_clip() {  # $1 = name
 # ------------------------------------------------------------------------ run
 # ---------------------------------------------------------------- recap mode
 if [ "$MODE" = "recap" ]; then
-  write_recap
-  say "recap:   $OUT_RECAP"
+  write_recap "$ANGLE"
+  say "recap ($ANGLE): $OUT_RECAP"
   if [ "$DRY_RUN" -eq 1 ]; then
     say "--dry-run: not sending to Telegram"
     printf '\n----- text -----\n'
